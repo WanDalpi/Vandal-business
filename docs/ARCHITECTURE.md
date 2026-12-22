@@ -45,6 +45,7 @@ The permission mapping is centralized in `app/security/authorization.py`:
 - Required claims include `iss`, `aud`, `exp`, `sub`, `iat`, `jti`, and `client_id`.
 - `client_id` must match the deployment-controlled `OIDC_ALLOWED_CLIENT_IDS` allowlist.
 - API audience must be distinct from all allowed client IDs.
+- JWKS key-set cache lifetime is bounded to 300 seconds; individual signing keys are not cached indefinitely, so removed keys are rechecked after the bounded cache window.
 - Missing configuration or unavailable identity provider fails closed.
 - Tokens and authorization headers must never be logged.
 
@@ -118,7 +119,8 @@ closed with HTTP 503 rather than silently removing protection.
 Initial per-IP limits use a 60-second fixed window: 10 requests for invitation
 acceptance, 10 for invitation creation, 20 for AI draft generation, and 120 for
 other API routes. HTTP 429 responses include Retry-After and rate-limit headers.
-IP addresses are hashed before being used in Redis keys. The application does
+IP addresses are hashed before being used in Redis keys. The Redis client pool
+is capped at 200 connections per application process. The application does
 not trust X-Forwarded-For; client-IP forwarding must be configured only behind
 an explicitly trusted proxy. Set RATE_LIMIT_ENABLED=false only for isolated
 local tests/development. Staging requires a shared REDIS_URL and enabled limits.
