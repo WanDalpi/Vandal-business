@@ -63,7 +63,7 @@ def upgrade() -> None:
         BEGIN
             IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'vandal_operator') THEN
                 REVOKE UPDATE (status, token_valid_after) ON TABLE users FROM vandal_operator;
-                REVOKE SELECT ON TABLE users FROM vandal_operator;
+                REVOKE SELECT (id, status) ON TABLE users FROM vandal_operator;
             END IF;
         END
         $;
@@ -177,7 +177,7 @@ def upgrade() -> None:
             END IF;
             IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'vandal_operator') THEN
                 GRANT SELECT, INSERT ON TABLE operator_audit_events TO vandal_operator;
-                GRANT SELECT ON TABLE users TO vandal_operator;
+                GRANT SELECT (id, status) ON TABLE users TO vandal_operator;
                 GRANT UPDATE (status, token_valid_after) ON TABLE users TO vandal_operator;
             END IF;
         END
