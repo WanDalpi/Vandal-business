@@ -37,15 +37,14 @@ def test_real_redis_counter_is_atomic_under_concurrent_requests(monkeypatch):
     async def run():
         client = Redis.from_url(redis_url, decode_responses=True)
         host = f"rate-limit-test-{uuid.uuid4()}"
-        request = make_request(host)
-        key = rate_limit._client_key(request, "draft_generation")
+        key = rate_limit._client_key(make_request(host), "draft_generation")
         monkeypatch.setenv("RATE_LIMIT_ENABLED", "true")
         monkeypatch.setenv("REDIS_URL", redis_url)
         monkeypatch.setattr(rate_limit, "_redis_client", client)
         try:
             await client.delete(key)
             responses = await asyncio.gather(
-                *(rate_limit.enforce_rate_limit(request) for _ in range(100))
+                *(rate_limit.enforce_rate_limit(make_request(host)) for _ in range(100))
             )
 
             allowed = sum(response is None for response in responses)
