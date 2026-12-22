@@ -26,7 +26,7 @@ class InvitationCreateRequest(BaseModel):
 class InvitationAcceptRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    token: str = Field(min_length=32, max_length=128, pattern=r"^\\S+$")
+    token: str = Field(min_length=32, max_length=128, pattern=r"^\S+$")
 
 
 class InvitationCreatedResponse(BaseModel):
