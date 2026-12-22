@@ -1,47 +1,82 @@
 # Database setup (pre-staging)
 
-The API requires a PostgreSQL database for account and company authorization.
-It deliberately fails closed when `DATABASE_URL` is missing or does not use
-the `postgresql+psycopg://` SQLAlchemy driver.
+The API requires PostgreSQL for account and company authorization. The
+application connection must use a dedicated non-superuser, non-owner role with
+`NOBYPASSRLS`. It deliberately fails closed when `DATABASE_URL` is missing
+or does not use the `postgresql+psycopg://` SQLAlchemy driver.
+
+## Credentials and migration workflow
 
 1. Provision PostgreSQL only in an explicitly approved environment.
-2. Set `DATABASE_URL` in the hosting provider's secret/variable manager. Use
-   TLS as required by the provider; never commit the URL or paste it into chat.
-3. Run `alembic upgrade head` from the repository root.
-4. Create the first owner from a trusted admin environment:
+2. Create a dedicated application role. It must not be a superuser, table
+   owner, or have `BYPASSRLS`. Grant only the required schema and table
+   privileges. Configure its connection as `DATABASE_URL`.
+3. Keep schema migration credentials separate from the runtime application
+   credentials. Run `alembic upgrade head` from a trusted deployment job using
+   a migration role with DDL privileges. Never give the API process migration
+   credentials.
+4. The one-time owner bootstrap uses `BOOTSTRAP_DATABASE_URL`, a separately
+   controlled provisioning credential with the required insert privileges
+   and RLS bypass. Use it only from a trusted operator environment; never set
+   it in the running API service. The command still requires interactive
+   confirmation and refuses to run if any user already exists.
+5. Use TLS as required by the provider. Never commit database URLs or paste
+   credentials into chat. Rotate and revoke temporary migration/bootstrap
+   credentials after provisioning.
 
-   ```bash
-   python -m app.admin.bootstrap_owner \
-     --issuer "https://YOUR-TENANT/" \
-     --subject "YOUR-EXACT-OIDC-SUBJECT" \
-     --company-name "Your Company GmbH" \
-     --industry "Your industry"
-   ```
+## Row-level security
 
-   The command requires an interactive `BOOTSTRAP-OWNER` confirmation. The
-   issuer and subject must be copied from the identity provider's trusted
-   admin console. Do not use email as the identity key. Record the generated
-   company UUID in the company's secure admin records.
+Migration `0002_tenant_rls` enables and forces PostgreSQL RLS on
+`companies` and `memberships`.
 
-5. Disable or remove bootstrap access after the first owner is provisioned.
-   User and membership changes must be performed by a separately authorized
-   administrative workflow; no public self-registration endpoint exists.
+- The API sets `app.user_id` only after resolving an active internal user from
+  the verified OIDC `(iss, sub)` pair.
+- The API sets `app.company_id` only after resolving an active membership
+  for that user and the requested company.
+- Both values are set with PostgreSQL `set_config(..., true)`, so they are
+  transaction-local and cannot leak through pooled connections into another
+  request.
+- Before a company is selected, the user can see only their own membership
+  and companies for which they have an active membership.
+- After company selection, queries are restricted to that company. The API
+  still enforces role permissions; RLS is an additional tenant boundary, not
+  a replacement for application authorization.
+- Missing context denies tenant table access. The runtime role must never be
+  a superuser, table owner, or have `BYPASSRLS`; PostgreSQL superusers and
+  bypass roles are not constrained by RLS.
+
+## First owner bootstrap
+
+Run from a trusted operator environment with `BOOTSTRAP_DATABASE_URL` set:
+
+```bash
+python -m app.admin.bootstrap_owner \
+  --issuer "https://YOUR-TENANT/" \
+  --subject "YOUR-EXACT-OIDC-SUBJECT" \
+  --company-name "Your Company GmbH" \
+  --industry "Your industry"
+```
+
+The issuer and subject must be copied from the identity provider's trusted
+admin console. Do not use email as the identity key. Record the generated
+company UUID in secure company admin records.
 
 ## Current authorization behavior
 
 - Internal users are matched by the exact pair `(iss, sub)`.
 - Disabled accounts are denied even when the external JWT remains valid.
-- Active memberships are resolved from the database, never from token or
-  request role claims.
+- Active memberships and database-owned roles govern access; token role
+  claims are ignored.
 - Company access is checked on every company-scoped route.
 - Employees can generate drafts and read their company profile.
 - Only owner/admin can read the company member roster.
-- If a user has more than one active company membership, the request must
-  specify `company_id`; a foreign company returns a non-enumerating 404.
+- Multiple active memberships require an explicit `company_id`; a foreign
+  company returns a non-enumerating 404.
 - Draft company context is loaded from the authorized database company, not
   supplied by the request.
 
-This is the initial authorization foundation, not a completed enterprise
-security program. PostgreSQL row-level security, rate limiting, audit events,
-account lifecycle administration, invite flows, and production operations
-remain separate review items.
+PostgreSQL RLS and migration upgrade/downgrade are covered by a dedicated
+PostgreSQL CI service and a restricted application role. RLS tests must run
+against PostgreSQL, never SQLite or a superuser connection. Rate limiting,
+audit events, account lifecycle administration, invitation flows, backups,
+secret rotation, and production operations remain separate review items.
