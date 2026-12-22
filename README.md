@@ -39,6 +39,14 @@ Start local PostgreSQL and Redis, then copy `.env.example` to an untracked `.env
 
 Never commit connection URLs, API keys, or credentials. In Staging/Production, PostgreSQL must use `sslmode=verify-full` and Redis must use `rediss://`; the application rejects weaker transport configuration. Local development may use loopback plaintext services.
 
+Load the local environment file into the shell before running Alembic or the API (the application does not automatically load `.env`):
+
+```bash
+set -a
+. ./.env
+set +a
+```
+
 Run migrations using the separate migration credential:
 
 ```bash
