@@ -44,7 +44,7 @@ jobs:
     env:
       APP_ENV: test
       DATABASE_URL: postgresql+psycopg://postgres:postgres@localhost:5432/vandal_test
-      MIGRATION_DATABASE_URL: postgresql+psycopg://postgres:postgres@localhost:5432/vandal_test
+      MIGRATION_DATABASE_URL: postgresql+psycopg://vandal_migrator:migrator_test_password@localhost:5432/vandal_test
       PG_ADMIN_URL: postgresql://postgres:postgres@localhost:5432/vandal_test
       OPERATOR_DATABASE_URL: postgresql+psycopg://vandal_operator:operator_test_password@localhost:5432/vandal_test
       REDIS_URL: redis://localhost:6379/0
@@ -59,6 +59,10 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           pip install -r requirements.txt
+      - name: Create restricted migration role
+        run: |
+          psql "$PG_ADMIN_URL" -v ON_ERROR_STOP=1 \\
+            -c "CREATE ROLE vandal_migrator LOGIN PASSWORD 'migrator_test_password' NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOBYPASSRLS; GRANT CONNECT ON DATABASE vandal_test TO vandal_migrator; GRANT USAGE, CREATE ON SCHEMA public TO vandal_migrator"
       - name: Create restricted application role
         run: |
           psql "$PG_ADMIN_URL" -v ON_ERROR_STOP=1 \
@@ -72,6 +76,8 @@ jobs:
       - name: Validate migration graph
         run: alembic heads
       - name: Verify PostgreSQL migration upgrade and downgrade
+        env:
+          DATABASE_URL: ""
         run: |
           alembic upgrade head
           alembic downgrade base
