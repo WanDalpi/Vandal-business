@@ -64,6 +64,11 @@ def configure_oidc(monkeypatch):
         lambda jwks_url: FakeJwksClient(),
     )
 
+    async def token_not_revoked(_claims):
+        return False
+
+    monkeypatch.setattr("app.security.oidc.is_token_revoked", token_not_revoked)
+
 
 
 @pytest.fixture(autouse=True)
@@ -121,6 +126,64 @@ def request(method: str, path: str, *, authenticate: bool = True, token: str | N
             return await client.request(method, path, headers=headers, **kwargs)
 
     return asyncio.run(send())
+
+
+def test_logout_revokes_only_the_presented_access_token(monkeypatch):
+    revoked = set()
+
+    async def is_revoked(claims):
+        return claims["jti"] in revoked
+
+    async def revoke(claims):
+        revoked.add(claims["jti"])
+
+    monkeypatch.setattr("app.security.oidc.is_token_revoked", is_revoked)
+    monkeypatch.setattr("app.main.revoke_token", revoke)
+    token = make_token(jti="logout-session-123")
+
+    logout_response = request("POST", "/api/auth/logout", token=token)
+    assert logout_response.status_code == 200
+    assert logout_response.json() == {"logged_out": True}
+
+    replay_response = request(
+        "GET",
+        f"/api/companies/{TEST_COMPANY_ID}",
+        token=token,
+    )
+    assert replay_response.status_code == 401
+    assert replay_response.json()["detail"] == "Access token has been revoked."
+
+
+def test_token_revocation_store_failure_fails_closed(monkeypatch):
+    from app.security.token_revocation import TokenRevocationUnavailable
+
+    async def unavailable(_claims):
+        raise TokenRevocationUnavailable("redis unavailable")
+
+    monkeypatch.setattr("app.security.oidc.is_token_revoked", unavailable)
+    response = request(
+        "GET",
+        f"/api/companies/{TEST_COMPANY_ID}",
+        token=make_token(jti="redis-outage-token"),
+    )
+    assert response.status_code == 503
+    assert response.headers["cache-control"] == "no-store"
+
+
+def test_logout_returns_service_unavailable_if_revocation_write_fails(monkeypatch):
+    from app.security.token_revocation import TokenRevocationUnavailable
+
+    async def unavailable(_claims):
+        raise TokenRevocationUnavailable("redis unavailable")
+
+    monkeypatch.setattr("app.main.revoke_token", unavailable)
+    response = request(
+        "POST",
+        "/api/auth/logout",
+        token=make_token(jti="logout-redis-outage"),
+    )
+    assert response.status_code == 503
+    assert response.json()["detail"] == "Logout could not be completed. Please retry."
 
 
 def test_health_check():
