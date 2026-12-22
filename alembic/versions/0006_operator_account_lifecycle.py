@@ -72,10 +72,22 @@ def upgrade() -> None:
             END IF;
             IF ROW(NEW.status, NEW.token_valid_after)
                IS DISTINCT FROM
-               ROW(OLD.status, OLD.token_valid_after)
-               AND session_user <> 'vandal_operator' THEN
-                RAISE EXCEPTION 'Account status changes require the trusted operator role'
-                    USING ERRCODE = 'check_violation';
+               ROW(OLD.status, OLD.token_valid_after) THEN
+                IF session_user <> 'vandal_operator' THEN
+                    RAISE EXCEPTION 'Account status changes require the trusted operator role'
+                        USING ERRCODE = 'check_violation';
+                END IF;
+                IF NEW.status IS DISTINCT FROM OLD.status
+                   AND (
+                       NEW.token_valid_after IS NULL
+                       OR (
+                           OLD.token_valid_after IS NOT NULL
+                           AND NEW.token_valid_after <= OLD.token_valid_after
+                       )
+                   ) THEN
+                    RAISE EXCEPTION 'Account status changes must advance the token validity cutoff'
+                        USING ERRCODE = 'check_violation';
+                END IF;
             END IF;
             RETURN NEW;
         END;
@@ -87,12 +99,50 @@ def upgrade() -> None:
         CREATE FUNCTION prevent_operator_audit_mutation()
         RETURNS trigger
         LANGUAGE plpgsql
-        AS $$
+        AS $
         BEGIN
             RAISE EXCEPTION 'Operator audit events are append-only'
                 USING ERRCODE = 'check_violation';
         END;
-        $$;
+        $;
+        """
+    )
+    op.execute(
+        """
+        CREATE FUNCTION record_operator_account_change()
+        RETURNS trigger
+        LANGUAGE plpgsql
+        AS $
+        DECLARE
+            reason_code_value text;
+            reason_value text;
+        BEGIN
+            reason_code_value := nullif(current_setting('app.operator_reason_code', true), '');
+            reason_value := coalesce(current_setting('app.operator_reason', true), '');
+            IF reason_code_value IS NULL THEN
+                RAISE EXCEPTION 'Operator reason code is required for account status changes'
+                    USING ERRCODE = 'check_violation';
+            END IF;
+            INSERT INTO operator_audit_events (
+                id, target_user_id, actor_db_role, action,
+                previous_status, new_status, reason_code, reason, occurred_at
+            ) VALUES (
+                gen_random_uuid(), NEW.id, session_user,
+                CASE WHEN NEW.status = 'disabled' THEN 'account.disabled' ELSE 'account.enabled' END,
+                OLD.status, NEW.status, reason_code_value, reason_value, now()
+            );
+            RETURN NEW;
+        END;
+        $;
+        """
+    )
+    op.execute(
+        """
+        CREATE TRIGGER users_account_change_audit
+        AFTER UPDATE OF status ON users
+        FOR EACH ROW
+        WHEN (OLD.status IS DISTINCT FROM NEW.status)
+        EXECUTE FUNCTION record_operator_account_change()
         """
     )
     op.execute(
@@ -121,6 +171,8 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
+    op.execute("DROP TRIGGER IF EXISTS users_account_change_audit ON users")
+    op.execute("DROP FUNCTION IF EXISTS record_operator_account_change()")
     op.execute("DROP TRIGGER IF EXISTS operator_audit_events_append_only ON operator_audit_events")
     op.execute("DROP FUNCTION IF EXISTS prevent_operator_audit_mutation()")
     op.execute(
