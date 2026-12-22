@@ -23,21 +23,29 @@ variable manager (never commit their values):
 - `OIDC_ISSUER`
 - `OIDC_AUDIENCE`
 - `OIDC_JWKS_URL`
+- `OIDC_ALLOWED_CLIENT_IDS` (comma-separated allowlist of approved VANDAL client IDs)
 
 Use the exact issuer and JWKS URL from the identity provider's OIDC discovery
-document. Require HTTPS. Do not copy production credentials into Staging.
+document. Require HTTPS. Configure the provider to issue RFC 9068 JWT access
+tokens with `typ=at+jwt` (or `application/at+jwt`); the generic `typ=JWT`
+profile is intentionally rejected by the hardened verifier. The API audience
+must be distinct from every allowed client ID. Do not copy production
+credentials into Staging.
 
 ## Deployment gates
 
-1. Review and merge the OIDC and Railway configuration changes through GitHub
-   pull requests only after CI and security review pass.
+1. Complete and review OIDC token hardening, database-backed account lifecycle,
+   server-side roles/permissions, and cross-tenant isolation tests. Review and
+   merge the security and Railway changes through GitHub pull requests only
+   after all required CI checks and security review pass.
 2. Create/connect a Railway Staging environment manually.
 3. Configure Staging variables in Railway; never put secrets in GitHub files,
    build arguments, URLs, or chat.
 4. Deploy only the Staging branch after the deployment owner explicitly
    approves the first deployment.
-5. Verify the public health endpoint, authenticated API behavior, invalid
-   token rejection, provider outage behavior, and application logs.
+5. Verify the public health endpoint, valid and invalid access-token behavior,
+   authorization boundaries, cross-tenant denial, provider outage behavior,
+   and application logs using synthetic test accounts and data.
 6. Keep Production disconnected/disabled until a separate explicit approval.
 
 ## Current limitations
