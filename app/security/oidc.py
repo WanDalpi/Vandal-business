@@ -8,6 +8,8 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from jwt import PyJWKClient
 from jwt.exceptions import PyJWKClientConnectionError, PyJWKClientError, PyJWTError
 
+from app.security.token_revocation import TokenRevocationUnavailable, is_token_revoked
+
 bearer_scheme = HTTPBearer(auto_error=False)
 _ALLOWED_ALGORITHMS = ["RS256"]
 _REQUIRED_CLAIMS = ["exp", "iss", "aud", "sub", "iat", "jti"]
@@ -66,7 +68,7 @@ def _oidc_settings() -> tuple[str, str, str, set[str]]:
     return issuer, audience, jwks_url, allowed_client_ids
 
 
-def require_authenticated_operator(
+async def require_authenticated_operator(
     credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
 ) -> dict:
     if credentials is None or credentials.scheme.lower() != "bearer":
@@ -126,6 +128,20 @@ def require_authenticated_operator(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid access token.",
             headers={"WWW-Authenticate": "Bearer"},
+        ) from None
+
+    try:
+        if await is_token_revoked(claims):
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Access token has been revoked.",
+                headers={"WWW-Authenticate": "Bearer"},
+            )
+    except TokenRevocationUnavailable:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Token authorization is temporarily unavailable.",
+            headers={"Cache-Control": "no-store", "Retry-After": "5"},
         ) from None
 
     return claims
