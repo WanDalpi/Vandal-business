@@ -1,9 +1,12 @@
 import os
 
+from dotenv import load_dotenv
 from openai import OpenAI
 from pydantic import ValidationError
 
 from app.schemas.employee import EmployeeDraft
+
+load_dotenv()
 
 
 class MissingAPIKeyError(Exception):
