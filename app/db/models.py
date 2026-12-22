@@ -96,6 +96,9 @@ class Invitation(Base):
             "(accepted_at IS NULL) = (accepted_by_user_id IS NULL)",
             name="ck_invitations_acceptance_actor_consistency",
         ),
+        CheckConstraint("invited_email = lower(invited_email)", name="ck_invitations_email_lowercase"),
+        CheckConstraint("length(token_hash) = 64", name="ck_invitations_token_hash_length"),
+        UniqueConstraint("token_hash", name="uq_invitations_token_hash"),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
@@ -110,7 +113,7 @@ class Invitation(Base):
     )
     invited_email: Mapped[str] = mapped_column(String(320), nullable=False, index=True)
     role: Mapped[str] = mapped_column(String(16), nullable=False)
-    token_hash: Mapped[str] = mapped_column(String(64), nullable=False, unique=True)
+    token_hash: Mapped[str] = mapped_column(String(64), nullable=False)
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, index=True)
     accepted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
