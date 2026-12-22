@@ -39,8 +39,18 @@ jobs:
           --health-interval 10s
           --health-timeout 5s
           --health-retries 10
+      redis:
+        image: redis:7
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 10
     env:
       APP_ENV: test
+      REDIS_URL: redis://localhost:6379/0
       DATABASE_URL: postgresql+psycopg://postgres:postgres@localhost:5432/vandal_test
       MIGRATION_DATABASE_URL: postgresql+psycopg://postgres:postgres@localhost:5432/vandal_test
       PG_ADMIN_URL: postgresql://postgres:postgres@localhost:5432/vandal_test
@@ -81,7 +91,7 @@ jobs:
         run: |
           psql "$PG_ADMIN_URL" -v ON_ERROR_STOP=1 \
             -c "GRANT CONNECT ON DATABASE vandal_test TO vandal_operator; GRANT USAGE ON SCHEMA public TO vandal_operator; GRANT SELECT (id, status) ON users TO vandal_operator; GRANT UPDATE (status, token_valid_after) ON users TO vandal_operator; GRANT SELECT, INSERT ON operator_audit_events TO vandal_operator; REVOKE ALL ON operator_audit_events FROM vandal_app"
-      - name: Run unit and PostgreSQL integration tests
+      - name: Run unit and PostgreSQL/Redis integration tests
         env:
           DATABASE_URL: postgresql+psycopg://vandal_app:vandal_test_password@localhost:5432/vandal_test
         run: python -m pytest -q
