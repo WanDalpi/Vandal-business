@@ -45,7 +45,6 @@ German, Polish, English, Turkish, Arabic, and Ukrainian. Arabic right-to-left in
 3. Copy `.env.example` to `.env` and configure `OPENAI_API_KEY`.
 4. Configure Auth0: create an API with a unique identifier, configure an application for the future frontend, and enable MFA (prefer passkeys/WebAuthn). Set `OIDC_ISSUER` to the exact issuer, `OIDC_AUDIENCE` to the API identifier, and `OIDC_JWKS_URL` to the `jwks_uri` from the issuer's `.well-known/openid-configuration` document. Use HTTPS values only.
 5. Start the API from the repository root:
-4. Start the API from the repository root:
 
    ```bash
    uvicorn app.main:app --reload
