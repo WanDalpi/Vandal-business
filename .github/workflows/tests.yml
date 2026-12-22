@@ -10,6 +10,7 @@ on:
       - main
       - feature/api-access-security
       - feature/user-authentication
+      - "security/oidc-authorization-hardening"
 
 permissions:
   contents: read
