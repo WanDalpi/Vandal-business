@@ -102,12 +102,12 @@ def upgrade() -> None:
         CREATE FUNCTION prevent_operator_audit_mutation()
         RETURNS trigger
         LANGUAGE plpgsql
-        AS $
+        AS $$
         BEGIN
             RAISE EXCEPTION 'Operator audit events are append-only'
                 USING ERRCODE = 'check_violation';
         END;
-        $;
+        $$;
         """
     )
     op.execute(
@@ -115,7 +115,7 @@ def upgrade() -> None:
         CREATE FUNCTION record_operator_account_change()
         RETURNS trigger
         LANGUAGE plpgsql
-        AS $
+        AS $$
         DECLARE
             reason_code_value text;
             reason_value text;
@@ -136,7 +136,7 @@ def upgrade() -> None:
             );
             RETURN NEW;
         END;
-        $;
+        $$;
         """
     )
     op.execute(
