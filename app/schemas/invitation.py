@@ -17,7 +17,7 @@ class InvitationCreateRequest(BaseModel):
     @field_validator("email")
     @classmethod
     def normalize_email(cls, value: str) -> str:
-        normalized = value.strip().casefold()
+        normalized = value.strip().lower()
         if not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", normalized):
             raise ValueError("A valid email address is required.")
         return normalized
@@ -26,7 +26,7 @@ class InvitationCreateRequest(BaseModel):
 class InvitationAcceptRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    token: str = Field(min_length=32, max_length=128)
+    token: str = Field(min_length=32, max_length=128, pattern=r"^\\S+$")
 
 
 class InvitationCreatedResponse(BaseModel):
