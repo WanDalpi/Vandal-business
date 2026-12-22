@@ -899,7 +899,7 @@ def test_owner_can_create_invitation_and_only_hash_is_stored():
     assert len(body["invitation_token"]) >= 32
 
     with TEST_SESSION_FACTORY() as db:
-        invitation = db.get(Invitation, body["invitation_id"])
+        invitation = db.get(Invitation, UUID(body["invitation_id"]))
         assert invitation.token_hash == hashlib.sha256(
             body["invitation_token"].encode("utf-8")
         ).hexdigest()
@@ -975,7 +975,7 @@ def test_invitation_acceptance_provisions_user_and_membership_once():
             Membership.company_id == TEST_COMPANY_ID,
             Membership.user_id == user.id,
         ))
-        invitation = db.get(Invitation, invitation_id)
+        invitation = db.get(Invitation, UUID(invitation_id))
         event = db.scalar(select(AuditEvent).where(
             AuditEvent.event_type == "invitation.accepted",
             AuditEvent.target_id == str(invitation_id),
