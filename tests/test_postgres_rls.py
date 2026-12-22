@@ -569,3 +569,175 @@ def test_invitation_acceptance_requires_invitee_email_to_match_database_identity
             )
         db.rollback()
     engine.dispose()
+
+
+def test_users_are_hidden_without_context_and_resolved_by_exact_oidc_identity(tenant_records):
+    engine = create_engine(APP_URL)
+    with Session(engine) as db:
+        assert db.scalars(select(User)).all() == []
+        db.execute(select(func.set_config("app.oidc_issuer", "https://issuer.test/", True)))
+        db.execute(
+            select(func.set_config(
+                "app.oidc_subject",
+                f"user-a-{tenant_records['user_a']}",
+                True,
+            ))
+        )
+        visible = db.scalars(select(User)).all()
+        assert len(visible) == 1
+        assert visible[0].id == tenant_records["user_a"]
+        assert db.scalar(
+            select(User).where(User.id == tenant_records["user_b"])
+        ) is None
+        db.rollback()
+    engine.dispose()
+
+
+def test_user_lookup_by_target_id_requires_owner_or_admin_membership(tenant_records):
+    engine = create_engine(APP_URL)
+    with Session(engine) as db:
+        _set_context(
+            db,
+            user_id=tenant_records["user_a"],
+            company_id=tenant_records["company_a"],
+        )
+        db.execute(
+            select(func.set_config(
+                "app.target_user_id",
+                str(tenant_records["coworker"]),
+                True,
+            ))
+        )
+        assert db.scalar(
+            select(User).where(User.id == tenant_records["coworker"])
+        ) is not None
+        db.rollback()
+
+    with Session(engine) as db:
+        _set_context(
+            db,
+            user_id=tenant_records["coworker"],
+            company_id=tenant_records["company_a"],
+        )
+        db.execute(
+            select(func.set_config(
+                "app.target_user_id",
+                str(tenant_records["user_a"]),
+                True,
+            ))
+        )
+        assert db.scalar(
+            select(User).where(User.id == tenant_records["user_a"])
+        ) is None
+        db.rollback()
+    engine.dispose()
+
+
+def test_user_insert_requires_verified_invitation_identity_context(tenant_records):
+    engine = create_engine(APP_URL)
+    new_user_id = uuid.uuid4()
+    with Session(engine) as db:
+        db.execute(select(func.set_config("app.oidc_issuer", "https://issuer.test/", True)))
+        db.execute(select(func.set_config("app.oidc_subject", "new-invited-user", True)))
+        db.execute(select(func.set_config("app.invited_email", "new-invited@example.test", True)))
+        db.add(User(
+            id=new_user_id,
+            issuer="https://issuer.test/",
+            subject="new-invited-user",
+            email="new-invited@example.test",
+            status="active",
+        ))
+        db.commit()
+
+    with Session(engine) as db:
+        db.execute(select(func.set_config("app.oidc_issuer", "https://issuer.test/", True)))
+        db.execute(select(func.set_config("app.oidc_subject", "wrong-email-user", True)))
+        db.execute(select(func.set_config("app.invited_email", "verified@example.test", True)))
+        db.add(User(
+            id=uuid.uuid4(),
+            issuer="https://issuer.test/",
+            subject="wrong-email-user",
+            email="unverified@example.test",
+            status="active",
+        ))
+        with pytest.raises(DBAPIError):
+            db.flush()
+        db.rollback()
+    engine.dispose()
+
+
+def test_user_update_is_self_scoped_and_email_must_match_verified_context(tenant_records):
+    engine = create_engine(APP_URL)
+    with Session(engine) as db:
+        _set_context(db, user_id=tenant_records["user_a"])
+        db.execute(select(func.set_config("app.oidc_issuer", "https://issuer.test/", True)))
+        db.execute(
+            select(func.set_config(
+                "app.oidc_subject",
+                f"user-a-{tenant_records['user_a']}",
+                True,
+            ))
+        )
+        db.execute(select(func.set_config("app.invited_email", "changed@example.test", True)))
+        changed = db.execute(
+            update(User)
+            .where(User.id == tenant_records["user_a"])
+            .values(email="changed@example.test")
+        )
+        assert changed.rowcount == 1
+        db.commit()
+
+    with Session(engine) as db:
+        _set_context(db, user_id=tenant_records["user_a"])
+        db.execute(select(func.set_config("app.oidc_issuer", "https://issuer.test/", True)))
+        db.execute(
+            select(func.set_config(
+                "app.oidc_subject",
+                f"user-a-{tenant_records['user_a']}",
+                True,
+            ))
+        )
+        db.execute(select(func.set_config("app.invited_email", "changed@example.test", True)))
+        other = db.execute(
+            update(User)
+            .where(User.id == tenant_records["user_b"])
+            .values(email="changed@example.test")
+        )
+        assert other.rowcount == 0
+        db.rollback()
+    engine.dispose()
+
+
+def test_user_account_status_is_immutable_to_runtime_role(tenant_records):
+    engine = create_engine(APP_URL)
+    with Session(engine) as db:
+        _set_context(db, user_id=tenant_records["user_a"])
+        db.execute(select(func.set_config("app.oidc_issuer", "https://issuer.test/", True)))
+        db.execute(
+            select(func.set_config(
+                "app.oidc_subject",
+                f"user-a-{tenant_records['user_a']}",
+                True,
+            ))
+        )
+        db.execute(select(func.set_config("app.invited_email", "invitee-a@example.test", True)))
+        with pytest.raises(DBAPIError):
+            db.execute(
+                update(User)
+                .where(User.id == tenant_records["user_a"])
+                .values(status="disabled")
+            )
+        db.rollback()
+    engine.dispose()
+
+
+def test_user_delete_is_denied_to_runtime_role(tenant_records):
+    engine = create_engine(APP_URL)
+    with Session(engine) as db:
+        _set_context(db, user_id=tenant_records["user_a"])
+        removed = db.execute(
+            delete(User).where(User.id == tenant_records["user_a"])
+        )
+        assert removed.rowcount == 0
+        db.rollback()
+    engine.dispose()
