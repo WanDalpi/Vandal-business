@@ -9,9 +9,9 @@ import os
 from getpass import getpass
 from urllib.parse import urlparse
 
-from sqlalchemy import select
+from sqlalchemy import select, text
 
-from app.db.models import Base, Company, Membership, User
+from app.db.models import AuditEvent, Company, Membership, User
 from app.db.session import _session_factory
 
 
@@ -37,6 +37,24 @@ def main() -> None:
 
     factory = _session_factory(database_url)
     with factory.begin() as db:
+        role = db.execute(
+            text(
+                """
+                SELECT session_user, r.rolsuper, r.rolbypassrls
+                FROM pg_roles AS r
+                WHERE r.rolname = session_user
+                """
+            )
+        ).mappings().one()
+        if (
+            role["session_user"] != "vandal_bootstrap"
+            or role["rolsuper"] is not False
+            or role["rolbypassrls"] is not True
+        ):
+            raise SystemExit(
+                "Refusing operation: connect as the dedicated non-superuser vandal_bootstrap role with BYPASSRLS."
+            )
+
         any_user = db.scalar(select(User.id).limit(1))
         if any_user is not None:
             raise SystemExit("Bootstrap is allowed only while the users table is empty.")
@@ -45,6 +63,16 @@ def main() -> None:
         db.add_all([company, user])
         db.flush()
         db.add(Membership(user_id=user.id, company_id=company.id, role="owner", is_active=True))
+        db.add(
+            AuditEvent(
+                company_id=company.id,
+                actor_user_id=user.id,
+                event_type="company.owner_bootstrapped",
+                target_type="user",
+                target_id=str(user.id),
+                details={"source": "one_time_bootstrap"},
+            )
+        )
         company_id = company.id
     print(f"Owner and company created. Company ID: {company_id}")
 
