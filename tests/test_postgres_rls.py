@@ -539,11 +539,11 @@ def test_admin_invitation_rls_allows_employee_revoke_but_not_admin_revoke(tenant
             user_id=tenant_records["admin"],
             company_id=tenant_records["company_a"],
         )
-        admin_invite = db.execute(
-            update(Invitation)
-            .where(Invitation.id == tenant_records["invitation_admin"])
-            .values(revoked_at=datetime.now(timezone.utc))
-        )
-        assert admin_invite.rowcount == 0
+        with pytest.raises(DBAPIError):
+            db.execute(
+                update(Invitation)
+                .where(Invitation.id == tenant_records["invitation_admin"])
+                .values(revoked_at=datetime.now(timezone.utc))
+            )
         db.rollback()
     engine.dispose()
