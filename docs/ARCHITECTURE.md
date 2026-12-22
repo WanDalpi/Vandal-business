@@ -126,6 +126,10 @@ These are initial operational limits and must be tuned from observed legitimate
 traffic before public launch.
 
 
+## Access-token revocation and logout
+
+The OIDC dependency verifies the JWT signature and RFC 9068 claims, then checks the shared Redis revocation store using the verified `iss` and `jti` pair on every authenticated request. A revoked token receives HTTP 401. If the revocation store is unavailable, protected requests fail closed with HTTP 503; there is no in-process fallback. `POST /api/auth/logout` revokes the exact access token presented by the caller until its expiry plus the configured clock-skew allowance. This ends that API token, not the identity-provider browser session or refresh-token grant. Those provider-side actions remain separate. The account-wide `token_valid_after` cutoff remains an independent control. See [IDENTITY_PROVIDER_AND_SESSION_REVOCATION.md](IDENTITY_PROVIDER_AND_SESSION_REVOCATION.md).
+
 ## Post-quantum cryptography readiness
 
 The repository-level PQC assessment is documented in [POST_QUANTUM_READINESS.md](POST_QUANTUM_READINESS.md). The current OIDC verifier intentionally pins RS256. This is a classical signature baseline, not a post-quantum signature scheme. No PQC algorithms are enabled. TLS termination, database/Redis transport, backups, and provider-side encryption properties must be verified in the deployed environment; an HTTPS URL alone is not evidence of hybrid post-quantum TLS. Any migration to ML-KEM or ML-DSA must use maintained, interoperable provider support and end-to-end tests, never a custom cryptographic protocol.
