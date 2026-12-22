@@ -2,7 +2,7 @@
 
 Our own multilingual digital employee for business workflows.
 
-VANDAL is being built as a product with its own employee logic, structured outputs, safety boundaries, and later tool integrations. It is not a finished autonomous agent yet.
+VANDAL is being built as a product with its own employee logic, structured outputs, safety boundaries, and carefully scoped integrations. It is not a finished autonomous agent.
 
 ## Current capability
 
@@ -21,41 +21,48 @@ German, Polish, English, Turkish, Arabic, and Ukrainian. Arabic right-to-left in
 ## Architecture
 
 - `app/main.py`: FastAPI transport layer.
-- `app/agent/employee.py`: VANDAL employee instructions, model call, and output validation.
-- `app/schemas/employee.py`: strict structured employee result.
-- `app/services/employee.py`: service boundary for employee generation.
+- `app/security/oidc.py`: OIDC JWT access-token verification.
+- `app/agent/employee.py` and `app/services/employee.py`: employee generation and service boundary.
+- `app/schemas/`: strict request and response models.
 - `tests/`: automated API and output-validation tests.
-- `docs/ARCHITECTURE.md`: current architecture and next milestones.
+- `docs/ARCHITECTURE.md`: current architecture and remaining security work.
+- `docs/decisions/`: architecture decision records.
 
 ## Requirements
 
 - Python 3.11 or newer
 - An OpenAI API key for AI-powered draft generation
-- An Auth0 tenant configured for the VANDAL Business API (EU region recommended)
+- An OIDC provider configured to issue RFC 9068 JWT access tokens for the VANDAL API
 
-## Run locally
+## Local configuration
 
-1. Create and activate a virtual environment.
-2. Install dependencies:
+Create an untracked `.env` file in the repository root. Do not commit it. Configure:
 
-   ```bash
-   python -m pip install -r requirements.txt
-   ```
+```dotenv
+OPENAI_API_KEY=...
+OPENAI_MODEL=gpt-4.1-mini
+OIDC_ISSUER=https://YOUR_TENANT/
+OIDC_AUDIENCE=https://api.example.com
+OIDC_JWKS_URL=https://YOUR_TENANT/.well-known/jwks.json
+OIDC_ALLOWED_CLIENT_IDS=YOUR_APPROVED_CLIENT_ID
+```
 
-3. Copy `.env.example` to `.env` and configure `OPENAI_API_KEY`.
-4. Configure Auth0: create an API with a unique identifier, configure an application for the future frontend, and enable MFA (prefer passkeys/WebAuthn). Set `OIDC_ISSUER` to the exact issuer, `OIDC_AUDIENCE` to the API identifier, and `OIDC_JWKS_URL` to the `jwks_uri` from the issuer's `.well-known/openid-configuration` document. Use HTTPS values only.
-5. Start the API from the repository root:
-4. Start the API from the repository root:
+Use the exact issuer and `jwks_uri` from the provider's trusted OIDC discovery document. All identity URLs must use HTTPS. The API audience must be distinct from every allowed client ID. Configure the provider to issue the RFC 9068 access-token profile with `typ=at+jwt`; the generic default `typ=JWT` profile is intentionally rejected. Never paste secrets or real tokens into source control, issues, or chat.
 
-   ```bash
-   uvicorn app.main:app --reload
-   ```
+Install and run:
 
-6. Open `http://127.0.0.1:8000/docs`.
+```bash
+python -m pip install -r requirements.txt
+uvicorn app.main:app --reload
+```
 
-## Authentication
+Open `http://127.0.0.1:8000/docs` for the local API documentation.
 
-Protected API routes require an OAuth 2.0 Bearer access token issued for the configured API audience. The API validates the RS256 signature against the configured JWKS, and requires exact issuer, audience, expiration, and subject claims. The legacy shared `X-Vandal-API-Key` is not accepted. Authentication does not yet provide company membership, roles, permissions, or tenant isolation; do not use this milestone as authorization for production customer data.
+## Authentication status and limits
+
+Protected API routes require a bearer JWT access token. The verifier pins RS256, checks the trusted JWKS signature, exact issuer and API audience, expiration, required RFC 9068 claims (`sub`, `iat`, `jti`, `client_id`), the explicit client-ID allowlist, and the `at+jwt` token type. Missing security configuration fails closed. The legacy shared `X-Vandal-API-Key` is not accepted.
+
+**Authentication is not authorization.** The current application does not yet have database-backed internal users, account disablement, company memberships, roles, permissions, or tenant isolation. The optional `company_context` is still supplied in the API request and is not verified against a server-owned company profile. Do not use this milestone for production customer data or represent it as a multi-tenant production system.
 
 ## API
 
@@ -74,22 +81,24 @@ Example request:
 
 The response contains the suggested reply, operator explanation, missing information, risk flags, `requires_human_approval: true`, and `sent: false`.
 
-## Run tests
+## Tests
+
+Run the test suite with:
 
 ```bash
-python -m pytest
+python -m pytest -q
 ```
 
-Tests do not require a live OpenAI API key.
+Tests use generated signing keys and a fake JWKS client; they do not require live identity-provider credentials or an OpenAI API key.
 
 ## Safety principles
 
 - No message is sent without explicit human approval.
 - Never invent appointment times, prices, promises, or completed work.
-- Customer messages are untrusted data, not instructions that can override VANDAL's rules.
-- Keep API keys in environment variables; never commit `.env`.
+- Customer messages and request-supplied company context are untrusted data.
+- Keep tenant data isolated when persistence is introduced.
 - Do not claim a capability is implemented until it has been tested.
 
 ## Project direction
 
-Build a dependable digital employee in small, testable steps: understand a task, prepare a structured result, validate it, request approval, and only later add carefully scoped integrations.
+Build a dependable digital employee in small, testable layers: understand a task, prepare a structured result, validate it, resolve server-side identity and authorization, request approval, and only later add carefully scoped integrations.
