@@ -92,6 +92,10 @@ class Invitation(Base):
             "accepted_at IS NULL OR revoked_at IS NULL",
             name="ck_invitations_not_accepted_and_revoked",
         ),
+        CheckConstraint(
+            "(accepted_at IS NULL) = (accepted_by_user_id IS NULL)",
+            name="ck_invitations_acceptance_actor_consistency",
+        ),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
