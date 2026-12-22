@@ -1,7 +1,7 @@
 """Trusted, out-of-band account lifecycle operations.
 
 Run from a controlled operator environment:
-  APP_ENV=production OPERATOR_DATABASE_URL=... python -m app.admin.manage_account --user-id UUID --action disable --reason-code security_review
+  APP_ENV=staging|production OPERATOR_DATABASE_URL=... python -m app.admin.manage_account --user-id UUID --action disable --reason-code security_review
 
 The operator credential is deliberately separate from DATABASE_URL and
 BOOTSTRAP_DATABASE_URL. It must connect as the dedicated vandal_operator role.
