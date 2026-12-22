@@ -1,11 +1,16 @@
-from fastapi import Depends, FastAPI, HTTPException, Request
-from sqlalchemy.orm import Session
+from datetime import datetime
+from typing import Literal
 from uuid import UUID
-from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import select
 
-from app.db.models import Company, Membership, User
+from fastapi import Depends, FastAPI, HTTPException, Query, Request, status
+from pydantic import BaseModel, ConfigDict, Field
+from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
+from sqlalchemy.orm import Session
+
+from app.db.models import AuditEvent, Company, Membership, User
 from app.db.session import get_db
+from app.schemas.membership import MemberCreateRequest, MemberUpdateRequest, MemberResponse
 from app.security.authorization import company_context_from_model, get_current_user, require_company_permission
 from app.services.employee import (
     EmployeeGenerationError,
@@ -38,6 +43,25 @@ class DraftReplyResponse(BaseModel):
     risk_flags: list[str]
     requires_human_approval: bool = True
     sent: bool = False
+
+
+def _commit_membership_and_audit(db: Session, event: AuditEvent) -> None:
+    """Commit the membership mutation and its audit event as one atomic transaction."""
+    db.add(event)
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Membership conflicts with existing account data.",
+        ) from None
+    except SQLAlchemyError:
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Membership change could not be saved.",
+        ) from None
 
 
 @app.middleware("http")
@@ -118,7 +142,7 @@ def read_company(
     return company_context_from_model(company).model_dump()
 
 
-@app.get("/api/companies/{company_id}/members")
+@app.get("/api/companies/{company_id}/members", response_model=list[MemberResponse])
 def list_company_members(
     company_id: UUID,
     current_user: User = Depends(get_current_user),
@@ -132,14 +156,169 @@ def list_company_members(
     )
     memberships = db.scalars(
         select(Membership)
-        .where(Membership.company_id == company_id, Membership.is_active.is_(True))
+        .where(Membership.company_id == company_id)
         .order_by(Membership.created_at, Membership.id)
     ).all()
     return [
-        {
-            "user_id": str(item.user_id),
-            "role": item.role,
-            "active": item.is_active,
-        }
+        MemberResponse(user_id=item.user_id, role=item.role, active=item.is_active)
         for item in memberships
+    ]
+
+
+@app.post(
+    "/api/companies/{company_id}/members",
+    response_model=MemberResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+def add_company_member(
+    company_id: UUID,
+    payload: MemberCreateRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    company, actor_membership = require_company_permission(
+        db=db,
+        user=current_user,
+        company_id=company_id,
+        permission="company:members:manage",
+    )
+    if actor_membership.role != "owner" and payload.role != "employee":
+        raise HTTPException(status_code=403, detail="Only an owner can grant admin or owner roles.")
+
+    target_user = db.scalar(
+        select(User).where(User.id == payload.user_id, User.status == "active")
+    )
+    if target_user is None:
+        raise HTTPException(status_code=404, detail="Active user not found.")
+
+    existing = db.scalar(
+        select(Membership).where(
+            Membership.user_id == payload.user_id,
+            Membership.company_id == company.id,
+        )
+    )
+    if existing is not None:
+        raise HTTPException(status_code=409, detail="User already has a membership in this company.")
+
+    membership = Membership(
+        user_id=payload.user_id,
+        company_id=company.id,
+        role=payload.role,
+        is_active=True,
+    )
+    db.add(membership)
+    _commit_membership_and_audit(
+        db,
+        AuditEvent(
+            company_id=company.id,
+            actor_user_id=current_user.id,
+            event_type="membership.created",
+            target_type="membership",
+            target_id=str(payload.user_id),
+            details={"role": payload.role, "active": True},
+        ),
+    )
+    return MemberResponse(user_id=membership.user_id, role=membership.role, active=membership.is_active)
+
+
+@app.patch(
+    "/api/companies/{company_id}/members/{member_user_id}",
+    response_model=MemberResponse,
+)
+def update_company_member(
+    company_id: UUID,
+    member_user_id: UUID,
+    payload: MemberUpdateRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    company, actor_membership = require_company_permission(
+        db=db,
+        user=current_user,
+        company_id=company_id,
+        permission="company:members:manage",
+    )
+    target = db.scalar(
+        select(Membership).where(
+            Membership.company_id == company.id,
+            Membership.user_id == member_user_id,
+        )
+    )
+    if target is None:
+        raise HTTPException(status_code=404, detail="Company member not found.")
+
+    new_role = payload.role if payload.role is not None else target.role
+    new_active = payload.active if payload.active is not None else target.is_active
+
+    if actor_membership.role != "owner":
+        if target.role != "employee" or new_role != "employee":
+            raise HTTPException(status_code=403, detail="Admins may manage employee memberships only.")
+
+    if target.role == "owner" and target.is_active and (new_role != "owner" or not new_active):
+        active_owners = db.scalar(
+            select(func.count()).select_from(Membership).where(
+                Membership.company_id == company.id,
+                Membership.role == "owner",
+                Membership.is_active.is_(True),
+            )
+        )
+        if active_owners <= 1:
+            raise HTTPException(status_code=409, detail="A company must retain at least one active owner.")
+
+    old_role = target.role
+    old_active = target.is_active
+    if new_role == old_role and new_active == old_active:
+        return MemberResponse(user_id=target.user_id, role=target.role, active=target.is_active)
+
+    target.role = new_role
+    target.is_active = new_active
+    _commit_membership_and_audit(
+        db,
+        AuditEvent(
+            company_id=company.id,
+            actor_user_id=current_user.id,
+            event_type="membership.updated",
+            target_type="membership",
+            target_id=str(member_user_id),
+            details={
+                "old_role": old_role,
+                "new_role": new_role,
+                "old_active": old_active,
+                "new_active": new_active,
+            },
+        ),
+    )
+    return MemberResponse(user_id=target.user_id, role=target.role, active=target.is_active)
+
+
+@app.get("/api/companies/{company_id}/audit-events")
+def list_company_audit_events(
+    company_id: UUID,
+    limit: int = Query(default=50, ge=1, le=100),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    require_company_permission(
+        db=db,
+        user=current_user,
+        company_id=company_id,
+        permission="company:audit:read",
+    )
+    events = db.scalars(
+        select(AuditEvent)
+        .where(AuditEvent.company_id == company_id)
+        .order_by(AuditEvent.occurred_at.desc(), AuditEvent.id.desc())
+        .limit(limit)
+    ).all()
+    return [
+        {
+            "id": str(event.id),
+            "event_type": event.event_type,
+            "actor_user_id": str(event.actor_user_id),
+            "target_type": event.target_type,
+            "target_id": event.target_id,
+            "details": event.details,
+            "occurred_at": event.occurred_at.isoformat(),
+        }
+        for event in events
     ]
