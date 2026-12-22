@@ -19,8 +19,8 @@ No PQC dependency, experimental algorithm, alternate token format, or custom cry
 |---|---|---|
 | OIDC JWT signatures | `app/security/oidc.py` pins `RS256`; keys are obtained from trusted HTTPS JWKS. | RSA signatures are not post-quantum. Keep strict algorithm pinning; plan a provider-supported, interoperable transition only after the IdP supports it. |
 | OIDC transport | Issuer and JWKS URLs must use HTTPS. | HTTPS alone does not prove post-quantum TLS. TLS termination and negotiated groups/ciphers must be verified at the deployed edge and IdP. |
-| Database transport | SQLAlchemy uses PostgreSQL/psycopg; code validates the driver but does not enforce a TLS mode in the URL. | Require and verify provider-supported TLS in deployment configuration. PQ/hybrid TLS capability is a hosting/provider concern. |
-| Redis transport | Redis client accepts a configured `REDIS_URL`; no TLS scheme enforcement exists in application code. | Staging/production should use authenticated TLS (`rediss://` or provider-documented equivalent) and verify negotiated TLS properties. |
+| Database transport | PR #17 validates PostgreSQL/psycopg URLs and requires `sslmode=verify-full` in Staging/Production for application sessions, Alembic migrations, and the trusted operator CLI. | This enforces certificate-chain and hostname verification policy at the application boundary; actual handshakes, provider CA trust, and negotiated TLS/PQ properties still require live Staging evidence. |
+| Redis transport | PR #17 requires `rediss://` in Staging/Production and explicitly enables required certificate and hostname verification in redis-py. | Provider-specific CA trust and actual negotiated TLS/PQ properties still require live Staging evidence. |
 | Invitation tokens | Random one-time token; only SHA-256 digest is persisted. | This is not an RSA/ECC public-key dependency. Keep high-entropy random tokens and digest-only storage; do not replace with bespoke cryptography. |
 | Passwords / local user passwords | No local password authentication or password-hash implementation found in the inspected application paths. | Reassess if local passwords are introduced; prefer managed OIDC. |
 | Stored business data | PostgreSQL persistence is present; no application-level field encryption/key-management layer was found in the inspected models and DB session code. | Determine data classification, provider encryption-at-rest guarantees, key ownership, backup encryption, and key rotation before staging. |
@@ -57,9 +57,10 @@ The risk depends on the data's required secrecy lifetime, exposure, and the actu
 - Classify data by confidentiality lifetime and identify backups/exports.
 
 ### Phase 1 — secure transport baseline
-- Require TLS for public ingress, PostgreSQL, Redis, and outbound service connections.
+- Application-side guardrails now require PostgreSQL `sslmode=verify-full` and Redis `rediss://` with certificate/hostname verification in Staging/Production (PR #17).
+- Configure and verify TLS for public ingress and outbound service connections at their respective provider/runtime boundaries.
 - Prefer provider-supported hybrid post-quantum TLS where available and operationally supported.
-- Capture negotiated TLS parameters in controlled staging tests; do not infer PQC from an HTTPS URL.
+- Capture negotiated TLS parameters in controlled staging tests; do not infer PQC from an HTTPS URL or from a TLS-enforcing connection URL.
 - Keep classical fallback only according to a documented compatibility policy and monitor downgrade behavior where the provider exposes it.
 
 ### Phase 2 — cryptographic agility
