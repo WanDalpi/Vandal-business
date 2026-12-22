@@ -72,6 +72,8 @@ def resolve_company_membership(
         raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="Company authorization is temporarily unavailable.") from None
 
     if company_id is None:
+        if not memberships:
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="No active company membership.")
         if len(memberships) != 1:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
