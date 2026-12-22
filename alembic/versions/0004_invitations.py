@@ -76,7 +76,9 @@ def upgrade() -> None:
     op.execute(
         """
         CREATE FUNCTION prevent_invitation_identity_changes()
-        RETURNS trigger AS $
+        RETURNS trigger
+        LANGUAGE plpgsql
+        AS '
         BEGIN
             IF ROW(
                 NEW.id, NEW.company_id, NEW.invited_by_user_id, NEW.invited_email,
@@ -85,12 +87,12 @@ def upgrade() -> None:
                 OLD.id, OLD.company_id, OLD.invited_by_user_id, OLD.invited_email,
                 OLD.role, OLD.token_hash, OLD.expires_at, OLD.created_at
             ) THEN
-                RAISE EXCEPTION 'Invitation identity fields are immutable'
-                    USING ERRCODE = 'check_violation';
+                RAISE EXCEPTION ''Invitation identity fields are immutable''
+                    USING ERRCODE = ''check_violation'';
             END IF;
             RETURN NEW;
         END;
-        $ LANGUAGE plpgsql
+        '
         """
     )
     op.execute(
