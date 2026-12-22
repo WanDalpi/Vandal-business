@@ -154,6 +154,96 @@ def test_oidc_rejects_wrong_or_missing_token_type(token_type):
     assert response.status_code == 401
 
 
+@pytest.mark.parametrize(
+    "headers",
+    [
+        {"typ": "at+jwt"},
+        {"kid": "", "typ": "at+jwt"},
+        {"kid": "x" * 257, "typ": "at+jwt"},
+        {"kid": "test-key", "typ": "at+jwt", "jku": "https://attacker.example/jwks.json"},
+        {"kid": "test-key", "typ": "at+jwt", "jwk": {"kty": "RSA", "n": "attacker", "e": "AQAB"}},
+        {"kid": "test-key", "typ": "at+jwt", "x5u": "https://attacker.example/cert.pem"},
+        {"kid": "test-key", "typ": "at+jwt", "crit": ["exp"]},
+    ],
+)
+def test_oidc_rejects_untrusted_or_unsupported_jwt_headers_before_jwks_lookup(monkeypatch, headers):
+    now = datetime.now(timezone.utc)
+    claims = {
+        "iss": TEST_ISSUER,
+        "aud": TEST_AUDIENCE,
+        "sub": "auth0|operator-test",
+        "client_id": "vandal-web-test",
+        "iat": now,
+        "jti": "test-token-id",
+        "exp": now + timedelta(minutes=5),
+    }
+    token = jwt.encode(claims, _PRIVATE_KEY, algorithm="RS256", headers=headers)
+
+    def unexpected_jwks_lookup(_jwks_url):
+        raise AssertionError("JWKS lookup must not happen for an invalid JWT header.")
+
+    monkeypatch.setattr("app.security.oidc._jwks_client", unexpected_jwks_lookup)
+    response = request(
+        "POST",
+        "/api/draft-reply",
+        token=token,
+        json={"customer_message": "Hallo"},
+    )
+    assert response.status_code == 401
+
+
+def test_oidc_rejects_unsupported_algorithm_before_jwks_lookup(monkeypatch):
+    now = datetime.now(timezone.utc)
+    claims = {
+        "iss": TEST_ISSUER,
+        "aud": TEST_AUDIENCE,
+        "sub": "auth0|operator-test",
+        "client_id": "vandal-web-test",
+        "iat": now,
+        "jti": "test-token-id",
+        "exp": now + timedelta(minutes=5),
+    }
+    token = jwt.encode(
+        claims,
+        "test-only-secret-key-material-longer-than-thirty-two-bytes",
+        algorithm="HS256",
+        headers={"kid": "test-key", "typ": "at+jwt"},
+    )
+
+    def unexpected_jwks_lookup(_jwks_url):
+        raise AssertionError("JWKS lookup must not happen for an unsupported algorithm.")
+
+    monkeypatch.setattr("app.security.oidc._jwks_client", unexpected_jwks_lookup)
+    response = request(
+        "POST",
+        "/api/draft-reply",
+        token=token,
+        json={"customer_message": "Hallo"},
+    )
+    assert response.status_code == 401
+
+
+@pytest.mark.parametrize("subject", ["", "   ", 123, ["operator"]])
+def test_oidc_rejects_empty_or_non_string_subject(subject):
+    response = request(
+        "POST",
+        "/api/draft-reply",
+        token=make_token(sub=subject),
+        json={"customer_message": "Hallo"},
+    )
+    assert response.status_code == 401
+
+
+def test_oidc_rejects_oversized_bearer_token():
+    response = request(
+        "POST",
+        "/api/draft-reply",
+        token="x" * 16_385,
+        json={"customer_message": "Hallo"},
+    )
+    assert response.status_code == 401
+
+
 @pytest.mark.parametrize("missing_claim", ["iat", "jti"])
 def test_oidc_rejects_access_tokens_missing_rfc9068_claims(missing_claim):
     now = datetime.now(timezone.utc)
