@@ -24,8 +24,7 @@ def live_redis(monkeypatch):
         pytest.skip("Live Redis integration tests require REDIS_URL.")
     client = Redis.from_url(REDIS_URL, decode_responses=True)
     monkeypatch.setattr(token_revocation, "_get_redis", lambda: client)
-    yield client
-    asyncio.run(client.aclose())
+    return client
 
 
 def claims(*, issuer=None, jti=None):
@@ -40,11 +39,14 @@ def test_live_redis_revoke_and_check_round_trip(live_redis):
     token_claims = claims()
 
     async def run():
-        await revoke_token(token_claims)
-        assert await is_token_revoked(token_claims) is True
-        key = token_revocation._revocation_key(token_claims)
-        assert await live_redis.ttl(key) > 0
-        await live_redis.delete(key)
+        try:
+            await revoke_token(token_claims)
+            assert await is_token_revoked(token_claims) is True
+            key = token_revocation._revocation_key(token_claims)
+            assert await live_redis.ttl(key) > 0
+            await live_redis.delete(key)
+        finally:
+            await live_redis.aclose()
 
     asyncio.run(run())
 
@@ -53,15 +55,18 @@ def test_concurrent_revocations_are_visible_to_all_workers(live_redis):
     token_claims = claims()
 
     async def run():
-        # Simulate many API workers racing to revoke the same token.
-        await asyncio.gather(*(revoke_token(token_claims) for _ in range(64)))
-        checks = await asyncio.gather(
-            *(is_token_revoked(token_claims) for _ in range(128))
-        )
-        assert all(checks)
-        key = token_revocation._revocation_key(token_claims)
-        assert await live_redis.ttl(key) > 0
-        await live_redis.delete(key)
+        try:
+            # Simulate many API workers racing to revoke the same token.
+            await asyncio.gather(*(revoke_token(token_claims) for _ in range(64)))
+            checks = await asyncio.gather(
+                *(is_token_revoked(token_claims) for _ in range(128))
+            )
+            assert all(checks)
+            key = token_revocation._revocation_key(token_claims)
+            assert await live_redis.ttl(key) > 0
+            await live_redis.delete(key)
+        finally:
+            await live_redis.aclose()
 
     asyncio.run(run())
 
@@ -70,28 +75,31 @@ def test_concurrent_read_revoke_race_has_consistent_final_state(live_redis):
     token_claims = claims()
 
     async def run():
-        start = asyncio.Event()
+        try:
+            start = asyncio.Event()
 
-        async def check_after_start():
-            await start.wait()
-            return await is_token_revoked(token_claims)
+            async def check_after_start():
+                await start.wait()
+                return await is_token_revoked(token_claims)
 
-        async def revoke_after_start():
-            await start.wait()
-            await revoke_token(token_claims)
+            async def revoke_after_start():
+                await start.wait()
+                await revoke_token(token_claims)
 
-        readers = [check_after_start() for _ in range(64)]
-        writers = [revoke_after_start() for _ in range(8)]
-        start.set()
-        # A read racing with logout may legitimately complete before the
-        # revocation write. Every read after all writes must observe revocation.
-        await asyncio.gather(*readers, *writers)
-        final_checks = await asyncio.gather(
-            *(is_token_revoked(token_claims) for _ in range(64))
-        )
-        assert all(final_checks)
-        key = token_revocation._revocation_key(token_claims)
-        await live_redis.delete(key)
+            readers = [check_after_start() for _ in range(64)]
+            writers = [revoke_after_start() for _ in range(8)]
+            start.set()
+            # A read racing with logout may legitimately complete before the
+            # revocation write. Every read after all writes must observe revocation.
+            await asyncio.gather(*readers, *writers)
+            final_checks = await asyncio.gather(
+                *(is_token_revoked(token_claims) for _ in range(64))
+            )
+            assert all(final_checks)
+            key = token_revocation._revocation_key(token_claims)
+            await live_redis.delete(key)
+        finally:
+            await live_redis.aclose()
 
     asyncio.run(run())
 
@@ -102,10 +110,13 @@ def test_revocation_is_scoped_to_issuer_and_token_id(live_redis):
     second = claims(issuer="https://issuer-two.example/", jti=token_id)
 
     async def run():
-        await revoke_token(first)
-        assert await is_token_revoked(first) is True
-        assert await is_token_revoked(second) is False
-        await live_redis.delete(token_revocation._revocation_key(first))
+        try:
+            await revoke_token(first)
+            assert await is_token_revoked(first) is True
+            assert await is_token_revoked(second) is False
+            await live_redis.delete(token_revocation._revocation_key(first))
+        finally:
+            await live_redis.aclose()
 
     asyncio.run(run())
 
