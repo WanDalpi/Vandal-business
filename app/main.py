@@ -1,4 +1,5 @@
 import hashlib
+from contextlib import asynccontextmanager
 import re
 import secrets
 from datetime import datetime, timedelta, timezone
@@ -29,13 +30,21 @@ from app.services.employee import (
     create_employee_draft,
 )
 
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    """Release shared async clients when the application process shuts down."""
+    try:
+        yield
+    finally:
+        await close_rate_limit_client()
+
+
 app = FastAPI(
     title="VANDAL BUSINESS API",
     description="API foundation for a multilingual digital business employee.",
     version="0.4.0",
+    lifespan=lifespan,
 )
-
-app.add_event_handler("shutdown", close_rate_limit_client)
 
 
 class DraftReplyRequest(BaseModel):
