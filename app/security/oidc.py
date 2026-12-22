@@ -10,7 +10,7 @@ from jwt.exceptions import PyJWKClientConnectionError, PyJWKClientError, PyJWTEr
 
 bearer_scheme = HTTPBearer(auto_error=False)
 _ALLOWED_ALGORITHMS = ["RS256"]
-_REQUIRED_CLAIMS = ["exp", "iss", "aud", "sub"]
+_REQUIRED_CLAIMS = ["exp", "iss", "aud", "sub", "iat", "jti"]
 
 
 @lru_cache(maxsize=4)
