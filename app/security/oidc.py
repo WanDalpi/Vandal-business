@@ -21,7 +21,7 @@ _FORBIDDEN_JWT_HEADERS = {"jku", "jwk", "x5u", "crit"}
 def _jwks_client(jwks_url: str) -> PyJWKClient:
     return PyJWKClient(
         jwks_url,
-        cache_keys=True,
+        cache_keys=False,
         cache_jwk_set=True,
         lifespan=300,
         timeout=5,
