@@ -18,9 +18,9 @@ Set `APP_ENV` explicitly to one of `development`, `test`, `staging`, or
 - PostgreSQL `verify-full` validates both the certificate chain and hostname.
   If the provider uses a private CA, configure its documented CA bundle (for
   example, `sslrootcert`) in the connection URL or runtime trust store.
-- Redis TLS certificate validation remains the responsibility of the Redis
-  client/runtime and provider trust configuration. Use provider-documented CA
-  settings where required.
+- The Redis client explicitly requires a trusted certificate and hostname
+  verification for `rediss://` connections. Use provider-documented CA settings
+  where required.
 
 ## Operational requirements
 
