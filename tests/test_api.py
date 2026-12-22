@@ -1,4 +1,5 @@
 import asyncio
+import hashlib
 from uuid import UUID, uuid4
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
@@ -15,7 +16,7 @@ from jwt.exceptions import PyJWKClientConnectionError, PyJWKClientError
 
 from app.agent.employee import EmployeeGenerationError, parse_employee_output
 from app.main import app
-from app.db.models import AuditEvent, Base, Company, Membership, User
+from app.db.models import AuditEvent, Base, Company, Invitation, Membership, User
 from app.db.session import get_db
 from app.schemas.company import CompanyContext
 from app.schemas.employee import EmployeeDraft
@@ -864,3 +865,245 @@ def test_rejected_last_owner_change_does_not_create_audit_event():
     with TEST_SESSION_FACTORY() as db:
         events = db.scalars(select(AuditEvent)).all()
         assert events == []
+
+
+# Secure company invitation workflows
+
+def _create_invitation(email: str, role: str = "employee", *, expires_at=None, revoked_at=None):
+    raw_token = uuid4().hex + uuid4().hex
+    with TEST_SESSION_FACTORY() as db:
+        invitation = Invitation(
+            company_id=TEST_COMPANY_ID,
+            invited_by_user_id=TEST_USER_ID,
+            invited_email=email.lower(),
+            role=role,
+            token_hash=hashlib.sha256(raw_token.encode("utf-8")).hexdigest(),
+            expires_at=expires_at or (datetime.now(timezone.utc) + timedelta(hours=48)),
+            revoked_at=revoked_at,
+        )
+        db.add(invitation)
+        db.commit()
+        return invitation.id, raw_token
+
+
+def test_owner_can_create_invitation_and_only_hash_is_stored():
+    response = request(
+        "POST",
+        f"/api/companies/{TEST_COMPANY_ID}/invitations",
+        json={"email": " New.Employee@Example.test ", "role": "employee"},
+    )
+    assert response.status_code == 201
+    body = response.json()
+    assert body["email"] == "new.employee@example.test"
+    assert body["role"] == "employee"
+    assert len(body["invitation_token"]) >= 32
+
+    with TEST_SESSION_FACTORY() as db:
+        invitation = db.get(Invitation, body["invitation_id"])
+        assert invitation.token_hash == hashlib.sha256(
+            body["invitation_token"].encode("utf-8")
+        ).hexdigest()
+        assert body["invitation_token"] != invitation.token_hash
+        event = db.scalar(select(AuditEvent).where(
+            AuditEvent.target_id == str(invitation.id),
+            AuditEvent.event_type == "invitation.created",
+        ))
+        assert event is not None
+        assert event.details["role"] == "employee"
+        assert "email" not in event.details
+
+
+def test_owner_can_invite_an_admin():
+    response = request(
+        "POST",
+        f"/api/companies/{TEST_COMPANY_ID}/invitations",
+        json={"email": "new.admin@example.test", "role": "admin"},
+    )
+    assert response.status_code == 201
+    assert response.json()["role"] == "admin"
+
+
+def test_admin_can_invite_employee_but_not_admin():
+    with TEST_SESSION_FACTORY() as db:
+        actor = db.scalar(select(Membership).where(
+            Membership.company_id == TEST_COMPANY_ID,
+            Membership.user_id == TEST_USER_ID,
+        ))
+        actor.role = "admin"
+        db.commit()
+
+    employee_invite = request(
+        "POST",
+        f"/api/companies/{TEST_COMPANY_ID}/invitations",
+        json={"email": "employee@example.test", "role": "employee"},
+    )
+    admin_invite = request(
+        "POST",
+        f"/api/companies/{TEST_COMPANY_ID}/invitations",
+        json={"email": "admin@example.test", "role": "admin"},
+    )
+    assert employee_invite.status_code == 201
+    assert admin_invite.status_code == 403
+
+
+def test_invitation_acceptance_provisions_user_and_membership_once():
+    invitation_id, raw_token = _create_invitation("invitee@example.test")
+    access_token = make_token(
+        sub="auth0|invited-operator",
+        email="Invitee@Example.test",
+        email_verified=True,
+    )
+    response = request(
+        "POST",
+        "/api/invitations/accept",
+        token=access_token,
+        json={"token": raw_token},
+    )
+    assert response.status_code == 201
+    assert response.json() == {
+        "company_id": str(TEST_COMPANY_ID),
+        "role": "employee",
+        "active": True,
+    }
+
+    with TEST_SESSION_FACTORY() as db:
+        user = db.scalar(select(User).where(
+            User.issuer == TEST_ISSUER,
+            User.subject == "auth0|invited-operator",
+        ))
+        membership = db.scalar(select(Membership).where(
+            Membership.company_id == TEST_COMPANY_ID,
+            Membership.user_id == user.id,
+        ))
+        invitation = db.get(Invitation, invitation_id)
+        event = db.scalar(select(AuditEvent).where(
+            AuditEvent.event_type == "invitation.accepted",
+            AuditEvent.target_id == str(invitation_id),
+        ))
+        assert user.email == "invitee@example.test"
+        assert membership.role == "employee"
+        assert membership.is_active is True
+        assert invitation.accepted_by_user_id == user.id
+        assert invitation.accepted_at is not None
+        assert event.actor_user_id == user.id
+
+    replay = request(
+        "POST",
+        "/api/invitations/accept",
+        token=access_token,
+        json={"token": raw_token},
+    )
+    assert replay.status_code == 404
+
+
+def test_invitation_acceptance_requires_verified_matching_email():
+    _invitation_id, raw_token = _create_invitation("verified@example.test")
+    unverified = request(
+        "POST",
+        "/api/invitations/accept",
+        token=make_token(sub="auth0|unverified", email="verified@example.test", email_verified=False),
+        json={"token": raw_token},
+    )
+    mismatched = request(
+        "POST",
+        "/api/invitations/accept",
+        token=make_token(sub="auth0|wrong-email", email="other@example.test", email_verified=True),
+        json={"token": raw_token},
+    )
+    assert unverified.status_code == 403
+    assert mismatched.status_code == 404
+
+
+def test_expired_and_revoked_invitations_cannot_be_accepted():
+    expired_id, expired_token = _create_invitation(
+        "expired@example.test",
+        expires_at=datetime.now(timezone.utc) - timedelta(minutes=1),
+    )
+    revoked_id, revoked_token = _create_invitation(
+        "revoked@example.test",
+        revoked_at=datetime.now(timezone.utc),
+    )
+    expired_response = request(
+        "POST",
+        "/api/invitations/accept",
+        token=make_token(sub="auth0|expired", email="expired@example.test", email_verified=True),
+        json={"token": expired_token},
+    )
+    revoked_response = request(
+        "POST",
+        "/api/invitations/accept",
+        token=make_token(sub="auth0|revoked", email="revoked@example.test", email_verified=True),
+        json={"token": revoked_token},
+    )
+    assert expired_response.status_code == 404
+    assert revoked_response.status_code == 404
+
+
+def test_owner_can_revoke_invitation_and_audit_event_is_written():
+    created = request(
+        "POST",
+        f"/api/companies/{TEST_COMPANY_ID}/invitations",
+        json={"email": "to-revoke@example.test", "role": "employee"},
+    )
+    invitation_id = created.json()["invitation_id"]
+    response = request(
+        "POST",
+        f"/api/companies/{TEST_COMPANY_ID}/invitations/{invitation_id}/revoke",
+    )
+    assert response.status_code == 200
+    assert response.json() == {"invitation_id": invitation_id, "revoked": True}
+    with TEST_SESSION_FACTORY() as db:
+        invitation = db.get(Invitation, invitation_id)
+        event = db.scalar(select(AuditEvent).where(
+            AuditEvent.target_id == invitation_id,
+            AuditEvent.event_type == "invitation.revoked",
+        ))
+        assert invitation.revoked_at is not None
+        assert event.actor_user_id == TEST_USER_ID
+
+
+def test_invitation_list_never_exposes_token_hash_or_raw_token():
+    created = request(
+        "POST",
+        f"/api/companies/{TEST_COMPANY_ID}/invitations",
+        json={"email": "list@example.test", "role": "employee"},
+    )
+    response = request("GET", f"/api/companies/{TEST_COMPANY_ID}/invitations")
+    assert response.status_code == 200
+    item = next(
+        entry for entry in response.json()
+        if entry["invitation_id"] == created.json()["invitation_id"]
+    )
+    assert item["status"] == "pending"
+    assert "token_hash" not in item
+    assert "invitation_token" not in item
+
+
+def test_invitation_acceptance_does_not_reactivate_existing_membership():
+    existing_user_id = _create_active_user("auth0|already-member")
+    with TEST_SESSION_FACTORY() as db:
+        db.add(Membership(
+            company_id=TEST_COMPANY_ID,
+            user_id=existing_user_id,
+            role="employee",
+            is_active=False,
+        ))
+        db.commit()
+    _invitation_id, raw_token = _create_invitation("already-member@example.test")
+    response = request(
+        "POST",
+        "/api/invitations/accept",
+        token=make_token(
+            sub="auth0|already-member",
+            email="already-member@example.test",
+            email_verified=True,
+        ),
+        json={"token": raw_token},
+    )
+    assert response.status_code == 409
+    with TEST_SESSION_FACTORY() as db:
+        membership = db.scalar(select(Membership).where(
+            Membership.company_id == TEST_COMPANY_ID,
+            Membership.user_id == existing_user_id,
+        ))
+        assert membership.is_active is False
