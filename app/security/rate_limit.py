@@ -10,6 +10,8 @@ from fastapi import Request
 from fastapi.responses import JSONResponse
 from redis.asyncio import Redis
 
+from app.security.transport import validate_redis_transport
+
 _WINDOW_MS = 60_000
 _LIMITS = {
     "invitation_accept": 10,
@@ -52,10 +54,13 @@ def _client_key(request: Request, scope: str) -> str:
 
 def _get_redis() -> Redis:
     global _redis_client
+    url = os.getenv("REDIS_URL", "").strip()
+    if not url:
+        raise RuntimeError("REDIS_URL is required while API rate limiting is enabled.")
+    # Validate on every access so a cached client cannot bypass a changed
+    # deployment policy during tests or controlled runtime reconfiguration.
+    validate_redis_transport(url)
     if _redis_client is None:
-        url = os.getenv("REDIS_URL", "").strip()
-        if not url:
-            raise RuntimeError("REDIS_URL is required while API rate limiting is enabled.")
         _redis_client = Redis.from_url(
             url,
             decode_responses=True,
