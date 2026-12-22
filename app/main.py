@@ -1,6 +1,7 @@
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel, Field
 
+from app.schemas.company import CompanyContext
 from app.services.employee import (
     EmployeeGenerationError,
     MissingAPIKeyError,
@@ -10,7 +11,7 @@ from app.services.employee import (
 app = FastAPI(
     title="VANDAL BUSINESS API",
     description="API foundation for a multilingual digital business employee.",
-    version="0.2.0",
+    version="0.3.0",
 )
 
 
@@ -19,6 +20,7 @@ class DraftReplyRequest(BaseModel):
     customer_language: str = Field(default="auto", max_length=20)
     reply_language: str = Field(default="de", max_length=20)
     operator_language: str = Field(default="pl", max_length=20)
+    company_context: CompanyContext | None = None
 
 
 class DraftReplyResponse(BaseModel):
@@ -37,7 +39,7 @@ def health_check():
         "project": "VANDAL BUSINESS",
         "employee": "VANDAL",
         "status": "running",
-        "version": "0.2.0",
+        "version": "0.3.0",
     }
 
 
@@ -49,6 +51,7 @@ def draft_reply(payload: DraftReplyRequest):
             customer_language=payload.customer_language,
             reply_language=payload.reply_language,
             operator_language=payload.operator_language,
+            company_context=payload.company_context,
         )
     except MissingAPIKeyError:
         raise HTTPException(
