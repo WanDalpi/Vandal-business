@@ -834,7 +834,7 @@ def test_operator_status_change_without_reason_context_is_rejected(tenant_record
                     WHERE id = :user_id
                     """
                 ),
-                {"user_id": tenant_records["user_a"]},
+                {"user_id": tenant_records["user_b"]},
             )
         transaction.rollback()
     engine.dispose()
