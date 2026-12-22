@@ -5,6 +5,7 @@ from collections.abc import Generator
 from fastapi import HTTPException, status
 from sqlalchemy import create_engine
 from sqlalchemy.engine import make_url
+from sqlalchemy.exc import ArgumentError
 from sqlalchemy.orm import Session, sessionmaker
 
 
@@ -31,7 +32,7 @@ def get_db() -> Generator[Session, None, None]:
         )
     try:
         factory = _session_factory(database_url)
-    except (ValueError, TypeError):
+    except (ArgumentError, ValueError, TypeError):
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="Account authorization is not configured.",
