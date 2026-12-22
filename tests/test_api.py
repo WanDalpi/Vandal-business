@@ -606,3 +606,13 @@ def test_user_without_active_membership_is_denied():
     response = request("POST", "/api/draft-reply", json={"customer_message": "Hallo"})
     assert response.status_code == 403
     assert response.json()["detail"] == "No active company membership."
+
+
+def test_unprovisioned_external_identity_is_denied():
+    response = request(
+        "GET",
+        f"/api/companies/{TEST_COMPANY_ID}",
+        token=make_token(sub="auth0|not-provisioned"),
+    )
+    assert response.status_code == 403
+    assert response.json()["detail"] == "Account is not provisioned."
