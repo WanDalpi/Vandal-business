@@ -48,7 +48,7 @@ def tenant_records():
             policies=[],
             confirmed_facts={},
         )
-        user_a = User(id=user_a_id, issuer="https://issuer.test/", subject=f"user-a-{user_a_id}")
+        user_a = User(id=user_a_id, issuer="https://issuer.test/", subject=f"user-a-{user_a_id}", email="invitee-a@example.test")
         user_b = User(id=user_b_id, issuer="https://issuer.test/", subject=f"user-b-{user_b_id}")
         coworker = User(id=coworker_id, issuer="https://issuer.test/", subject=f"coworker-{coworker_id}")
         db.add_all([company_a, company_b, user_a, user_b, coworker])
@@ -85,6 +85,7 @@ def tenant_records():
         "company_b": company_b_id,
         "user_a": user_a_id,
         "user_b": user_b_id,
+        "coworker": coworker_id,
         "audit_a": audit_a_id,
         "audit_b": audit_b_id,
         "invitation_a": invitation_a_id,
@@ -399,6 +400,7 @@ def test_invitation_terminal_state_cannot_be_reopened(tenant_records):
             user_id=tenant_records["user_a"],
             company_id=tenant_records["company_a"],
         )
+        db.execute(select(func.set_config("app.invited_email", "invitee-a@example.test", True)))
         accepted = db.execute(
             update(Invitation)
             .where(Invitation.id == tenant_records["invitation_a"])
@@ -422,5 +424,23 @@ def test_invitation_terminal_state_cannot_be_reopened(tenant_records):
             .values(accepted_at=None, accepted_by_user_id=None)
         )
         assert reopened.rowcount == 0
+        db.rollback()
+    engine.dispose()
+
+
+def test_employee_cannot_revoke_company_invitation_at_database_layer(tenant_records):
+    engine = create_engine(APP_URL)
+    with Session(engine) as db:
+        _set_context(
+            db,
+            user_id=tenant_records["coworker"],
+            company_id=tenant_records["company_a"],
+        )
+        result = db.execute(
+            update(Invitation)
+            .where(Invitation.id == tenant_records["invitation_a"])
+            .values(revoked_at=datetime.now(timezone.utc))
+        )
+        assert result.rowcount == 0
         db.rollback()
     engine.dispose()
