@@ -804,8 +804,8 @@ def test_operator_role_can_change_account_status_and_write_append_only_audit(ten
 
         with pytest.raises(DBAPIError):
             connection.execute(
-                text("UPDATE operator_audit_events SET reason = 'tampered' WHERE id = :id"),
-                {"id": event_id},
+                text("UPDATE operator_audit_events SET reason = 'tampered' WHERE target_user_id = :user_id"),
+                {"user_id": tenant_records["user_a"]},
             )
         connection.rollback()
     engine.dispose()
@@ -817,4 +817,23 @@ def test_application_role_cannot_read_operator_audit_events(tenant_records):
         with pytest.raises(DBAPIError):
             db.execute(text("SELECT * FROM operator_audit_events")).all()
         db.rollback()
+    engine.dispose()
+
+
+def test_operator_status_change_without_reason_context_is_rejected(tenant_records):
+    engine = create_engine(OPERATOR_URL)
+    with engine.connect() as connection:
+        transaction = connection.begin()
+        with pytest.raises(DBAPIError):
+            connection.execute(
+                text(
+                    """
+                    UPDATE users
+                    SET status = 'disabled', token_valid_after = now()
+                    WHERE id = :user_id
+                    """
+                ),
+                {"user_id": tenant_records["user_a"]},
+            )
+        transaction.rollback()
     engine.dispose()
