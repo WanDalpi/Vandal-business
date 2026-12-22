@@ -52,9 +52,12 @@ append-only, tenant-scoped `audit_events` table with forced RLS. Migration
   the selected company; deletes have no runtime RLS policy. Immutable
   invitation identity fields are additionally protected by a PostgreSQL
   trigger.
-- Missing context denies tenant table access. The runtime role must never be
-  a superuser, table owner, or have `BYPASSRLS`; PostgreSQL superusers and
-  bypass roles are not constrained by RLS.
+- Missing context denies access to RLS-protected tenant tables. The `users`
+  identity directory is not yet RLS-protected in this iteration because the
+  API must resolve identities and existing users across company boundaries;
+  its access model needs a dedicated self/authorized-member policy before
+  production. The runtime role must never be a superuser, table owner, or have
+  `BYPASSRLS`; PostgreSQL superusers and bypass roles are not constrained by RLS.
 
 ## First owner bootstrap
 
