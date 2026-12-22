@@ -1,4 +1,5 @@
 import hashlib
+from contextlib import asynccontextmanager
 import re
 import secrets
 from datetime import datetime, timedelta, timezone
@@ -22,16 +23,27 @@ from app.schemas.invitation import (
 )
 from app.security.authorization import company_context_from_model, get_current_user, require_company_permission
 from app.security.oidc import require_authenticated_operator
+from app.security.rate_limit import enforce_rate_limit, close_rate_limit_client
 from app.services.employee import (
     EmployeeGenerationError,
     MissingAPIKeyError,
     create_employee_draft,
 )
 
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    """Release shared async clients when the application process shuts down."""
+    try:
+        yield
+    finally:
+        await close_rate_limit_client()
+
+
 app = FastAPI(
     title="VANDAL BUSINESS API",
     description="API foundation for a multilingual digital business employee.",
     version="0.4.0",
+    lifespan=lifespan,
 )
 
 
@@ -76,7 +88,11 @@ def _commit_membership_and_audit(db: Session, event: AuditEvent) -> None:
 
 @app.middleware("http")
 async def add_security_headers(request: Request, call_next):
-    response = await call_next(request)
+    rate_limit_response = await enforce_rate_limit(request)
+    response = rate_limit_response or await call_next(request)
+    if rate_limit_response is None:
+        for name, value in getattr(request.state, "rate_limit_headers", {}).items():
+            response.headers[name] = value
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["X-Frame-Options"] = "DENY"
     response.headers["Referrer-Policy"] = "no-referrer"
