@@ -1107,3 +1107,63 @@ def test_invitation_acceptance_does_not_reactivate_existing_membership():
             Membership.user_id == existing_user_id,
         ))
         assert membership.is_active is False
+
+
+def test_duplicate_pending_invitation_is_rejected():
+    first = request(
+        "POST",
+        f"/api/companies/{TEST_COMPANY_ID}/invitations",
+        json={"email": "duplicate@example.test", "role": "employee"},
+    )
+    second = request(
+        "POST",
+        f"/api/companies/{TEST_COMPANY_ID}/invitations",
+        json={"email": "DUPLICATE@example.test", "role": "employee"},
+    )
+    assert first.status_code == 201
+    assert second.status_code == 409
+
+
+def test_disabled_identity_cannot_accept_an_invitation():
+    with TEST_SESSION_FACTORY() as db:
+        db.add(User(
+            issuer=TEST_ISSUER,
+            subject="auth0|disabled-invitee",
+            email="disabled@example.test",
+            status="disabled",
+        ))
+        db.commit()
+    _invitation_id, raw_token = _create_invitation("disabled@example.test")
+    response = request(
+        "POST",
+        "/api/invitations/accept",
+        token=make_token(
+            sub="auth0|disabled-invitee",
+            email="disabled@example.test",
+            email_verified=True,
+        ),
+        json={"token": raw_token},
+    )
+    assert response.status_code == 403
+
+
+def test_admin_cannot_revoke_an_admin_invitation():
+    created = request(
+        "POST",
+        f"/api/companies/{TEST_COMPANY_ID}/invitations",
+        json={"email": "privileged-invite@example.test", "role": "admin"},
+    )
+    invitation_id = created.json()["invitation_id"]
+    with TEST_SESSION_FACTORY() as db:
+        actor = db.scalar(select(Membership).where(
+            Membership.company_id == TEST_COMPANY_ID,
+            Membership.user_id == TEST_USER_ID,
+        ))
+        actor.role = "admin"
+        db.commit()
+
+    response = request(
+        "POST",
+        f"/api/companies/{TEST_COMPANY_ID}/invitations/{invitation_id}/revoke",
+    )
+    assert response.status_code == 403
