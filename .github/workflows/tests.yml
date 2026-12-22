@@ -10,14 +10,7 @@ on:
       - main
       - feature/api-access-security
       - feature/user-authentication
-      - "security/oidc-authorization-hardening"
-      - "security/database-authorization-foundation"
-      - "security/postgres-rls-integration"
-      - "security/audit-log-foundation"
-      - "security/audited-membership-management"
-      - "security/secure-invitations"
-      - "security/users-table-rls"
-      - "security/operator-account-lifecycle"
+      - "security/**"
 
 permissions:
   contents: read
@@ -40,6 +33,7 @@ jobs:
           --health-timeout 5s
           --health-retries 10
     env:
+      APP_ENV: test
       DATABASE_URL: postgresql+psycopg://postgres:postgres@localhost:5432/vandal_test
       MIGRATION_DATABASE_URL: postgresql+psycopg://postgres:postgres@localhost:5432/vandal_test
       PG_ADMIN_URL: postgresql://postgres:postgres@localhost:5432/vandal_test
