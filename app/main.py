@@ -1,5 +1,3 @@
-from datetime import datetime
-from typing import Literal
 from uuid import UUID
 
 from fastapi import Depends, FastAPI, HTTPException, Query, Request, status
@@ -238,11 +236,23 @@ def update_company_member(
         company_id=company_id,
         permission="company:members:manage",
     )
+    active_owner_rows = db.scalars(
+        select(Membership)
+        .where(
+            Membership.company_id == company.id,
+            Membership.role == "owner",
+            Membership.is_active.is_(True),
+        )
+        .order_by(Membership.id)
+        .with_for_update()
+    ).all()
     target = db.scalar(
-        select(Membership).where(
+        select(Membership)
+        .where(
             Membership.company_id == company.id,
             Membership.user_id == member_user_id,
         )
+        .with_for_update()
     )
     if target is None:
         raise HTTPException(status_code=404, detail="Company member not found.")
@@ -255,14 +265,7 @@ def update_company_member(
             raise HTTPException(status_code=403, detail="Admins may manage employee memberships only.")
 
     if target.role == "owner" and target.is_active and (new_role != "owner" or not new_active):
-        active_owners = db.scalar(
-            select(func.count()).select_from(Membership).where(
-                Membership.company_id == company.id,
-                Membership.role == "owner",
-                Membership.is_active.is_(True),
-            )
-        )
-        if active_owners <= 1:
+        if len(active_owner_rows) <= 1:
             raise HTTPException(status_code=409, detail="A company must retain at least one active owner.")
 
     old_role = target.role
