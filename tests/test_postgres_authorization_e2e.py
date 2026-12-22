@@ -130,12 +130,12 @@ def two_tenants(monkeypatch):
         db.execute(delete(Company).where(Company.id.in_([company_a_id, company_b_id])))
         db.commit()
     admin_engine.dispose()
-    asyncio.run(close_rate_limit_client())
 
 
 def test_oidc_and_postgres_rls_isolate_two_real_tenants_end_to_end(two_tenants):
     async def run():
-        a_own = await send(
+        try:
+            a_own = await send(
             "GET",
             f"/api/companies/{two_tenants['company_a']}",
             two_tenants["token_a"],
@@ -176,7 +176,10 @@ def test_oidc_and_postgres_rls_isolate_two_real_tenants_end_to_end(two_tenants):
         assert b_foreign.status_code == 404
         assert a_roster.status_code == 200
         assert len(a_roster.json()) == 1
-        assert a_again.status_code == 200
-        assert a_again.json()["company_name"] == "E2E Tenant A"
+            assert a_again.status_code == 200
+            assert a_again.json()["company_name"] == "E2E Tenant A"
+        finally:
+            # Close the async Redis pool before this test's event loop exits.
+            await close_rate_limit_client()
 
     asyncio.run(run())
