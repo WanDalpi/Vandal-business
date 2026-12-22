@@ -1,15 +1,27 @@
+import hashlib
+import re
+import secrets
+from datetime import datetime, timedelta, timezone
 from uuid import UUID
 
 from fastapi import Depends, FastAPI, HTTPException, Query, Request, status
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session
 
-from app.db.models import AuditEvent, Company, Membership, User
+from app.db.models import AuditEvent, Company, Invitation, Membership, User
 from app.db.session import get_db
 from app.schemas.membership import MemberCreateRequest, MemberUpdateRequest, MemberResponse
+from app.schemas.invitation import (
+    InvitationAcceptRequest,
+    InvitationAcceptedResponse,
+    InvitationCreateRequest,
+    InvitationCreatedResponse,
+    InvitationListItem,
+)
 from app.security.authorization import company_context_from_model, get_current_user, require_company_permission
+from app.security.oidc import require_authenticated_operator
 from app.services.employee import (
     EmployeeGenerationError,
     MissingAPIKeyError,
@@ -294,6 +306,27 @@ def update_company_member(
     return MemberResponse(user_id=target.user_id, role=target.role, active=target.is_active)
 
 
+
+def _set_invitation_rls_context(db: Session, *, setting: str, value: str) -> None:
+    if db.get_bind().dialect.name == "postgresql":
+        db.execute(select(func.set_config(setting, value, True)))
+
+
+def _commit_invitation_and_audit(db: Session, event: AuditEvent, *, conflict_detail: str) -> None:
+    db.add(event)
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(status_code=409, detail=conflict_detail) from None
+    except SQLAlchemyError:
+        db.rollback()
+        raise HTTPException(
+            status_code=503,
+            detail="Invitation change could not be saved.",
+        ) from None
+
+
 @app.get("/api/companies/{company_id}/audit-events")
 def list_company_audit_events(
     company_id: UUID,
@@ -325,3 +358,249 @@ def list_company_audit_events(
         }
         for event in events
     ]
+
+
+@app.post(
+    "/api/companies/{company_id}/invitations",
+    response_model=InvitationCreatedResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+def create_company_invitation(
+    company_id: UUID,
+    payload: InvitationCreateRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    company, actor_membership = require_company_permission(
+        db=db,
+        user=current_user,
+        company_id=company_id,
+        permission="company:members:manage",
+    )
+    if actor_membership.role != "owner" and payload.role != "employee":
+        raise HTTPException(status_code=403, detail="Only an owner can invite an admin.")
+
+    raw_token = secrets.token_urlsafe(32)
+    token_hash = hashlib.sha256(raw_token.encode("utf-8")).hexdigest()
+    now = datetime.now(timezone.utc)
+    expires_at = now + timedelta(hours=72)
+    invitation = Invitation(
+        company_id=company.id,
+        invited_by_user_id=current_user.id,
+        invited_email=payload.email,
+        role=payload.role,
+        token_hash=token_hash,
+        expires_at=expires_at,
+    )
+    db.add(invitation)
+    _commit_invitation_and_audit(
+        db,
+        AuditEvent(
+            company_id=company.id,
+            actor_user_id=current_user.id,
+            event_type="invitation.created",
+            target_type="invitation",
+            target_id=str(invitation.id),
+            details={"role": payload.role, "expires_at": expires_at.isoformat()},
+        ),
+        conflict_detail="An invitation could not be created because the state changed.",
+    )
+    return InvitationCreatedResponse(
+        invitation_id=invitation.id,
+        email=invitation.invited_email,
+        role=invitation.role,
+        invitation_token=raw_token,
+        expires_at=invitation.expires_at.isoformat(),
+    )
+
+
+@app.get(
+    "/api/companies/{company_id}/invitations",
+    response_model=list[InvitationListItem],
+)
+def list_company_invitations(
+    company_id: UUID,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    require_company_permission(
+        db=db,
+        user=current_user,
+        company_id=company_id,
+        permission="company:members:read",
+    )
+    now = datetime.now(timezone.utc)
+    invitations = db.scalars(
+        select(Invitation)
+        .where(Invitation.company_id == company_id)
+        .order_by(Invitation.created_at.desc(), Invitation.id.desc())
+    ).all()
+    results = []
+    for invitation in invitations:
+        if invitation.accepted_at is not None:
+            invite_status = "accepted"
+        elif invitation.revoked_at is not None:
+            invite_status = "revoked"
+        elif invitation.expires_at <= now:
+            invite_status = "expired"
+        else:
+            invite_status = "pending"
+        results.append(
+            InvitationListItem(
+                invitation_id=invitation.id,
+                email=invitation.invited_email,
+                role=invitation.role,
+                created_at=invitation.created_at.isoformat(),
+                expires_at=invitation.expires_at.isoformat(),
+                accepted_at=invitation.accepted_at.isoformat() if invitation.accepted_at else None,
+                revoked_at=invitation.revoked_at.isoformat() if invitation.revoked_at else None,
+                status=invite_status,
+            )
+        )
+    return results
+
+
+@app.post("/api/companies/{company_id}/invitations/{invitation_id}/revoke")
+def revoke_company_invitation(
+    company_id: UUID,
+    invitation_id: UUID,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    company, actor_membership = require_company_permission(
+        db=db,
+        user=current_user,
+        company_id=company_id,
+        permission="company:members:manage",
+    )
+    invitation = db.scalar(
+        select(Invitation).where(
+            Invitation.id == invitation_id,
+            Invitation.company_id == company.id,
+        )
+    )
+    if invitation is None:
+        raise HTTPException(status_code=404, detail="Invitation not found.")
+    if actor_membership.role != "owner" and invitation.role != "employee":
+        raise HTTPException(status_code=403, detail="Admins may revoke employee invitations only.")
+    if invitation.accepted_at is not None or invitation.revoked_at is not None:
+        raise HTTPException(status_code=409, detail="Invitation is no longer pending.")
+    if invitation.expires_at <= datetime.now(timezone.utc):
+        raise HTTPException(status_code=409, detail="Invitation has expired.")
+
+    invitation.revoked_at = datetime.now(timezone.utc)
+    _commit_invitation_and_audit(
+        db,
+        AuditEvent(
+            company_id=company.id,
+            actor_user_id=current_user.id,
+            event_type="invitation.revoked",
+            target_type="invitation",
+            target_id=str(invitation.id),
+            details={"role": invitation.role},
+        ),
+        conflict_detail="Invitation state changed before it could be revoked.",
+    )
+    return {"invitation_id": str(invitation.id), "revoked": True}
+
+
+@app.post(
+    "/api/invitations/accept",
+    response_model=InvitationAcceptedResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+def accept_company_invitation(
+    payload: InvitationAcceptRequest,
+    claims: dict = Depends(require_authenticated_operator),
+    db: Session = Depends(get_db),
+):
+    email = claims.get("email")
+    if claims.get("email_verified") is not True or not isinstance(email, str):
+        raise HTTPException(status_code=403, detail="A verified identity-provider email is required.")
+    normalized_email = email.strip().casefold()
+    if len(normalized_email) > 320 or not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", normalized_email):
+        raise HTTPException(status_code=403, detail="A verified identity-provider email is required.")
+
+    issuer = claims.get("iss")
+    subject = claims.get("sub")
+    if not isinstance(issuer, str) or not isinstance(subject, str):
+        raise HTTPException(status_code=401, detail="Invalid access token.")
+
+    token_hash = hashlib.sha256(payload.token.encode("utf-8")).hexdigest()
+    now = datetime.now(timezone.utc)
+    try:
+        _set_invitation_rls_context(db, setting="app.invited_email", value=normalized_email)
+        invitation = db.scalar(
+            select(Invitation).where(
+                Invitation.token_hash == token_hash,
+                Invitation.invited_email == normalized_email,
+                Invitation.accepted_at.is_(None),
+                Invitation.revoked_at.is_(None),
+                Invitation.expires_at > now,
+            )
+        )
+        if invitation is None:
+            raise HTTPException(status_code=404, detail="Invitation not found or no longer valid.")
+
+        user = db.scalar(select(User).where(User.issuer == issuer, User.subject == subject))
+        if user is not None and user.status != "active":
+            raise HTTPException(status_code=403, detail="Account is disabled.")
+        if user is None:
+            user = User(
+                issuer=issuer,
+                subject=subject,
+                email=normalized_email,
+                status="active",
+            )
+            db.add(user)
+            db.flush()
+        else:
+            user.email = normalized_email
+
+        _set_invitation_rls_context(db, setting="app.user_id", value=str(user.id))
+        _set_invitation_rls_context(db, setting="app.company_id", value=str(invitation.company_id))
+
+        existing_membership = db.scalar(
+            select(Membership).where(
+                Membership.company_id == invitation.company_id,
+                Membership.user_id == user.id,
+            )
+        )
+        if existing_membership is not None:
+            raise HTTPException(status_code=409, detail="This account already has a membership in the company.")
+
+        membership = Membership(
+            company_id=invitation.company_id,
+            user_id=user.id,
+            role=invitation.role,
+            is_active=True,
+        )
+        db.add(membership)
+        invitation.accepted_at = now
+        invitation.accepted_by_user_id = user.id
+        db.add(
+            AuditEvent(
+                company_id=invitation.company_id,
+                actor_user_id=user.id,
+                event_type="invitation.accepted",
+                target_type="invitation",
+                target_id=str(invitation.id),
+                details={"role": invitation.role},
+            )
+        )
+        db.commit()
+    except HTTPException:
+        db.rollback()
+        raise
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="Invitation could not be accepted because the account state changed.") from None
+    except SQLAlchemyError:
+        db.rollback()
+        raise HTTPException(status_code=503, detail="Invitation acceptance is temporarily unavailable.") from None
+
+    return InvitationAcceptedResponse(
+        company_id=invitation.company_id,
+        role=membership.role,
+        active=membership.is_active,
+    )
