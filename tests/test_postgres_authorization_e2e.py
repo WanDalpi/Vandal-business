@@ -174,6 +174,17 @@ def test_oidc_and_postgres_rls_isolate_two_real_tenants_end_to_end(two_tenants):
             assert a_again.status_code == 200
             assert a_again.json()["company_name"] == "E2E Tenant A"
 
+            # Run both tenant identities concurrently through separate request
+            # sessions to detect cross-request GUC/context leakage under load.
+            a_parallel, b_parallel = await asyncio.gather(
+                send("GET", f"/api/companies/{two_tenants['company_a']}", two_tenants["token_a"]),
+                send("GET", f"/api/companies/{two_tenants['company_b']}", two_tenants["token_b"]),
+            )
+            assert a_parallel.status_code == 200
+            assert a_parallel.json()["company_name"] == "E2E Tenant A"
+            assert b_parallel.status_code == 200
+            assert b_parallel.json()["company_name"] == "E2E Tenant B"
+
             # Exercise the real Redis denylist through the public logout route.
             logout = await send(
                 "POST",
