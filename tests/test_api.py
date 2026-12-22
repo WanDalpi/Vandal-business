@@ -832,3 +832,35 @@ def test_owner_can_read_company_audit_events_with_bounded_limit():
     assert response.status_code == 200
     assert len(response.json()) == 1
     assert response.json()[0]["event_type"] == "test.audit_read"
+
+
+def test_admin_can_read_company_audit_events():
+    with TEST_SESSION_FACTORY() as db:
+        membership = db.scalar(select(Membership).where(
+            Membership.company_id == TEST_COMPANY_ID,
+            Membership.user_id == TEST_USER_ID,
+        ))
+        membership.role = "admin"
+        db.add(AuditEvent(
+            company_id=TEST_COMPANY_ID,
+            actor_user_id=TEST_USER_ID,
+            event_type="test.admin_audit_read",
+            details={"safe": True},
+        ))
+        db.commit()
+
+    response = request("GET", f"/api/companies/{TEST_COMPANY_ID}/audit-events")
+    assert response.status_code == 200
+    assert response.json()[0]["event_type"] == "test.admin_audit_read"
+
+
+def test_rejected_last_owner_change_does_not_create_audit_event():
+    response = request(
+        "PATCH",
+        f"/api/companies/{TEST_COMPANY_ID}/members/{TEST_USER_ID}",
+        json={"role": "employee"},
+    )
+    assert response.status_code == 409
+    with TEST_SESSION_FACTORY() as db:
+        events = db.scalars(select(AuditEvent)).all()
+        assert events == []
