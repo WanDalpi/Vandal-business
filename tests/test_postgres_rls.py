@@ -444,3 +444,25 @@ def test_employee_cannot_revoke_company_invitation_at_database_layer(tenant_reco
         assert result.rowcount == 0
         db.rollback()
     engine.dispose()
+
+
+def test_employee_cannot_create_invitation_at_database_layer(tenant_records):
+    engine = create_engine(APP_URL)
+    with Session(engine) as db:
+        _set_context(
+            db,
+            user_id=tenant_records["coworker"],
+            company_id=tenant_records["company_a"],
+        )
+        db.add(Invitation(
+            company_id=tenant_records["company_a"],
+            invited_by_user_id=tenant_records["coworker"],
+            invited_email="employee-created@example.test",
+            role="employee",
+            token_hash="g" * 64,
+            expires_at=datetime.now(timezone.utc) + timedelta(days=2),
+        ))
+        with pytest.raises(DBAPIError):
+            db.flush()
+        db.rollback()
+    engine.dispose()
