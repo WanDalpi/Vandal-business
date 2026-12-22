@@ -2,7 +2,7 @@ import hashlib
 import re
 import secrets
 from datetime import datetime, timedelta, timezone
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from fastapi import Depends, FastAPI, HTTPException, Query, Request, status
 from pydantic import BaseModel, ConfigDict, Field
@@ -386,11 +386,25 @@ def create_company_invitation(
     if actor_membership.role != "owner" and payload.role != "employee":
         raise HTTPException(status_code=403, detail="Only an owner can invite an admin.")
 
+    now = datetime.now(timezone.utc)
+    pending = db.scalar(
+        select(Invitation).where(
+            Invitation.company_id == company.id,
+            Invitation.invited_email == payload.email,
+            Invitation.accepted_at.is_(None),
+            Invitation.revoked_at.is_(None),
+            Invitation.expires_at > now,
+        )
+    )
+    if pending is not None:
+        raise HTTPException(status_code=409, detail="A pending invitation already exists for this email.")
+
     raw_token = secrets.token_urlsafe(32)
     token_hash = hashlib.sha256(raw_token.encode("utf-8")).hexdigest()
-    now = datetime.now(timezone.utc)
     expires_at = now + timedelta(hours=72)
+    invitation_id = uuid4()
     invitation = Invitation(
+        id=invitation_id,
         company_id=company.id,
         invited_by_user_id=current_user.id,
         invited_email=payload.email,
@@ -406,7 +420,7 @@ def create_company_invitation(
             actor_user_id=current_user.id,
             event_type="invitation.created",
             target_type="invitation",
-            target_id=str(invitation.id),
+            target_id=str(invitation_id),
             details={"role": payload.role, "expires_at": expires_at.isoformat()},
         ),
         conflict_detail="An invitation could not be created because the state changed.",
@@ -456,8 +470,8 @@ def list_company_invitations(
                 invitation_id=invitation.id,
                 email=invitation.invited_email,
                 role=invitation.role,
-                created_at=invitation.created_at.isoformat(),
-                expires_at=invitation.expires_at.isoformat(),
+                created_at=_as_utc(invitation.created_at).isoformat(),
+                expires_at=_as_utc(invitation.expires_at).isoformat(),
                 accepted_at=_as_utc(invitation.accepted_at).isoformat() if invitation.accepted_at else None,
                 revoked_at=_as_utc(invitation.revoked_at).isoformat() if invitation.revoked_at else None,
                 status=invite_status,
@@ -484,6 +498,7 @@ def revoke_company_invitation(
             Invitation.id == invitation_id,
             Invitation.company_id == company.id,
         )
+        .with_for_update()
     )
     if invitation is None:
         raise HTTPException(status_code=404, detail="Invitation not found.")
@@ -544,6 +559,7 @@ def accept_company_invitation(
                 Invitation.revoked_at.is_(None),
                 Invitation.expires_at > now,
             )
+            .with_for_update()
         )
         if invitation is None:
             raise HTTPException(status_code=404, detail="Invitation not found or no longer valid.")
