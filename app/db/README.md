@@ -27,6 +27,21 @@ or does not use the `postgresql+psycopg://` SQLAlchemy driver.
    credentials into chat. Rotate and revoke temporary migration/bootstrap
    credentials after provisioning.
 
+## Production migration policy
+
+Alembic downgrade is used only in disposable CI/test databases. Several
+historical downgrades deliberately remove protections or data: they can disable
+RLS, drop audit/invitation tables, or remove the account token-validity cutoff.
+In particular, downgrading the account-lifecycle migration can remove the
+cutoff that prevents old access tokens from becoming valid after an account is
+re-enabled.
+
+Staging/Production schema changes are forward-only. For a failed deployment,
+stop traffic or disable the affected feature, restore from a verified backup
+only when necessary, and apply a reviewed forward-fix migration. Never use
+`alembic downgrade` as the routine production rollback procedure. A database
+backup is not considered verified until a restore drill has succeeded.
+
 ## Row-level security
 
 Migration `0002_tenant_rls` enables and forces PostgreSQL RLS on
