@@ -112,3 +112,26 @@ def test_rate_limiting_can_be_disabled_only_in_local_test_or_development(monkeyp
         monkeypatch.setenv("APP_ENV", environment)
         monkeypatch.setenv("RATE_LIMIT_ENABLED", "false")
         assert rate_limit._enabled() is False
+
+
+def test_redis_connection_pool_has_a_hard_upper_bound(monkeypatch):
+    captured = {}
+
+    class FakeRedis:
+        @classmethod
+        def from_url(cls, url, **kwargs):
+            captured["url"] = url
+            captured["kwargs"] = kwargs
+            return object()
+
+    monkeypatch.setenv("APP_ENV", "test")
+    monkeypatch.setenv("REDIS_URL", "redis://localhost:6379/0")
+    monkeypatch.setattr(rate_limit, "Redis", FakeRedis)
+    monkeypatch.setattr(rate_limit, "_redis_client", None)
+    monkeypatch.setattr(rate_limit, "_redis_client_url", None)
+
+    rate_limit._get_redis()
+
+    assert captured["kwargs"]["max_connections"] == 200
+    assert captured["kwargs"]["socket_connect_timeout"] == 1
+    assert captured["kwargs"]["socket_timeout"] == 1
