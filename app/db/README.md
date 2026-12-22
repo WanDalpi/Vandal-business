@@ -40,7 +40,7 @@ GRANT SELECT ON users, companies, memberships, audit_events, invitations TO vand
 GRANT INSERT ON users, memberships, audit_events, invitations TO vandal_app;
 GRANT UPDATE (email, updated_at) ON users TO vandal_app;
 GRANT UPDATE (role, is_active) ON memberships TO vandal_app;
-GRANT UPDATE (accepted_at, revoked_at) ON invitations TO vandal_app;
+GRANT UPDATE (accepted_by_user_id, accepted_at, revoked_at) ON invitations TO vandal_app;
 
 REVOKE ALL ON operator_audit_events FROM vandal_app;
 ```
