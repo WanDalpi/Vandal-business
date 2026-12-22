@@ -11,6 +11,7 @@ on:
       - feature/api-access-security
       - feature/user-authentication
       - "security/**"
+      - "security/**"
 
 permissions:
   contents: read
