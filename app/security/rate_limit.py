@@ -73,6 +73,7 @@ def _get_redis() -> Redis:
     if _redis_client is None:
         redis_options = {
             "decode_responses": True,
+            "max_connections": 200,
             "socket_connect_timeout": 1,
             "socket_timeout": 1,
             "health_check_interval": 30,
