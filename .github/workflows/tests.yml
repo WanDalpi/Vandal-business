@@ -90,7 +90,7 @@ jobs:
           alembic upgrade head
       - name: Grant least-privilege application access
         run: |
-          psql "$PG_ADMIN_URL" -v ON_ERROR_STOP=1 -c "GRANT CONNECT ON DATABASE vandal_test TO vandal_app; GRANT USAGE ON SCHEMA public TO vandal_app; GRANT SELECT ON users, companies, memberships, audit_events, invitations TO vandal_app; GRANT INSERT ON users, memberships, audit_events, invitations TO vandal_app; GRANT UPDATE (email, updated_at) ON users TO vandal_app; GRANT UPDATE (role, is_active, updated_at) ON memberships TO vandal_app; GRANT UPDATE (accepted_at, revoked_at) ON invitations TO vandal_app; REVOKE ALL ON operator_audit_events FROM vandal_app"
+          psql "$PG_ADMIN_URL" -v ON_ERROR_STOP=1 -c "GRANT CONNECT ON DATABASE vandal_test TO vandal_app; GRANT USAGE ON SCHEMA public TO vandal_app; GRANT SELECT ON users, companies, memberships, audit_events, invitations TO vandal_app; GRANT INSERT ON users, memberships, audit_events, invitations TO vandal_app; GRANT UPDATE (email, updated_at) ON users TO vandal_app; GRANT UPDATE (role, is_active) ON memberships TO vandal_app; GRANT UPDATE (accepted_at, revoked_at) ON invitations TO vandal_app; REVOKE ALL ON operator_audit_events FROM vandal_app"
       - name: Grant operator connection access and keep operator audit private
         run: |
           psql "$PG_ADMIN_URL" -v ON_ERROR_STOP=1 \
