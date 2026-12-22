@@ -128,6 +128,39 @@ def request(method: str, path: str, *, authenticate: bool = True, token: str | N
     return asyncio.run(send())
 
 
+def test_redis_revocation_store_uses_hashed_issuer_jti_and_expiry(monkeypatch):
+    from app.security import token_revocation
+
+    class FakeRedis:
+        def __init__(self):
+            self.values = {}
+            self.ttls = {}
+
+        async def set(self, key, value, ex):
+            self.values[key] = value
+            self.ttls[key] = ex
+            return True
+
+        async def exists(self, key):
+            return int(key in self.values)
+
+    fake_redis = FakeRedis()
+    monkeypatch.setattr(token_revocation, "_get_redis", lambda: fake_redis)
+    claims = {
+        "iss": TEST_ISSUER,
+        "jti": "private-token-identifier",
+        "exp": (datetime.now(timezone.utc) + timedelta(minutes=2)).timestamp(),
+    }
+
+    asyncio.run(token_revocation.revoke_token(claims))
+    key = next(iter(fake_redis.values))
+    assert key.startswith("vandal:auth:revoked:v1:")
+    assert TEST_ISSUER not in key
+    assert claims["jti"] not in key
+    assert 140 <= fake_redis.ttls[key] <= 151
+    assert asyncio.run(token_revocation.is_token_revoked(claims)) is True
+
+
 def test_logout_revokes_only_the_presented_access_token(monkeypatch):
     revoked = set()
 
