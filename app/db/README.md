@@ -125,7 +125,21 @@ with `BYPASSRLS`, and is intentionally more privileged than the runtime role.
 It receives SELECT only on the `id` and `status` columns of users, UPDATE
 only on the `status` and `token_valid_after` columns, and SELECT/INSERT on the
 operator audit table.
-It must never be configured in the API process.
+It must never be configured in the API process. Provision the role from a
+trusted database-administration session before applying migration
+`0006_operator_account_lifecycle`:
+
+```sql
+CREATE ROLE vandal_operator LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE
+  NOINHERIT BYPASSRLS;
+GRANT CONNECT ON DATABASE vandal TO vandal_operator;
+GRANT USAGE ON SCHEMA public TO vandal_operator;
+```
+
+Set its password through the database provider's secret manager, not in SQL
+history or source control. The migration grants only the required column and
+audit-table privileges when this role exists. Do not grant the runtime
+application role any access to `operator_audit_events`.
 
 Example:
 
