@@ -40,7 +40,11 @@ def main() -> None:
         role = db.execute(
             text(
                 """
-                SELECT session_user, r.rolsuper, r.rolbypassrls
+                SELECT session_user, r.rolsuper, r.rolbypassrls, r.rolinherit,
+                       EXISTS (
+                           SELECT 1 FROM pg_auth_members AS m
+                           WHERE m.member = r.oid
+                       ) AS has_role_memberships
                 FROM pg_roles AS r
                 WHERE r.rolname = session_user
                 """
