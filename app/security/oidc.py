@@ -11,6 +11,8 @@ from jwt.exceptions import PyJWKClientConnectionError, PyJWKClientError, PyJWTEr
 bearer_scheme = HTTPBearer(auto_error=False)
 _ALLOWED_ALGORITHMS = ["RS256"]
 _REQUIRED_CLAIMS = ["exp", "iss", "aud", "sub", "iat", "jti"]
+_MAX_TOKEN_LENGTH = 16_384
+_FORBIDDEN_JWT_HEADERS = {"jku", "jwk", "x5u", "crit"}
 
 
 @lru_cache(maxsize=4)
@@ -76,12 +78,25 @@ def require_authenticated_operator(
 
     issuer, audience, jwks_url, allowed_client_ids = _oidc_settings()
     token = credentials.credentials
+    if not token or len(token) > _MAX_TOKEN_LENGTH:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid access token.",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
 
     try:
         header = jwt.get_unverified_header(token)
         token_type = header.get("typ", "")
         if not isinstance(token_type, str) or token_type.lower() not in {"at+jwt", "application/at+jwt"}:
             raise PyJWTError("Unexpected token profile.")
+        if header.get("alg") != "RS256":
+            raise PyJWTError("Unsupported signing algorithm.")
+        key_id = header.get("kid")
+        if not isinstance(key_id, str) or not key_id.strip() or len(key_id) > 256:
+            raise PyJWTError("Invalid signing key identifier.")
+        if _FORBIDDEN_JWT_HEADERS.intersection(header):
+            raise PyJWTError("Unsupported or externally referenced JWT header.")
         signing_key = _jwks_client(jwks_url).get_signing_key_from_jwt(token)
         claims = jwt.decode(
             token,
@@ -94,6 +109,9 @@ def require_authenticated_operator(
         )
         client_id = claims.get("client_id")
         token_id = claims.get("jti")
+        subject = claims.get("sub")
+        if not isinstance(subject, str) or not subject.strip():
+            raise PyJWTError("Invalid subject identifier.")
         if not isinstance(client_id, str) or client_id not in allowed_client_ids:
             raise PyJWTError("Unapproved OAuth client.")
         if not isinstance(token_id, str) or not token_id.strip():
