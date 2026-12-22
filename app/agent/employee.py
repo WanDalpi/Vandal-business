@@ -39,7 +39,6 @@ def create_employee_draft(
         raise MissingAPIKeyError
 
     model = os.getenv("OPENAI_MODEL", "gpt-4.1-mini")
-    client = OpenAI(api_key=api_key)
 
     instructions = (
         "You are VANDAL, a multilingual digital employee assistant for a business. "
@@ -66,6 +65,7 @@ def create_employee_draft(
     )
 
     try:
+        client = OpenAI(api_key=api_key)
         response = client.responses.create(
             model=model,
             instructions=instructions,
