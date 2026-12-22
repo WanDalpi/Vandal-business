@@ -3,6 +3,7 @@
 **Status:** architecture assessment only; no post-quantum cryptography is enabled.
 **Assessment scope:** repository code and configuration visible on this branch, not deployed infrastructure, hosting, identity-provider settings, or live network traffic.
 **Decision:** preserve the existing authenticated security baseline and prepare controlled migration seams. Do not claim that VANDAL is quantum-safe.
+**Baseline validation:** the parent distributed-rate-limit branch passed its full CI and PostgreSQL 16 migration/test workflow on 2026-12-22 after its FastAPI lifespan cleanup (workflow run 51123707409). This validates the parent baseline, not a deployed PQC configuration.
 
 ## Executive summary
 
