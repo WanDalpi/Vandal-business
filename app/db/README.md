@@ -27,7 +27,8 @@ or does not use the `postgresql+psycopg://` SQLAlchemy driver.
 ## Row-level security
 
 Migration `0002_tenant_rls` enables and forces PostgreSQL RLS on
-`companies` and `memberships`.
+`companies` and `memberships`. Migration `0003_audit_events` adds an
+append-only, tenant-scoped `audit_events` table with forced RLS.
 
 - The API sets `app.user_id` only after resolving an active internal user from
   the verified OIDC `(iss, sub)` pair.
@@ -41,6 +42,9 @@ Migration `0002_tenant_rls` enables and forces PostgreSQL RLS on
 - After company selection, queries are restricted to that company. The API
   still enforces role permissions; RLS is an additional tenant boundary, not
   a replacement for application authorization.
+- Audit events can be read only in the selected company and inserted only
+  when both company and actor match the transaction context. The runtime role
+  has no RLS policy for updating or deleting audit events.
 - Missing context denies tenant table access. The runtime role must never be
   a superuser, table owner, or have `BYPASSRLS`; PostgreSQL superusers and
   bypass roles are not constrained by RLS.
@@ -77,6 +81,8 @@ company UUID in secure company admin records.
 
 PostgreSQL RLS and migration upgrade/downgrade are covered by a dedicated
 PostgreSQL CI service and a restricted application role. RLS tests must run
-against PostgreSQL, never SQLite or a superuser connection. Rate limiting,
-audit events, account lifecycle administration, invitation flows, backups,
-secret rotation, and production operations remain separate review items.
+against PostgreSQL, never SQLite or a superuser connection. Audit metadata
+must be deliberately allowlisted: never store access tokens, credentials,
+raw customer messages, payment data, or unnecessary personal information.
+Audit retention, export, backup, monitoring, and tamper-evident external
+archival remain operational work before production.
