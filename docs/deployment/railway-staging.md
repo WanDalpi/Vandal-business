@@ -41,16 +41,21 @@ credentials into Staging.
    after all required CI checks and security review pass.
 2. Create/connect a Railway Staging environment manually.
 3. Provision a dedicated Staging PostgreSQL database only after explicit approval;
-   configure `DATABASE_URL` in the Railway secret manager and use provider-supported TLS.
-4. Run `alembic upgrade head` before starting the API, then create the initial owner
+   configure `DATABASE_URL` in the Railway secret manager with
+   `sslmode=verify-full` and a trusted CA bundle. Do not weaken this to `require`
+   to accommodate a hosting provider's internal database endpoint.
+4. Configure `REDIS_URL` only after explicit approval. Staging/Production must
+   use `rediss://` with certificate and hostname verification; configure a
+   dedicated Redis database and least-privilege credentials/ACLs.
+5. Run `alembic upgrade head` before starting the API, then create the initial owner
    through the trusted bootstrap CLI from a controlled admin environment. Never
    put secrets in GitHub files, build arguments, URLs, or chat.
-5. Deploy only the Staging branch after the deployment owner explicitly
+6. Deploy only the Staging branch after the deployment owner explicitly
    approves the first deployment.
-6. Verify the public health endpoint, valid and invalid access-token behavior,
+7. Verify the public health endpoint, valid and invalid access-token behavior,
    authorization boundaries, cross-tenant denial, provider outage behavior,
    and application logs using synthetic test accounts and data.
-7. Keep Production disconnected/disabled until a separate explicit approval.
+8. Keep Production disconnected/disabled until a separate explicit approval.
 
 ## Current limitations
 
@@ -61,3 +66,13 @@ credentials into Staging.
 - Railway Free quotas and current billing rules must be verified in the
   Railway dashboard before connecting a service. Do not enable paid usage or
   add a payment method without explicit approval.
+
+## TLS-compatible infrastructure options (not yet selected)
+
+The application transport policy requires PostgreSQL `sslmode=verify-full` and Redis `rediss://` with certificate and hostname verification in Staging/Production. Provider choice must satisfy those exact settings; a successful encrypted connection using a weaker mode is not sufficient.
+
+- **Render application + Neon PostgreSQL + Upstash Redis** is technically viable when all services are placed in Frankfurt and the application connects to Neon through its external TLS endpoint. Neon supports and recommends `sslmode=verify-full` and offers the AWS Europe (Frankfurt) region. Upstash Redis supports TLS by default, Redis ACLs, and a Frankfurt region.
+- **Do not use Render's internal Render Postgres URL** with the current strict database policy: Render documents that its internal self-signed certificates do not support `verify-ca` or `verify-full`. Render's external URL only documents `sslmode=require`, which is also below VANDAL's current requirement. If Render hosts the app, use Neon (or another provider that passes live `verify-full` tests) rather than Render Postgres.
+- Railway remains a separate candidate. Its actual PostgreSQL/Redis TLS modes, CA verification, region availability, backup/restore guarantees, and complete monthly cost must be validated before selection.
+
+This is an architecture constraint, not a provider approval. No accounts, databases, Redis instances, paid plans, or deployments are created by this document. Confirm provider DPA/subprocessors, backup region, retention, recovery procedure, and data residency before Staging approval.
