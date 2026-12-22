@@ -43,7 +43,7 @@ Authorization is deny-by-default and enforced in FastAPI dependencies/service bo
 - Resolve the company context from the authenticated user's membership; never from caller-provided company_context or company_id.
 - All reads, writes, updates, deletes, background jobs, and exports must be scoped by the authorized company.
 - Enforce foreign-key relationships that prevent cross-company references.
-- Add PostgreSQL Row-Level Security as defense in depth after transaction-scoped tenant context is implemented and tested; the application-level company filter remains mandatory.
+- PostgreSQL Row-Level Security is enabled and forced on users, companies, memberships, invitations, and audit events. The API sets transaction-local identity/company context only after verification and membership checks; the application-level company filter remains mandatory. PostgreSQL integration and two-tenant API/RLS end-to-end tests run against disposable services in CI.
 - Cross-tenant requests should return a non-enumerating 404 where appropriate; authorization failures otherwise return 403.
 - Add integration tests proving company A cannot read or mutate company B data, including indirect/nested resources.
 
@@ -61,7 +61,7 @@ Authorization is deny-by-default and enforced in FastAPI dependencies/service bo
 ## Staging gate
 
 Staging is not production. Before the first staging deployment:
-1. Complete implementation and tests above; CI must pass on the hardening branch.
+1. Keep the integrated implementation and tests passing on the hardening branch; the remaining live IdP and hosted-provider checks are separate Staging gates.
 2. Create a separate staging environment only after explicit user approval.
 3. Configure the OIDC provider and secrets in the hosting provider's secret UI; never commit secrets.
 4. Use synthetic test companies and test users only; no real customer data.
