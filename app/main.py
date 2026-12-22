@@ -312,6 +312,12 @@ def _set_invitation_rls_context(db: Session, *, setting: str, value: str) -> Non
         db.execute(select(func.set_config(setting, value, True)))
 
 
+def _as_utc(value: datetime) -> datetime:
+    if value.tzinfo is None:
+        return value.replace(tzinfo=timezone.utc)
+    return value.astimezone(timezone.utc)
+
+
 def _commit_invitation_and_audit(db: Session, event: AuditEvent, *, conflict_detail: str) -> None:
     db.add(event)
     try:
@@ -410,7 +416,7 @@ def create_company_invitation(
         email=invitation.invited_email,
         role=invitation.role,
         invitation_token=raw_token,
-        expires_at=invitation.expires_at.isoformat(),
+        expires_at=_as_utc(invitation.expires_at).isoformat(),
     )
 
 
@@ -441,7 +447,7 @@ def list_company_invitations(
             invite_status = "accepted"
         elif invitation.revoked_at is not None:
             invite_status = "revoked"
-        elif invitation.expires_at <= now:
+        elif _as_utc(invitation.expires_at) <= now:
             invite_status = "expired"
         else:
             invite_status = "pending"
@@ -452,8 +458,8 @@ def list_company_invitations(
                 role=invitation.role,
                 created_at=invitation.created_at.isoformat(),
                 expires_at=invitation.expires_at.isoformat(),
-                accepted_at=invitation.accepted_at.isoformat() if invitation.accepted_at else None,
-                revoked_at=invitation.revoked_at.isoformat() if invitation.revoked_at else None,
+                accepted_at=_as_utc(invitation.accepted_at).isoformat() if invitation.accepted_at else None,
+                revoked_at=_as_utc(invitation.revoked_at).isoformat() if invitation.revoked_at else None,
                 status=invite_status,
             )
         )
@@ -485,7 +491,7 @@ def revoke_company_invitation(
         raise HTTPException(status_code=403, detail="Admins may revoke employee invitations only.")
     if invitation.accepted_at is not None or invitation.revoked_at is not None:
         raise HTTPException(status_code=409, detail="Invitation is no longer pending.")
-    if invitation.expires_at <= datetime.now(timezone.utc):
+    if _as_utc(invitation.expires_at) <= datetime.now(timezone.utc):
         raise HTTPException(status_code=409, detail="Invitation has expired.")
 
     invitation.revoked_at = datetime.now(timezone.utc)
@@ -517,7 +523,7 @@ def accept_company_invitation(
     email = claims.get("email")
     if claims.get("email_verified") is not True or not isinstance(email, str):
         raise HTTPException(status_code=403, detail="A verified identity-provider email is required.")
-    normalized_email = email.strip().casefold()
+    normalized_email = email.strip().lower()
     if len(normalized_email) > 320 or not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", normalized_email):
         raise HTTPException(status_code=403, detail="A verified identity-provider email is required.")
 
