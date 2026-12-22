@@ -12,6 +12,7 @@ on:
       - feature/user-authentication
       - "security/oidc-authorization-hardening"
       - "security/database-authorization-foundation"
+      - "security/postgres-rls-integration"
 
 permissions:
   contents: read
