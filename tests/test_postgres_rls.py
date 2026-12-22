@@ -547,3 +547,25 @@ def test_admin_invitation_rls_allows_employee_revoke_but_not_admin_revoke(tenant
             )
         db.rollback()
     engine.dispose()
+
+
+def test_invitation_acceptance_requires_invitee_email_to_match_database_identity(tenant_records):
+    engine = create_engine(APP_URL)
+    with Session(engine) as db:
+        _set_context(
+            db,
+            user_id=tenant_records["user_b"],
+            company_id=tenant_records["company_a"],
+        )
+        db.execute(select(func.set_config("app.invited_email", "invitee-a@example.test", True)))
+        with pytest.raises(DBAPIError):
+            db.execute(
+                update(Invitation)
+                .where(Invitation.id == tenant_records["invitation_a"])
+                .values(
+                    accepted_at=datetime.now(timezone.utc),
+                    accepted_by_user_id=tenant_records["user_b"],
+                )
+            )
+        db.rollback()
+    engine.dispose()
