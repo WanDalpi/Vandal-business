@@ -54,6 +54,7 @@ def make_token(**overrides) -> str:
 
 @pytest.fixture(autouse=True)
 def configure_oidc(monkeypatch):
+    monkeypatch.setenv("RATE_LIMIT_ENABLED", "false")
     monkeypatch.setenv("OIDC_ISSUER", TEST_ISSUER)
     monkeypatch.setenv("OIDC_AUDIENCE", TEST_AUDIENCE)
     monkeypatch.setenv("OIDC_JWKS_URL", TEST_JWKS_URL)
