@@ -61,8 +61,7 @@ jobs:
           pip install -r requirements.txt
       - name: Create restricted migration role
         run: |
-          psql "$PG_ADMIN_URL" -v ON_ERROR_STOP=1 \\
-            -c "CREATE ROLE vandal_migrator LOGIN PASSWORD 'migrator_test_password' NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOBYPASSRLS; GRANT CONNECT ON DATABASE vandal_test TO vandal_migrator; GRANT USAGE, CREATE ON SCHEMA public TO vandal_migrator"
+          psql "$PG_ADMIN_URL" -v ON_ERROR_STOP=1 -c "CREATE ROLE vandal_migrator LOGIN PASSWORD 'migrator_test_password' NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOBYPASSRLS; GRANT CONNECT ON DATABASE vandal_test TO vandal_migrator; GRANT USAGE, CREATE ON SCHEMA public TO vandal_migrator"
       - name: Create restricted application role
         run: |
           psql "$PG_ADMIN_URL" -v ON_ERROR_STOP=1 \
