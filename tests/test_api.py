@@ -4,7 +4,9 @@ import httpx
 import pytest
 
 from app.agent.employee import EmployeeGenerationError, parse_employee_output
-from app.main import app
+from fastapi import HTTPException
+
+from app.main import app, require_operator_key
 from app.schemas.company import CompanyContext
 from app.schemas.employee import EmployeeDraft
 
@@ -95,6 +97,22 @@ def test_draft_reply_fails_closed_when_operator_key_is_too_short(monkeypatch):
         json={"customer_message": "Hallo"},
     )
     assert response.status_code == 503
+
+
+def test_operator_auth_rejects_non_ascii_supplied_key():
+    with pytest.raises(HTTPException) as exc_info:
+        require_operator_key(supplied_key="é" * 32)
+
+    assert exc_info.value.status_code == 401
+
+
+def test_operator_auth_rejects_non_ascii_configured_key(monkeypatch):
+    monkeypatch.setenv("VANDAL_API_KEY", "é" * 32)
+
+    with pytest.raises(HTTPException) as exc_info:
+        require_operator_key(supplied_key=TEST_OPERATOR_KEY)
+
+    assert exc_info.value.status_code == 503
 
 
 def test_draft_reply_rejects_empty_message():
