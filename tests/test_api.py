@@ -135,6 +135,26 @@ def test_oidc_rejects_unapproved_oauth_client(monkeypatch):
     assert response.status_code == 401
 
 
+@pytest.mark.parametrize(
+    ("claim", "value"),
+    [
+        ("client_id", 123),
+        ("client_id", ["vandal-web-test"]),
+        ("jti", 123),
+        ("jti", "   "),
+    ],
+)
+def test_oidc_rejects_invalid_rfc9068_claim_types(claim, value):
+    token = make_token(**{claim: value})
+    response = request(
+        "POST",
+        "/api/draft-reply",
+        token=token,
+        json={"customer_message": "Hallo"},
+    )
+    assert response.status_code == 401
+
+
 def test_oidc_fails_closed_without_allowed_client_ids(monkeypatch):
     monkeypatch.delenv("OIDC_ALLOWED_CLIENT_IDS", raising=False)
     response = request("POST", "/api/draft-reply", json={"customer_message": "Hallo"})
