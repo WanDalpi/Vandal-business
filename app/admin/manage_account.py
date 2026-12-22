@@ -79,6 +79,8 @@ def main() -> None:
                 role["session_user"] != "vandal_operator"
                 or role["rolsuper"] is not False
                 or role["rolbypassrls"] is not True
+                or role["rolinherit"] is not False
+                or role["has_role_memberships"] is not False
             ):
                 raise SystemExit(
                     "Refusing operation: connect as the dedicated non-superuser vandal_operator role with BYPASSRLS."
