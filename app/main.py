@@ -43,12 +43,21 @@ def require_operator_key(
 ) -> None:
     """Fail closed unless a configured operator key matches in constant time."""
     expected_key = os.getenv("VANDAL_API_KEY")
-    if not expected_key or len(expected_key) < 32:
+    if (
+        not expected_key
+        or len(expected_key) < 32
+        or not expected_key.isascii()
+    ):
         raise HTTPException(
             status_code=503,
             detail="Operator authentication is not configured securely.",
         )
-    if not supplied_key or not secrets.compare_digest(supplied_key, expected_key):
+    if not supplied_key or not supplied_key.isascii():
+        raise HTTPException(status_code=401, detail="Invalid or missing operator credentials.")
+    if not secrets.compare_digest(
+        supplied_key.encode("ascii"),
+        expected_key.encode("ascii"),
+    ):
         raise HTTPException(status_code=401, detail="Invalid or missing operator credentials.")
 
 
