@@ -10,13 +10,7 @@ on:
       - main
       - feature/api-access-security
       - feature/user-authentication
-      - "security/oidc-authorization-hardening"
-      - "security/database-authorization-foundation"
-      - "security/postgres-rls-integration"
-      - "security/audit-log-foundation"
-      - "security/audited-membership-management"
-      - "security/secure-invitations"
-      - "security/users-table-rls"
+      - "security/**"
       - "security/operator-account-lifecycle"
 
 permissions:
