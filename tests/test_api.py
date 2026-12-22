@@ -1,14 +1,27 @@
-from fastapi.testclient import TestClient
+import asyncio
+
+import httpx
 
 from app.agent.employee import EmployeeGenerationError, parse_employee_output
 from app.main import app
 from app.schemas.employee import EmployeeDraft
 
-client = TestClient(app)
+
+def request(method: str, path: str, **kwargs) -> httpx.Response:
+    """Send an in-process ASGI request without Starlette's deprecated TestClient."""
+    async def send() -> httpx.Response:
+        transport = httpx.ASGITransport(app=app)
+        async with httpx.AsyncClient(
+            transport=transport,
+            base_url="http://test",
+        ) as client:
+            return await client.request(method, path, **kwargs)
+
+    return asyncio.run(send())
 
 
 def test_health_check():
-    response = client.get("/")
+    response = request("GET", "/")
     assert response.status_code == 200
     assert response.json() == {
         "project": "VANDAL BUSINESS",
@@ -20,7 +33,8 @@ def test_health_check():
 
 def test_draft_reply_requires_api_key(monkeypatch):
     monkeypatch.delenv("OPENAI_API_KEY", raising=False)
-    response = client.post(
+    response = request(
+        "POST",
         "/api/draft-reply",
         json={"customer_message": "Hallo"},
     )
@@ -29,7 +43,8 @@ def test_draft_reply_requires_api_key(monkeypatch):
 
 
 def test_draft_reply_rejects_empty_message():
-    response = client.post(
+    response = request(
+        "POST",
         "/api/draft-reply",
         json={"customer_message": ""},
     )
@@ -67,7 +82,8 @@ def test_api_marks_generated_draft_as_pending_human_approval(monkeypatch):
     )
     monkeypatch.setattr("app.main.create_employee_draft", lambda **kwargs: draft)
 
-    response = client.post(
+    response = request(
+        "POST",
         "/api/draft-reply",
         json={"customer_message": "Wann kommt der Monteur?"},
     )
