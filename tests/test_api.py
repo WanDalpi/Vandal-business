@@ -3,7 +3,7 @@ from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 
 import httpx
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, select
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 import jwt
@@ -23,6 +23,9 @@ from app.schemas.employee import EmployeeDraft
 TEST_ISSUER = "https://vandal-test.eu.auth0.com/"
 TEST_AUDIENCE = "https://api.vandal-business.test"
 TEST_JWKS_URL = "https://vandal-test.eu.auth0.com/.well-known/jwks.json"
+TEST_SESSION_FACTORY = None
+TEST_COMPANY_ID = None
+TEST_USER_ID = None
 _PRIVATE_KEY = rsa.generate_private_key(public_exponent=65537, key_size=2048)
 _PUBLIC_KEY = _PRIVATE_KEY.public_key()
 
@@ -62,6 +65,7 @@ def configure_oidc(monkeypatch):
 
 @pytest.fixture(autouse=True)
 def configure_test_database():
+    global TEST_SESSION_FACTORY, TEST_COMPANY_ID, TEST_USER_ID
     engine = create_engine(
         "sqlite://",
         connect_args={"check_same_thread": False},
@@ -86,6 +90,9 @@ def configure_test_database():
         db.flush()
         db.add(Membership(user_id=user.id, company_id=company.id, role="owner", is_active=True))
         db.commit()
+        TEST_COMPANY_ID = company.id
+        TEST_USER_ID = user.id
+    TEST_SESSION_FACTORY = TestingSession
 
     def override_get_db():
         with TestingSession() as session:
@@ -465,3 +472,101 @@ def test_company_context_is_loaded_from_authorized_database_company(monkeypatch)
     assert response.status_code == 200
     assert isinstance(received["company_context"], CompanyContext)
     assert received["company_context"].company_name == "Vandal Test GmbH"
+
+
+
+def test_disabled_internal_account_is_denied_even_with_valid_token():
+    with TEST_SESSION_FACTORY() as db:
+        user = db.get(User, TEST_USER_ID)
+        user.status = "disabled"
+        db.commit()
+
+    response = request("GET", f"/api/companies/{TEST_COMPANY_ID}")
+    assert response.status_code == 403
+    assert response.json()["detail"] == "Account is disabled."
+
+
+def test_employee_cannot_read_company_members_admin_resource():
+    with TEST_SESSION_FACTORY() as db:
+        membership = db.scalar(
+            select(Membership).where(
+                Membership.user_id == TEST_USER_ID,
+                Membership.company_id == TEST_COMPANY_ID,
+            )
+        )
+        membership.role = "employee"
+        db.commit()
+
+    profile = request("GET", f"/api/companies/{TEST_COMPANY_ID}")
+    members = request("GET", f"/api/companies/{TEST_COMPANY_ID}/members")
+    assert profile.status_code == 200
+    assert members.status_code == 403
+
+
+def test_company_a_cannot_read_or_generate_for_company_b():
+    with TEST_SESSION_FACTORY() as db:
+        company_b = Company(company_name="Other Tenant GmbH", industry="Other")
+        other_user = User(
+            issuer=TEST_ISSUER,
+            subject="auth0|other-tenant-owner",
+            status="active",
+        )
+        db.add_all([company_b, other_user])
+        db.flush()
+        db.add(Membership(
+            user_id=other_user.id,
+            company_id=company_b.id,
+            role="owner",
+            is_active=True,
+        ))
+        db.commit()
+        company_b_id = company_b.id
+
+    profile = request("GET", f"/api/companies/{company_b_id}")
+    draft = request(
+        "POST",
+        "/api/draft-reply",
+        json={"customer_message": "Hallo", "company_id": str(company_b_id)},
+    )
+    assert profile.status_code == 404
+    assert draft.status_code == 404
+
+
+def test_same_subject_from_different_issuers_is_a_distinct_identity():
+    with TEST_SESSION_FACTORY() as db:
+        first = db.scalar(
+            select(User).where(
+                User.issuer == TEST_ISSUER,
+                User.subject == "auth0|operator-test",
+            )
+        )
+        second = User(
+            issuer="https://another-issuer.example/",
+            subject="auth0|operator-test",
+            status="active",
+        )
+        db.add(second)
+        db.commit()
+        assert first.id != second.id
+
+
+def test_multiple_company_memberships_require_explicit_company_selection():
+    with TEST_SESSION_FACTORY() as db:
+        company_b = Company(company_name="Second Company GmbH", industry="Other")
+        db.add(company_b)
+        db.flush()
+        db.add(Membership(
+            user_id=TEST_USER_ID,
+            company_id=company_b.id,
+            role="employee",
+            is_active=True,
+        ))
+        db.commit()
+
+    response = request(
+        "POST",
+        "/api/draft-reply",
+        json={"customer_message": "Hallo"},
+    )
+    assert response.status_code == 400
+    assert "Select a company" in response.json()["detail"]
