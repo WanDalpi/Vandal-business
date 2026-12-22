@@ -90,6 +90,13 @@ def upgrade() -> None:
                 RAISE EXCEPTION ''Invitation identity fields are immutable''
                     USING ERRCODE = ''check_violation'';
             END IF;
+            IF OLD.accepted_at IS NOT NULL OR OLD.revoked_at IS NOT NULL THEN
+                IF ROW(NEW.accepted_at, NEW.accepted_by_user_id, NEW.revoked_at)
+                    IS DISTINCT FROM ROW(OLD.accepted_at, OLD.accepted_by_user_id, OLD.revoked_at) THEN
+                    RAISE EXCEPTION ''Invitation terminal state is immutable''
+                        USING ERRCODE = ''check_violation'';
+                END IF;
+            END IF;
             RETURN NEW;
         END;
         '
@@ -110,9 +117,20 @@ def upgrade() -> None:
         FOR UPDATE
         USING (
             company_id = nullif(current_setting('app.company_id', true), '')::uuid
+            AND accepted_at IS NULL
+            AND revoked_at IS NULL
         )
         WITH CHECK (
             company_id = nullif(current_setting('app.company_id', true), '')::uuid
+            AND (
+                (accepted_at IS NULL AND revoked_at IS NULL)
+                OR (
+                    accepted_at IS NOT NULL
+                    AND accepted_by_user_id = nullif(current_setting('app.user_id', true), '')::uuid
+                    AND revoked_at IS NULL
+                )
+                OR (revoked_at IS NOT NULL AND accepted_at IS NULL)
+            )
         )
         """
     )
