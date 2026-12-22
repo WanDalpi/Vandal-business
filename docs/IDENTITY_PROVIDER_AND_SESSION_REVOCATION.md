@@ -66,6 +66,20 @@ Do not rely on provider logout as the sole kill switch. Preserve the current acc
 
 A Redis-backed `jti` denylist is a practical first implementation because VANDAL already plans to use shared Redis for distributed rate limiting. It must remain a separate security control with its own key namespace, TTL rules, availability tests, and fail-closed behavior. Rate-limit counters are not a revocation list.
 
+## Implemented VANDAL-side token revocation (this branch)
+
+The engineering follow-up now adds a shared Redis-backed access-token denylist:
+
+- `app/security/token_revocation.py` derives a namespaced Redis key from SHA-256 digests of the verified issuer and `jti`. The raw bearer token and token digest are never used as the key.
+- Each authenticated request checks the revocation store after signature and claim validation. A revoked token returns HTTP 401.
+- A Redis lookup failure returns HTTP 503; there is no local-memory fallback and protected requests do not proceed.
+- `POST /api/auth/logout` revokes the exact verified access token presented by the caller. A subsequent replay of that same token is rejected.
+- Revocation entries expire at JWT `exp` plus the configured 30-second clock-skew allowance.
+- The implementation reuses the existing shared Redis client and its transport validation. Rate-limit counters and revocation keys use separate namespaces.
+- Automated tests cover logout/replay rejection, read-path Redis failure, and logout-write failure. CI results must be checked on the PR before treating these tests as passed.
+
+This is per-token logout, not a full browser-session or per-device session manager. It does not revoke the IdP browser cookie or refresh-token grant. Those remain separate provider operations. Account-wide `token_valid_after` remains in place as an independent control.
+
 ## Required proof-of-compatibility tests before selecting a provider
 
 - Obtain discovery metadata and JWKS from a dedicated sandbox tenant.
