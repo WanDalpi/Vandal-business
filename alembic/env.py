@@ -5,6 +5,7 @@ from alembic import context
 from sqlalchemy import engine_from_config, pool
 
 from app.db.models import Base
+from app.security.transport import validate_database_transport
 
 config = context.config
 if config.config_file_name is not None:
@@ -13,7 +14,11 @@ if config.config_file_name is not None:
 database_url = os.getenv("DATABASE_URL", "").strip()
 if not database_url:
     raise RuntimeError("DATABASE_URL is required to run database migrations.")
-config.set_main_option("sqlalchemy.url", database_url.replace("%", "%%"))
+try:
+    validated_database_url = validate_database_transport(database_url)
+except (ValueError, TypeError) as exc:
+    raise RuntimeError("DATABASE_URL does not meet the configured transport-security policy.") from exc
+config.set_main_option("sqlalchemy.url", str(validated_database_url).replace("%", "%%"))
 target_metadata = Base.metadata
 
 
