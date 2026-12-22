@@ -92,8 +92,12 @@ def require_authenticated_operator(
             leeway=30,
             options={"require": _REQUIRED_CLAIMS + ["client_id"]},
         )
-        if claims.get("client_id") not in allowed_client_ids:
+        client_id = claims.get("client_id")
+        token_id = claims.get("jti")
+        if not isinstance(client_id, str) or client_id not in allowed_client_ids:
             raise PyJWTError("Unapproved OAuth client.")
+        if not isinstance(token_id, str) or not token_id.strip():
+            raise PyJWTError("Invalid access-token identifier.")
     except PyJWKClientConnectionError:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
