@@ -1,0 +1,59 @@
+import pytest
+
+from app.security.transport import (
+    application_environment,
+    validate_database_transport,
+    validate_redis_transport,
+)
+
+
+@pytest.mark.parametrize("environment", ["staging", "production"])
+def test_deployment_database_requires_hostname_verifying_tls(monkeypatch, environment):
+    monkeypatch.setenv("APP_ENV", environment)
+    url = "postgresql+psycopg://vandal:secret@db.example.test/vandal?sslmode=verify-full"
+    parsed = validate_database_transport(url)
+    assert parsed.query["sslmode"] == "verify-full"
+
+
+@pytest.mark.parametrize(
+    "query",
+    ["", "?sslmode=disable", "?sslmode=prefer", "?sslmode=require", "?sslmode=verify-ca"],
+)
+@pytest.mark.parametrize("environment", ["staging", "production"])
+def test_deployment_database_rejects_missing_or_weak_tls(monkeypatch, environment, query):
+    monkeypatch.setenv("APP_ENV", environment)
+    url = f"postgresql+psycopg://vandal:secret@db.example.test/vandal{query}"
+    with pytest.raises(ValueError, match="sslmode=verify-full"):
+        validate_database_transport(url)
+
+
+def test_local_database_may_use_local_development_transport(monkeypatch):
+    monkeypatch.setenv("APP_ENV", "development")
+    parsed = validate_database_transport("postgresql+psycopg://vandal:test@localhost/vandal")
+    assert parsed.host == "localhost"
+
+
+@pytest.mark.parametrize("environment", ["staging", "production"])
+def test_deployment_redis_requires_tls_scheme(monkeypatch, environment):
+    monkeypatch.setenv("APP_ENV", environment)
+    assert validate_redis_transport("rediss://cache.example.test:6379/0").startswith("rediss://")
+    with pytest.raises(ValueError, match="rediss://"):
+        validate_redis_transport("redis://cache.example.test:6379/0")
+
+
+def test_local_redis_may_use_plaintext_development_service(monkeypatch):
+    monkeypatch.setenv("APP_ENV", "development")
+    assert validate_redis_transport("redis://localhost:6379/0") == "redis://localhost:6379/0"
+
+
+def test_unknown_application_environment_fails_closed(monkeypatch):
+    monkeypatch.setenv("APP_ENV", "prod")
+    with pytest.raises(ValueError, match="APP_ENV"):
+        application_environment()
+
+
+@pytest.mark.parametrize("url", ["", "rediss://", "https://cache.example.test"])
+def test_redis_rejects_malformed_or_unsupported_urls(monkeypatch, url):
+    monkeypatch.setenv("APP_ENV", "development")
+    with pytest.raises(ValueError):
+        validate_redis_transport(url)
