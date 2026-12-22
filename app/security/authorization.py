@@ -1,9 +1,9 @@
-from collections.abc import Callable
 from uuid import UUID
 
 from fastapi import Depends, HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session
+from sqlalchemy.exc import SQLAlchemyError
 
 from app.db.models import Company, Membership, User
 from app.db.session import get_db
@@ -41,7 +41,10 @@ def get_current_user(
     subject = claims.get("sub")
     if not isinstance(issuer, str) or not isinstance(subject, str) or not issuer or not subject:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid access token.")
-    user = db.scalar(select(User).where(User.issuer == issuer, User.subject == subject))
+    try:
+        user = db.scalar(select(User).where(User.issuer == issuer, User.subject == subject))
+    except SQLAlchemyError:
+        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="Account authorization is temporarily unavailable.") from None
     if user is None:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Account is not provisioned.")
     if user.status != "active":
@@ -55,15 +58,18 @@ def resolve_company_membership(
     user: User,
     company_id: UUID | None,
 ) -> tuple[Company, Membership]:
-    memberships = db.execute(
-        select(Membership, Company)
-        .join(Company, Company.id == Membership.company_id)
-        .where(
-            Membership.user_id == user.id,
-            Membership.is_active.is_(True),
-        )
-        .order_by(Membership.company_id)
-    ).all()
+    try:
+        memberships = db.execute(
+            select(Membership, Company)
+            .join(Company, Company.id == Membership.company_id)
+            .where(
+                Membership.user_id == user.id,
+                Membership.is_active.is_(True),
+            )
+            .order_by(Membership.company_id)
+        ).all()
+    except SQLAlchemyError:
+        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="Company authorization is temporarily unavailable.") from None
 
     if company_id is None:
         if len(memberships) != 1:
