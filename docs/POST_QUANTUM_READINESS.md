@@ -51,7 +51,7 @@ The risk depends on the data's required secrecy lifetime, exposure, and the actu
 ## Migration plan
 
 ### Phase 0 — inventory and evidence (this document)
-- Keep the existing RS256 verifier pinned; do not accept arbitrary JWT algorithms.
+- Keep the existing RS256 verifier pinned; reject unsupported algorithms, missing/invalid key IDs, external key references (`jku`, `jwk`, `x5u`), unsupported critical headers, oversized tokens, and invalid subject identifiers before trusting claims.
 - Record every cryptographic dependency and external TLS boundary.
 - Obtain deployment/provider evidence for TLS versions, cipher suites, key exchange groups, certificate/signature algorithms, and encryption-at-rest.
 - Classify data by confidentiality lifetime and identify backups/exports.
@@ -66,7 +66,7 @@ The risk depends on the data's required secrecy lifetime, exposure, and the actu
 ### Phase 2 — cryptographic agility
 - Centralize algorithm policy and key metadata at the integration boundary rather than scattering algorithm choices through business logic.
 - Version key identifiers and signing/encryption formats; define rotation, overlap, rollback, and incident-recovery procedures.
-- Add compatibility tests using provider-issued test keys/tokens before changing accepted algorithms.
+- Add compatibility tests using provider-issued test keys/tokens before changing accepted algorithms. Current OIDC header-hardening tests remain RS256-only and do not claim ML-DSA compatibility.
 - Never let an untrusted JWT header choose the verifier's allowed algorithm set.
 
 ### Phase 3 — identity and signatures
