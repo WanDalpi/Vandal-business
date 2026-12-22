@@ -1,7 +1,7 @@
 # Identity provider and session revocation audit
 
 **Assessment date:** 2026-12-22  
-**Scope:** public vendor documentation and the repository branch `security/oidc-header-hardening`. No identity-provider tenant, application, credentials, or live token has been provisioned or tested.  
+**Scope:** public vendor documentation and the repository branch `security/idp-session-revocation-audit`. No identity-provider tenant, application, credentials, or live token has been provisioned or tested.  
 **Decision:** no provider is selected. Auth0 is a viable candidate for a controlled proof of compatibility, not an approved production choice.
 
 ## Executive findings
@@ -75,11 +75,12 @@ The engineering follow-up now adds a shared Redis-backed access-token denylist:
 - A Redis lookup failure returns HTTP 503; there is no local-memory fallback and protected requests do not proceed.
 - `POST /api/auth/logout` revokes the exact verified access token presented by the caller. A subsequent replay of that same token is rejected.
 - Revocation entries expire at JWT `exp` plus the configured 30-second clock-skew allowance.
-- The implementation reuses the existing shared Redis client and its transport validation. Rate-limit counters and revocation keys use separate namespaces.
+- The implementation reuses the existing shared Redis client and its transport validation. Rate-limit counters and revocation keys use separate namespaces. This does not isolate their memory-eviction or durability failure domain: Staging/Production must use Redis with a no-eviction policy, suitable persistence/HA, capacity alerts, and a tested recovery procedure. A separate logical Redis database alone is not sufficient to prevent memory eviction.
 - Automated tests cover logout/replay rejection, read/write Redis failures, and hashed issuer/JTI key construction.
 - The CI workflow now starts a disposable Redis 7 service alongside PostgreSQL 16. Live Redis integration tests verify revocation write/read and TTL, issuer isolation, 64 concurrent revoke writers with 128 concurrent readers, a 64-reader/8-writer logout race followed by consistent final-state checks, and the OIDC dependency's HTTP 401 behavior for a revoked signed token.
 - A separate OIDC dependency test injects a Redis connection loss and verifies HTTP 503 with `Retry-After: 5`; no local fallback is permitted.
-- Latest GitHub Actions run `51142245048` passed: PostgreSQL migration upgrade/downgrade/upgrade, restricted application/operator role checks, compilation, and **148 tests passed in 3.38s**.
+- GitHub Actions now runs PostgreSQL 16 and Redis 7 together. The current workflow also uses a separate non-superuser migration role, a separate privileged fixture role, and a restricted application/operator role; the migration step is tested with `DATABASE_URL` deliberately empty.
+- The Redis integration tests must not be reported as passed if they were skipped for a missing `REDIS_URL`. The latest successful integrated run is recorded in the PR validation section and includes the live Redis round-trip, TTL, concurrency, logout/replay, and fail-closed checks.
 - This remains disposable-CI evidence, not a live hosted Redis, IdP, or production certification.
 
 This is per-token logout, not a full browser-session or per-device session manager. It does not revoke the IdP browser cookie or refresh-token grant. Those remain separate provider operations. Account-wide `token_valid_after` remains in place as an independent control.
@@ -99,7 +100,8 @@ This is per-token logout, not a full browser-session or per-device session manag
 ## Decision gates
 
 - **Now:** no tenant provisioning or provider selection. Preserve RS256 and the strict verifier.
-- **Next engineering change:** implement and test VANDAL-side per-token revocation and logout semantics independently of a vendor-specific Management API.
+- **Implemented locally:** per-access-token revocation and API logout semantics use shared Redis and fail closed on lookup/write failures. This is not a full IdP/browser/refresh-token logout.
+- **Staging gate:** verify Redis no-eviction/durability/HA and recovery, then test actual hosted Redis TLS and concurrent logout behavior. Verify the provider's token lifetime and the full login/logout/refresh flow with synthetic accounts.
 - **Provider proof:** Auth0 may be used for a sandbox-only RFC 9068 interoperability test after an explicit provider selection. Okta remains an alternative pending RFC 9068 evidence for the intended authorization-server product.
 - **PQC migration:** revisit after the provider's ML-DSA feature reaches GA and the Python verifier/JWKS ecosystem supports the exact interoperable profile. Do not claim VANDAL is quantum-safe before end-to-end evidence exists.
 
