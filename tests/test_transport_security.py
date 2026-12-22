@@ -57,3 +57,9 @@ def test_redis_rejects_malformed_or_unsupported_urls(monkeypatch, url):
     monkeypatch.setenv("APP_ENV", "development")
     with pytest.raises(ValueError):
         validate_redis_transport(url)
+
+
+def test_missing_application_environment_fails_closed(monkeypatch):
+    monkeypatch.delenv("APP_ENV", raising=False)
+    with pytest.raises(ValueError, match="APP_ENV"):
+        application_environment()
