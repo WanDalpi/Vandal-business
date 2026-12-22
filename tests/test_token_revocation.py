@@ -141,3 +141,133 @@ def test_redis_write_error_is_translated(monkeypatch):
 
     with pytest.raises(TokenRevocationUnavailable):
         asyncio.run(revoke_token(claims()))
+
+
+def test_authenticated_dependency_rejects_live_revoked_access_token(live_redis, monkeypatch):
+    from datetime import datetime, timedelta, timezone
+    from types import SimpleNamespace
+
+    import jwt
+    from cryptography.hazmat.primitives.asymmetric import rsa
+    from fastapi import HTTPException
+    from fastapi.security import HTTPAuthorizationCredentials
+
+    from app.security import oidc
+
+    issuer = "https://vandal-live-redis.example/"
+    audience = "https://api.vandal-live-redis.example"
+    private_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    now = datetime.now(timezone.utc)
+    token_claims = {
+        "iss": issuer,
+        "aud": audience,
+        "sub": "operator|redis-integration",
+        "client_id": "vandal-integration-client",
+        "iat": now,
+        "jti": str(uuid4()),
+        "exp": now + timedelta(minutes=3),
+    }
+    token = jwt.encode(
+        token_claims,
+        private_key,
+        algorithm="RS256",
+        headers={"kid": "redis-integration-key", "typ": "at+jwt"},
+    )
+    monkeypatch.setenv("OIDC_ISSUER", issuer)
+    monkeypatch.setenv("OIDC_AUDIENCE", audience)
+    monkeypatch.setenv(
+        "OIDC_JWKS_URL",
+        "https://vandal-live-redis.example/.well-known/jwks.json",
+    )
+    monkeypatch.setenv("OIDC_ALLOWED_CLIENT_IDS", "vandal-integration-client")
+    monkeypatch.setattr(
+        oidc,
+        "_jwks_client",
+        lambda _url: SimpleNamespace(
+            get_signing_key_from_jwt=lambda _token: SimpleNamespace(
+                key=private_key.public_key()
+            )
+        ),
+    )
+
+    async def run():
+        try:
+            await revoke_token(token_claims)
+            credentials = HTTPAuthorizationCredentials(
+                scheme="Bearer",
+                credentials=token,
+            )
+            with pytest.raises(HTTPException) as exc_info:
+                await oidc.require_authenticated_operator(credentials)
+            assert exc_info.value.status_code == 401
+            assert exc_info.value.detail == "Access token has been revoked."
+        finally:
+            await live_redis.aclose()
+
+    asyncio.run(run())
+
+
+def test_authenticated_dependency_returns_503_on_real_redis_client_error(monkeypatch):
+    from datetime import datetime, timedelta, timezone
+    from types import SimpleNamespace
+
+    import jwt
+    from cryptography.hazmat.primitives.asymmetric import rsa
+    from fastapi import HTTPException
+    from fastapi.security import HTTPAuthorizationCredentials
+
+    from app.security import oidc
+
+    issuer = "https://vandal-outage.example/"
+    audience = "https://api.vandal-outage.example"
+    private_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    now = datetime.now(timezone.utc)
+    token_claims = {
+        "iss": issuer,
+        "aud": audience,
+        "sub": "operator|redis-outage",
+        "client_id": "vandal-outage-client",
+        "iat": now,
+        "jti": str(uuid4()),
+        "exp": now + timedelta(minutes=3),
+    }
+    token = jwt.encode(
+        token_claims,
+        private_key,
+        algorithm="RS256",
+        headers={"kid": "redis-outage-key", "typ": "at+jwt"},
+    )
+    monkeypatch.setenv("OIDC_ISSUER", issuer)
+    monkeypatch.setenv("OIDC_AUDIENCE", audience)
+    monkeypatch.setenv(
+        "OIDC_JWKS_URL",
+        "https://vandal-outage.example/.well-known/jwks.json",
+    )
+    monkeypatch.setenv("OIDC_ALLOWED_CLIENT_IDS", "vandal-outage-client")
+    monkeypatch.setattr(
+        oidc,
+        "_jwks_client",
+        lambda _url: SimpleNamespace(
+            get_signing_key_from_jwt=lambda _token: SimpleNamespace(
+                key=private_key.public_key()
+            )
+        ),
+    )
+
+    class OfflineRedis:
+        async def exists(self, _key):
+            raise ConnectionError("simulated Redis connection loss")
+
+    monkeypatch.setattr(token_revocation, "_get_redis", lambda: OfflineRedis())
+
+    async def run():
+        credentials = HTTPAuthorizationCredentials(
+            scheme="Bearer",
+            credentials=token,
+        )
+        with pytest.raises(HTTPException) as exc_info:
+            await oidc.require_authenticated_operator(credentials)
+        assert exc_info.value.status_code == 503
+        assert exc_info.value.headers["Retry-After"] == "5"
+
+    asyncio.run(run())
