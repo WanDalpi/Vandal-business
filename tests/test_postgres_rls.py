@@ -135,7 +135,8 @@ def test_migration_role_is_not_a_rls_bypass_and_force_rls_applies(tenant_records
         privileges = connection.execute(
             text(
                 """
-                SELECT r.rolsuper, r.rolbypassrls
+                SELECT r.rolsuper, r.rolbypassrls, r.rolinherit,
+                       EXISTS (SELECT 1 FROM pg_auth_members AS m WHERE m.member = r.oid) AS has_role_memberships
                 FROM pg_roles AS r
                 WHERE r.rolname = current_user
                 """
@@ -143,6 +144,8 @@ def test_migration_role_is_not_a_rls_bypass_and_force_rls_applies(tenant_records
         ).one()
         assert privileges.rolsuper is False
         assert privileges.rolbypassrls is False
+        assert privileges.rolinherit is False
+        assert privileges.has_role_memberships is False
         # The migration role owns the tables, so this also proves FORCE ROW LEVEL
         # SECURITY applies to the owner connection when no transaction context exists.
         assert connection.execute(text("SELECT count(*) FROM users")).scalar_one() == 0
@@ -788,6 +791,7 @@ def test_bootstrap_role_is_non_superuser_and_has_only_one_time_privileges(tenant
             text(
                 """
                 SELECT r.rolname, r.rolsuper, r.rolbypassrls, r.rolinherit,
+                       EXISTS (SELECT 1 FROM pg_auth_members AS m WHERE m.member = r.oid) AS has_role_memberships,
                        has_column_privilege(current_user, 'users', 'id', 'SELECT') AS can_read_user_id,
                        has_column_privilege(current_user, 'users', 'email', 'SELECT') AS can_read_user_email,
                        has_table_privilege(current_user, 'users', 'INSERT') AS can_insert_users,
@@ -809,6 +813,7 @@ def test_bootstrap_role_is_non_superuser_and_has_only_one_time_privileges(tenant
         assert role["rolsuper"] is False
         assert role["rolbypassrls"] is True
         assert role["rolinherit"] is False
+        assert role["has_role_memberships"] is False
         assert role["can_read_user_id"] is True
         assert role["can_read_user_email"] is False
         assert role["can_insert_users"] is True
@@ -843,6 +848,8 @@ def test_operator_role_can_change_account_status_and_write_append_only_audit(ten
         assert role["session_user"] == "vandal_operator"
         assert role["rolsuper"] is False
         assert role["rolbypassrls"] is True
+        assert role["rolinherit"] is False
+        assert role["has_role_memberships"] is False
 
         previous = connection.execute(
             text("SELECT status FROM users WHERE id = :user_id FOR UPDATE"),
