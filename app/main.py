@@ -1,10 +1,8 @@
-import os
-import secrets
-
-from fastapi import Depends, FastAPI, Header, HTTPException, Request
+from fastapi import Depends, FastAPI, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.schemas.company import CompanyContext
+from app.security.oidc import require_authenticated_operator
 from app.services.employee import (
     EmployeeGenerationError,
     MissingAPIKeyError,
@@ -38,29 +36,6 @@ class DraftReplyResponse(BaseModel):
     sent: bool = False
 
 
-def require_operator_key(
-    supplied_key: str | None = Header(default=None, alias="X-Vandal-API-Key"),
-) -> None:
-    """Fail closed unless a configured operator key matches in constant time."""
-    expected_key = os.getenv("VANDAL_API_KEY")
-    if (
-        not expected_key
-        or len(expected_key) < 32
-        or not expected_key.isascii()
-    ):
-        raise HTTPException(
-            status_code=503,
-            detail="Operator authentication is not configured securely.",
-        )
-    if not supplied_key or not supplied_key.isascii():
-        raise HTTPException(status_code=401, detail="Invalid or missing operator credentials.")
-    if not secrets.compare_digest(
-        supplied_key.encode("ascii"),
-        expected_key.encode("ascii"),
-    ):
-        raise HTTPException(status_code=401, detail="Invalid or missing operator credentials.")
-
-
 @app.middleware("http")
 async def add_security_headers(request: Request, call_next):
     response = await call_next(request)
@@ -85,7 +60,7 @@ def health_check():
 @app.post(
     "/api/draft-reply",
     response_model=DraftReplyResponse,
-    dependencies=[Depends(require_operator_key)],
+    dependencies=[Depends(require_authenticated_operator)],
 )
 def draft_reply(payload: DraftReplyRequest):
     try:
