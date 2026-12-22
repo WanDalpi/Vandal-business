@@ -91,8 +91,7 @@ company UUID in secure company admin records.
 - Draft company context is loaded from the authorized database company, not
   supplied by the request.
 
-PostgreSQL RLS and migration upgrade/downgrade are covered by a dedicated
-PostgreSQL CI service and a restricted application role. RLS tests must run
+PostgreSQL RLS, invitation policy/trigger enforcement, and migration upgrade/downgrade are covered by a dedicated PostgreSQL CI service and a restricted application role. RLS tests must run
 against PostgreSQL, never SQLite or a superuser connection. Audit metadata
 must be deliberately allowlisted: never store access tokens, credentials,
 raw customer messages, payment data, or unnecessary personal information.
