@@ -121,3 +121,8 @@ This is an authorization foundation, not a production-ready multi-tenant service
 - Verify Auth0 RFC 9068 configuration and all staging controls using synthetic accounts/data.
 
 No Staging or Production deployment is performed by this repository change. No hosted database is provisioned automatically.
+
+
+## Post-quantum cryptography readiness
+
+A repository-level assessment and staged PQC migration plan is maintained in [docs/POST_QUANTUM_READINESS.md](docs/POST_QUANTUM_READINESS.md). VANDAL is **not** currently post-quantum secure. The assessment does not enable experimental algorithms or change the existing pinned RS256 OIDC verifier. Deployment TLS and provider capabilities still require independent verification.
