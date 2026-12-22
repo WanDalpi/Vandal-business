@@ -173,6 +173,21 @@ def test_oidc_and_postgres_rls_isolate_two_real_tenants_end_to_end(two_tenants):
             assert len(a_roster.json()) == 1
             assert a_again.status_code == 200
             assert a_again.json()["company_name"] == "E2E Tenant A"
+
+            # Exercise the real Redis denylist through the public logout route.
+            logout = await send(
+                "POST",
+                "/api/auth/logout",
+                two_tenants["token_a"],
+            )
+            replay = await send(
+                "GET",
+                f"/api/companies/{two_tenants['company_a']}",
+                two_tenants["token_a"],
+            )
+            assert logout.status_code == 200
+            assert logout.json()["logged_out"] is True
+            assert replay.status_code == 401
         finally:
             # Close the async Redis pool before this test's event loop exits.
             await close_rate_limit_client()
