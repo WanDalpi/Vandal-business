@@ -578,6 +578,7 @@ def accept_company_invitation(
             db.flush()
         else:
             user.email = normalized_email
+        db.flush()
 
         _set_invitation_rls_context(db, setting="app.user_id", value=str(user.id))
         _set_invitation_rls_context(db, setting="app.company_id", value=str(invitation.company_id))
