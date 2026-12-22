@@ -16,6 +16,7 @@ on:
       - "security/audit-log-foundation"
       - "security/audited-membership-management"
       - "security/secure-invitations"
+      - "security/users-table-rls"
 
 permissions:
   contents: read
