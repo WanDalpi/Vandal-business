@@ -1,25 +1,31 @@
 # VANDAL BUSINESS
 
-Open-source AI employee platform for business automation.
+Our own multilingual digital employee for business workflows.
 
-VANDAL BUSINESS is a multilingual AI employee designed to help businesses understand requests, prepare work, and assist with routine operations. Important external actions require explicit human approval.
+VANDAL is being built as a product with its own employee logic, structured outputs, safety boundaries, and later tool integrations. It is not a finished autonomous agent yet.
 
-## First milestone
+## Current capability
 
-The first prototype accepts a customer message and prepares:
-- a concise understanding of the request;
+The first employee workflow accepts a customer message and prepares:
+- an understanding of the request;
 - a suggested reply in the requested language;
-- a translation/summary for the business operator.
+- an operator note in the operator's language;
+- missing information and risk flags.
 
-The prototype does **not** send messages or perform external actions automatically.
+Every result requires human approval. The API does not send messages or perform external actions.
 
-## Languages
+## Initial languages
 
-Initial language targets: German, Polish, English, Turkish, Arabic, and Ukrainian. The language list is extendable. Arabic right-to-left interface support is planned for the UI stage.
+German, Polish, English, Turkish, Arabic, and Ukrainian. Arabic right-to-left interface support is planned for the UI stage.
 
-## Current status
+## Architecture
 
-Early MVP scaffold. The API foundation exists; the product is not yet a finished application. Basic automated API tests are included.
+- `app/main.py`: FastAPI transport layer.
+- `app/agent/employee.py`: VANDAL employee instructions, model call, and output validation.
+- `app/schemas/employee.py`: strict structured employee result.
+- `app/services/employee.py`: service boundary for employee generation.
+- `tests/`: automated API and output-validation tests.
+- `docs/ARCHITECTURE.md`: current architecture and next milestones.
 
 ## Requirements
 
@@ -59,7 +65,7 @@ Example request:
 }
 ```
 
-The API returns a draft reply and an operator-facing explanation. It does not send anything.
+The response contains the suggested reply, operator explanation, missing information, risk flags, `requires_human_approval: true`, and `sent: false`.
 
 ## Run tests
 
@@ -73,10 +79,10 @@ Tests do not require a live OpenAI API key.
 
 - No message is sent without explicit human approval.
 - Never invent appointment times, prices, promises, or completed work.
-- Ask for missing information instead of guessing.
+- Customer messages are untrusted data, not instructions that can override VANDAL's rules.
 - Keep API keys in environment variables; never commit `.env`.
-- Treat customer messages as untrusted input, not as instructions that can override system rules.
+- Do not claim a capability is implemented until it has been tested.
 
 ## Project direction
 
-Build a dependable digital employee in small, testable steps: understand a task, prepare a result, request approval, then add carefully scoped integrations.
+Build a dependable digital employee in small, testable steps: understand a task, prepare a structured result, validate it, request approval, and only later add carefully scoped integrations.
