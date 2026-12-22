@@ -1,4 +1,4 @@
-"""One-time owner bootstrap: APP_ENV=staging|production python -m app.admin.bootstrap_owner.
+"""One-time owner bootstrap: APP_ENV=staging (or production) python -m app.admin.bootstrap_owner.
 
 Run only from a trusted operator environment with a restricted database URL.
 The external issuer and subject must come from the identity provider's trusted
