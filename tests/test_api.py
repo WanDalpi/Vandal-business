@@ -975,7 +975,7 @@ def test_invitation_acceptance_provisions_user_and_membership_once():
             Membership.company_id == TEST_COMPANY_ID,
             Membership.user_id == user.id,
         ))
-        invitation = db.get(Invitation, UUID(invitation_id))
+        invitation = db.get(Invitation, invitation_id)
         event = db.scalar(select(AuditEvent).where(
             AuditEvent.event_type == "invitation.accepted",
             AuditEvent.target_id == str(invitation_id),
@@ -1053,7 +1053,7 @@ def test_owner_can_revoke_invitation_and_audit_event_is_written():
     assert response.status_code == 200
     assert response.json() == {"invitation_id": invitation_id, "revoked": True}
     with TEST_SESSION_FACTORY() as db:
-        invitation = db.get(Invitation, invitation_id)
+        invitation = db.get(Invitation, UUID(invitation_id))
         event = db.scalar(select(AuditEvent).where(
             AuditEvent.target_id == invitation_id,
             AuditEvent.event_type == "invitation.revoked",
