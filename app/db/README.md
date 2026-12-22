@@ -10,17 +10,20 @@ or does not use the `postgresql+psycopg://` SQLAlchemy driver.
 1. Provision PostgreSQL only in an explicitly approved environment.
 2. Create a dedicated application role. It must not be a superuser, table
    owner, or have `BYPASSRLS`. Grant only the required schema and table
-   privileges. Configure its connection as `DATABASE_URL`.
-3. Keep schema migration credentials separate from the runtime application
-   credentials. Run `alembic upgrade head` from a trusted deployment job using
-   a migration role with DDL privileges. Never give the API process migration
-   credentials.
+   privileges. Configure its connection as `DATABASE_URL` for the API.
+3. Create a separate migration role with only the DDL privileges required by
+   the reviewed Alembic migrations. The Alembic environment now requires
+   `MIGRATION_DATABASE_URL` and refuses to fall back to `DATABASE_URL`. Run
+   `alembic upgrade head` only from a trusted migration job with that variable
+   set. Never give the API process migration credentials.
 4. The one-time owner bootstrap uses `BOOTSTRAP_DATABASE_URL`, a separately
    controlled provisioning credential with the required insert privileges
    and RLS bypass. Use it only from a trusted operator environment; never set
    it in the running API service. The command still requires interactive
    confirmation and refuses to run if any user already exists.
-5. Use TLS as required by the provider. Never commit database URLs or paste
+5. Use TLS as required by the provider. In Staging/Production, both runtime
+   and migration URLs must use `sslmode=verify-full` with a trusted CA. Never
+   commit database URLs or paste
    credentials into chat. Rotate and revoke temporary migration/bootstrap
    credentials after provisioning.
 
