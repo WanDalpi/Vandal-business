@@ -76,7 +76,11 @@ The engineering follow-up now adds a shared Redis-backed access-token denylist:
 - `POST /api/auth/logout` revokes the exact verified access token presented by the caller. A subsequent replay of that same token is rejected.
 - Revocation entries expire at JWT `exp` plus the configured 30-second clock-skew allowance.
 - The implementation reuses the existing shared Redis client and its transport validation. Rate-limit counters and revocation keys use separate namespaces.
-- Automated tests cover logout/replay rejection, read-path Redis failure, and logout-write failure. CI results must be checked on the PR before treating these tests as passed.
+- Automated tests cover logout/replay rejection, read/write Redis failures, and hashed issuer/JTI key construction.
+- The CI workflow now starts a disposable Redis 7 service alongside PostgreSQL 16. Live Redis integration tests verify revocation write/read and TTL, issuer isolation, 64 concurrent revoke writers with 128 concurrent readers, a 64-reader/8-writer logout race followed by consistent final-state checks, and the OIDC dependency's HTTP 401 behavior for a revoked signed token.
+- A separate OIDC dependency test injects a Redis connection loss and verifies HTTP 503 with `Retry-After: 5`; no local fallback is permitted.
+- Latest GitHub Actions run `51142245048` passed: PostgreSQL migration upgrade/downgrade/upgrade, restricted application/operator role checks, compilation, and **148 tests passed in 3.38s**.
+- This remains disposable-CI evidence, not a live hosted Redis, IdP, or production certification.
 
 This is per-token logout, not a full browser-session or per-device session manager. It does not revoke the IdP browser cookie or refresh-token grant. Those remain separate provider operations. Account-wide `token_valid_after` remains in place as an independent control.
 
