@@ -371,3 +371,21 @@ def test_invitation_insert_requires_selected_company_and_inviter(tenant_records)
         ))
         db.commit()
     engine.dispose()
+
+
+def test_invitation_identity_fields_are_immutable_in_postgresql(tenant_records):
+    engine = create_engine(APP_URL)
+    with Session(engine) as db:
+        _set_context(
+            db,
+            user_id=tenant_records["user_a"],
+            company_id=tenant_records["company_a"],
+        )
+        with pytest.raises(DBAPIError):
+            db.execute(
+                update(Invitation)
+                .where(Invitation.id == tenant_records["invitation_a"])
+                .values(token_hash="f" * 64)
+            )
+        db.rollback()
+    engine.dispose()
