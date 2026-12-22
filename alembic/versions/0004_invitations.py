@@ -42,6 +42,8 @@ def upgrade() -> None:
             "(accepted_at IS NULL) = (accepted_by_user_id IS NULL)",
             name="ck_invitations_acceptance_actor_consistency",
         ),
+        sa.CheckConstraint("invited_email = lower(invited_email)", name="ck_invitations_email_lowercase"),
+        sa.CheckConstraint("length(token_hash) = 64", name="ck_invitations_token_hash_length"),
     )
     op.create_index("ix_invitations_company_id", "invitations", ["company_id"])
     op.create_index("ix_invitations_invited_by_user_id", "invitations", ["invited_by_user_id"])
