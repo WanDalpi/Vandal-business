@@ -78,3 +78,24 @@ def test_cached_redis_client_cannot_bypass_a_stricter_environment(monkeypatch):
     monkeypatch.setenv("APP_ENV", "production")
     with pytest.raises(ValueError, match="rediss://"):
         rate_limit._get_redis()
+
+
+def test_rediss_client_enables_certificate_and_hostname_verification(monkeypatch):
+    from app.security import rate_limit
+
+    captured = {}
+    monkeypatch.setenv("APP_ENV", "production")
+    monkeypatch.setenv("REDIS_URL", "rediss://cache.example.test:6379/0")
+    monkeypatch.setattr(rate_limit, "_redis_client", None)
+    monkeypatch.setattr(rate_limit, "_redis_client_url", None)
+
+    def fake_from_url(url, **kwargs):
+        captured["url"] = url
+        captured.update(kwargs)
+        return object()
+
+    monkeypatch.setattr(rate_limit.Redis, "from_url", fake_from_url)
+    rate_limit._get_redis()
+
+    assert captured["ssl_cert_reqs"] == "required"
+    assert captured["ssl_check_hostname"] is True
