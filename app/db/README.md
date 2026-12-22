@@ -39,7 +39,7 @@ GRANT USAGE ON SCHEMA public TO vandal_app;
 GRANT SELECT ON users, companies, memberships, audit_events, invitations TO vandal_app;
 GRANT INSERT ON users, memberships, audit_events, invitations TO vandal_app;
 GRANT UPDATE (email, updated_at) ON users TO vandal_app;
-GRANT UPDATE (role, is_active, updated_at) ON memberships TO vandal_app;
+GRANT UPDATE (role, is_active) ON memberships TO vandal_app;
 GRANT UPDATE (accepted_at, revoked_at) ON invitations TO vandal_app;
 
 REVOKE ALL ON operator_audit_events FROM vandal_app;
