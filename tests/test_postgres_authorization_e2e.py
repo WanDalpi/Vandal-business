@@ -1,20 +1,15 @@
-"""End-to-end OIDC -> PostgreSQL RLS authorization tests.
-
-These tests use generated local RSA keys and a fake JWKS resolver, but the
-actual FastAPI dependencies, restricted PostgreSQL application role, forced
-RLS policies, and shared Redis revocation lookup are exercised together.
-"""
+"""End-to-end OIDC -> PostgreSQL RLS authorization tests."""
 import asyncio
 import os
 import uuid
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 from types import SimpleNamespace
 
 import httpx
 import jwt
 import pytest
 from cryptography.hazmat.primitives.asymmetric import rsa
-from sqlalchemy import delete, create_engine
+from sqlalchemy import create_engine, delete
 from sqlalchemy.orm import Session
 
 from app.db.models import Company, Membership, User
@@ -136,46 +131,46 @@ def test_oidc_and_postgres_rls_isolate_two_real_tenants_end_to_end(two_tenants):
     async def run():
         try:
             a_own = await send(
-            "GET",
-            f"/api/companies/{two_tenants['company_a']}",
-            two_tenants["token_a"],
-        )
-        b_own = await send(
-            "GET",
-            f"/api/companies/{two_tenants['company_b']}",
-            two_tenants["token_b"],
-        )
-        a_foreign = await send(
-            "GET",
-            f"/api/companies/{two_tenants['company_b']}",
-            two_tenants["token_a"],
-        )
-        b_foreign = await send(
-            "GET",
-            f"/api/companies/{two_tenants['company_a']}",
-            two_tenants["token_b"],
-        )
-        a_roster = await send(
-            "GET",
-            f"/api/companies/{two_tenants['company_a']}/members",
-            two_tenants["token_a"],
-        )
-        # Alternate identities through the same SQLAlchemy pool. Transaction-local
-        # RLS context from one request must never bleed into the next request.
-        a_again = await send(
-            "GET",
-            f"/api/companies/{two_tenants['company_a']}",
-            two_tenants["token_a"],
-        )
+                "GET",
+                f"/api/companies/{two_tenants['company_a']}",
+                two_tenants["token_a"],
+            )
+            b_own = await send(
+                "GET",
+                f"/api/companies/{two_tenants['company_b']}",
+                two_tenants["token_b"],
+            )
+            a_foreign = await send(
+                "GET",
+                f"/api/companies/{two_tenants['company_b']}",
+                two_tenants["token_a"],
+            )
+            b_foreign = await send(
+                "GET",
+                f"/api/companies/{two_tenants['company_a']}",
+                two_tenants["token_b"],
+            )
+            a_roster = await send(
+                "GET",
+                f"/api/companies/{two_tenants['company_a']}/members",
+                two_tenants["token_a"],
+            )
+            # Alternate identities through the same SQLAlchemy pool. Transaction-local
+            # RLS context from one request must never bleed into the next request.
+            a_again = await send(
+                "GET",
+                f"/api/companies/{two_tenants['company_a']}",
+                two_tenants["token_a"],
+            )
 
-        assert a_own.status_code == 200
-        assert a_own.json()["company_name"] == "E2E Tenant A"
-        assert b_own.status_code == 200
-        assert b_own.json()["company_name"] == "E2E Tenant B"
-        assert a_foreign.status_code == 404
-        assert b_foreign.status_code == 404
-        assert a_roster.status_code == 200
-        assert len(a_roster.json()) == 1
+            assert a_own.status_code == 200
+            assert a_own.json()["company_name"] == "E2E Tenant A"
+            assert b_own.status_code == 200
+            assert b_own.json()["company_name"] == "E2E Tenant B"
+            assert a_foreign.status_code == 404
+            assert b_foreign.status_code == 404
+            assert a_roster.status_code == 200
+            assert len(a_roster.json()) == 1
             assert a_again.status_code == 200
             assert a_again.json()["company_name"] == "E2E Tenant A"
         finally:
