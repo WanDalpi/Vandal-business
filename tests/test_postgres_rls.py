@@ -389,3 +389,38 @@ def test_invitation_identity_fields_are_immutable_in_postgresql(tenant_records):
             )
         db.rollback()
     engine.dispose()
+
+
+def test_invitation_terminal_state_cannot_be_reopened(tenant_records):
+    engine = create_engine(APP_URL)
+    with Session(engine) as db:
+        _set_context(
+            db,
+            user_id=tenant_records["user_a"],
+            company_id=tenant_records["company_a"],
+        )
+        accepted = db.execute(
+            update(Invitation)
+            .where(Invitation.id == tenant_records["invitation_a"])
+            .values(
+                accepted_at=datetime.now(timezone.utc),
+                accepted_by_user_id=tenant_records["user_a"],
+            )
+        )
+        assert accepted.rowcount == 1
+        db.commit()
+
+    with Session(engine) as db:
+        _set_context(
+            db,
+            user_id=tenant_records["user_a"],
+            company_id=tenant_records["company_a"],
+        )
+        reopened = db.execute(
+            update(Invitation)
+            .where(Invitation.id == tenant_records["invitation_a"])
+            .values(accepted_at=None, accepted_by_user_id=None)
+        )
+        assert reopened.rowcount == 0
+        db.rollback()
+    engine.dispose()
