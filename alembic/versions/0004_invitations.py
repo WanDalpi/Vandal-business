@@ -119,17 +119,54 @@ def upgrade() -> None:
             company_id = nullif(current_setting('app.company_id', true), '')::uuid
             AND accepted_at IS NULL
             AND revoked_at IS NULL
+            AND (
+                invited_email = lower(nullif(current_setting('app.invited_email', true), ''))
+                OR EXISTS (
+                    SELECT 1 FROM memberships AS m
+                    WHERE m.company_id = invitations.company_id
+                      AND m.user_id = nullif(current_setting('app.user_id', true), '')::uuid
+                      AND m.is_active IS TRUE
+                      AND m.role IN ('owner', 'admin')
+                )
+            )
         )
         WITH CHECK (
             company_id = nullif(current_setting('app.company_id', true), '')::uuid
             AND (
-                (accepted_at IS NULL AND revoked_at IS NULL)
+                (
+                    accepted_at IS NULL AND revoked_at IS NULL
+                    AND (
+                        invited_email = lower(nullif(current_setting('app.invited_email', true), ''))
+                        OR EXISTS (
+                    SELECT 1 FROM memberships AS m
+                    WHERE m.company_id = invitations.company_id
+                      AND m.user_id = nullif(current_setting('app.user_id', true), '')::uuid
+                      AND m.is_active IS TRUE
+                      AND m.role IN ('owner', 'admin')
+                )
+                    )
+                )
                 OR (
                     accepted_at IS NOT NULL
                     AND accepted_by_user_id = nullif(current_setting('app.user_id', true), '')::uuid
                     AND revoked_at IS NULL
+                    AND EXISTS (
+                        SELECT 1 FROM users AS u
+                        WHERE u.id = accepted_by_user_id
+                          AND lower(u.email) = invitations.invited_email
+                    )
                 )
-                OR (revoked_at IS NOT NULL AND accepted_at IS NULL)
+                OR (
+                    revoked_at IS NOT NULL
+                    AND accepted_at IS NULL
+                    AND EXISTS (
+                    SELECT 1 FROM memberships AS m
+                    WHERE m.company_id = invitations.company_id
+                      AND m.user_id = nullif(current_setting('app.user_id', true), '')::uuid
+                      AND m.is_active IS TRUE
+                      AND m.role IN ('owner', 'admin')
+                )
+                )
             )
         )
         """
