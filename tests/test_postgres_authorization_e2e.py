@@ -24,6 +24,8 @@ from app.security.rate_limit import close_rate_limit_client
 
 
 PG_ADMIN_URL = os.getenv("PG_ADMIN_URL", "").strip()
+if PG_ADMIN_URL.startswith("postgresql://"):
+    PG_ADMIN_URL = PG_ADMIN_URL.replace("postgresql://", "postgresql+psycopg://", 1)
 APP_DATABASE_URL = os.getenv("DATABASE_URL", "").strip()
 REDIS_URL = os.getenv("REDIS_URL", "").strip()
 pytestmark = pytest.mark.skipif(
