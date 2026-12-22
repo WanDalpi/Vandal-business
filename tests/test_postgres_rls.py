@@ -207,9 +207,9 @@ def test_rls_company_context_limits_roster_and_blocks_cross_tenant_writes(tenant
         assert foreign_company is None
 
         result = db.execute(
-            update(Company)
-            .where(Company.id == tenant_records["company_b"])
-            .values(company_name="Compromised")
+            update(Membership)
+            .where(Membership.company_id == tenant_records["company_b"])
+            .values(is_active=False)
         )
         assert result.rowcount == 0
         db.rollback()
@@ -225,13 +225,11 @@ def test_rls_rejects_insert_outside_selected_tenant(tenant_records):
             company_id=tenant_records["company_a"],
         )
         db.add(
-            Company(
-                id=uuid.uuid4(),
-                company_name="Unauthorized tenant",
-                industry="Testing",
-                services=[],
-                policies=[],
-                confirmed_facts={},
+            Membership(
+                user_id=tenant_records["user_a"],
+                company_id=tenant_records["company_b"],
+                role="employee",
+                is_active=True,
             )
         )
         with pytest.raises(DBAPIError):
@@ -251,17 +249,23 @@ def test_audit_events_are_tenant_scoped_and_append_only(tenant_records):
         visible = db.scalars(select(AuditEvent)).all()
         assert [event.id for event in visible] == [tenant_records["audit_a"]]
 
-        changed = db.execute(
-            update(AuditEvent)
-            .where(AuditEvent.id == tenant_records["audit_a"])
-            .values(event_type="audit.tampered")
-        )
-        assert changed.rowcount == 0
+        with pytest.raises(DBAPIError):
+            db.execute(
+                update(AuditEvent)
+                .where(AuditEvent.id == tenant_records["audit_a"])
+                .values(event_type="audit.tampered")
+            )
+        db.rollback()
 
-        removed = db.execute(
-            delete(AuditEvent).where(AuditEvent.id == tenant_records["audit_a"])
+        _set_context(
+            db,
+            user_id=tenant_records["user_a"],
+            company_id=tenant_records["company_a"],
         )
-        assert removed.rowcount == 0
+        with pytest.raises(DBAPIError):
+            db.execute(
+                delete(AuditEvent).where(AuditEvent.id == tenant_records["audit_a"])
+            )
         db.rollback()
     engine.dispose()
 
@@ -353,10 +357,10 @@ def test_invitation_update_is_company_scoped_and_delete_is_denied(tenant_records
         )
         assert foreign.rowcount == 0
 
-        removed = db.execute(
-            delete(Invitation).where(Invitation.id == tenant_records["invitation_a"])
-        )
-        assert removed.rowcount == 0
+        with pytest.raises(DBAPIError):
+            db.execute(
+                delete(Invitation).where(Invitation.id == tenant_records["invitation_a"])
+            )
         db.rollback()
     engine.dispose()
 
@@ -765,10 +769,10 @@ def test_user_delete_is_denied_to_runtime_role(tenant_records):
     engine = create_engine(APP_URL)
     with Session(engine) as db:
         _set_context(db, user_id=tenant_records["user_a"])
-        removed = db.execute(
-            delete(User).where(User.id == tenant_records["user_a"])
-        )
-        assert removed.rowcount == 0
+        with pytest.raises(DBAPIError):
+            db.execute(
+                delete(User).where(User.id == tenant_records["user_a"])
+            )
         db.rollback()
     engine.dispose()
 
