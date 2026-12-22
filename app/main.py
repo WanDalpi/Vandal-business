@@ -35,6 +35,8 @@ app = FastAPI(
     version="0.4.0",
 )
 
+app.add_event_handler("shutdown", close_rate_limit_client)
+
 
 class DraftReplyRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
