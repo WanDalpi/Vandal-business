@@ -98,3 +98,17 @@ def test_disabled_and_non_api_requests_skip_redis(monkeypatch):
     monkeypatch.setenv("RATE_LIMIT_ENABLED", "true")
     assert asyncio.run(rate_limit.enforce_rate_limit(make_request(path="/"))) is None
     assert asyncio.run(rate_limit.enforce_rate_limit(make_request(method="OPTIONS"))) is None
+
+
+def test_rate_limiting_cannot_be_disabled_in_staging_or_production(monkeypatch):
+    for environment in ("staging", "production"):
+        monkeypatch.setenv("APP_ENV", environment)
+        monkeypatch.setenv("RATE_LIMIT_ENABLED", "false")
+        assert rate_limit._enabled() is True
+
+
+def test_rate_limiting_can_be_disabled_only_in_local_test_or_development(monkeypatch):
+    for environment in ("development", "test"):
+        monkeypatch.setenv("APP_ENV", environment)
+        monkeypatch.setenv("RATE_LIMIT_ENABLED", "false")
+        assert rate_limit._enabled() is False
