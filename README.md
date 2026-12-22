@@ -25,7 +25,7 @@ VANDAL is a multilingual digital employee for business workflows. It prepares st
 Install dependencies:
 
 ```bash
-python -m pip install -r requirements.txt
+python -m pip install -r requirements-dev.txt
 ```
 
 Start local PostgreSQL and Redis, then copy `.env.example` to an untracked `.env` and configure:
@@ -37,7 +37,7 @@ Start local PostgreSQL and Redis, then copy `.env.example` to an untracked `.env
 - `OIDC_ISSUER`, `OIDC_AUDIENCE`, `OIDC_JWKS_URL`, and `OIDC_ALLOWED_CLIENT_IDS`: values from the chosen identity provider.
 - `OPENAI_API_KEY` and `OPENAI_MODEL` for draft generation.
 
-Never commit connection URLs, API keys, or credentials. In Staging/Production, PostgreSQL must use `sslmode=verify-full` and Redis must use `rediss://`; the application rejects weaker transport configuration. Local development may use loopback plaintext services.
+Production images should install only `requirements.txt`; local development and CI use `requirements-dev.txt`, which includes the runtime set plus patched test tooling. Never commit connection URLs, API keys, or credentials. In Staging/Production, PostgreSQL must use `sslmode=verify-full` and Redis must use `rediss://`; the application rejects weaker transport configuration. Local development may use loopback plaintext services.
 
 Load the local environment file into the shell before running Alembic or the API (the application does not automatically load `.env`):
 
