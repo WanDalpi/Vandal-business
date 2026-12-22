@@ -47,7 +47,9 @@ The permission mapping is centralized in `app/security/authorization.py`:
 
 Company access is checked in the application layer on every current company-scoped endpoint. The draft endpoint accepts no caller-supplied company facts; it uses the profile of the authorized company. There is no persistent customer record, conversation store, or background-job tenant data yet.
 
-PostgreSQL Row-Level Security is not yet enabled. It must be added only with transaction-scoped tenant context and integration tests, while retaining application-level company filters. Any future tenant-owned table must include a non-null company foreign key and must be covered by cross-tenant read/write tests.
+The RLS implementation on this branch enables and forces PostgreSQL Row-Level Security on `companies` and `memberships`. After the verified internal user is loaded, the API sets transaction-local `app.user_id`; after an active membership is resolved, it sets transaction-local `app.company_id`. These settings use PostgreSQL `set_config(..., true)` and are scoped to the current transaction. Missing context denies tenant table access. The runtime database role must be a non-superuser, non-owner role with `NOBYPASSRLS`. RLS supplements rather than replaces application-level authorization. Any future tenant-owned table must include a non-null company foreign key and be covered by cross-tenant read/write tests.
+
+The PostgreSQL integration workflow and tests are included on the RLS branch; the protection is not considered verified until the corresponding GitHub Actions run passes.
 
 ## Human approval and AI boundary
 
@@ -58,11 +60,10 @@ PostgreSQL Row-Level Security is not yet enabled. It must be added only with tra
 
 ## Remaining security work before Staging
 
-1. Run the Alembic migration against a disposable PostgreSQL instance and test upgrade/rollback.
-2. Add PostgreSQL RLS and transaction-scoped tenant context with integration tests.
-3. Add audited admin workflows for account disablement, invitations, membership and role changes.
-4. Add rate limiting, abuse controls, audit events, secret rotation, monitoring, retention/deletion, encryption and backup/restore procedures.
-5. Validate live OIDC provider configuration and Staging operations with synthetic data.
-6. Obtain explicit approval before provisioning any hosted database or deploying Staging.
+1. Confirm the PostgreSQL CI run passes, including migration upgrade/downgrade/upgrade and RLS negative tests.
+2. Add audited admin workflows for account disablement, invitations, membership and role changes.
+3. Add rate limiting, abuse controls, audit events, secret rotation, monitoring, retention/deletion, encryption and backup/restore procedures.
+4. Validate live OIDC provider configuration and Staging operations with synthetic data.
+5. Obtain explicit approval before provisioning any hosted database or deploying Staging.
 
 Security claims must match tested behavior. The current branch is an implementation milestone, not proof of complete production readiness.
