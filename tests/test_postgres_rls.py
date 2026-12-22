@@ -13,10 +13,11 @@ from app.db.models import AuditEvent, Company, Invitation, Membership, OperatorA
 ADMIN_URL = os.getenv("PG_ADMIN_URL", "").strip()
 if ADMIN_URL.startswith("postgresql://"):
     ADMIN_URL = ADMIN_URL.replace("postgresql://", "postgresql+psycopg://", 1)
+MIGRATION_URL = os.getenv("MIGRATION_DATABASE_URL", "").strip()
 APP_URL = os.getenv("DATABASE_URL", "").strip()
 pytestmark = pytest.mark.skipif(
-    not ADMIN_URL or not APP_URL,
-    reason="PostgreSQL RLS integration test requires PG_ADMIN_URL and DATABASE_URL.",
+    not ADMIN_URL or not MIGRATION_URL or not APP_URL,
+    reason="PostgreSQL RLS integration test requires PG_ADMIN_URL, MIGRATION_DATABASE_URL, and DATABASE_URL.",
 )
 
 
@@ -126,6 +127,30 @@ def _set_context(db: Session, *, user_id: uuid.UUID, company_id: uuid.UUID | Non
     db.execute(select(func.set_config("app.user_id", str(user_id), True)))
     if company_id is not None:
         db.execute(select(func.set_config("app.company_id", str(company_id), True)))
+
+
+def test_migration_role_is_not_a_rls_bypass_and_force_rls_applies(tenant_records):
+    engine = create_engine(MIGRATION_URL)
+    with engine.connect() as connection:
+        privileges = connection.execute(
+            text(
+                """
+                SELECT r.rolsuper, r.rolbypassrls
+                FROM pg_roles AS r
+                WHERE r.rolname = current_user
+                """
+            )
+        ).one()
+        assert privileges.rolsuper is False
+        assert privileges.rolbypassrls is False
+        # The migration role owns the tables, so this also proves FORCE ROW LEVEL
+        # SECURITY applies to the owner connection when no transaction context exists.
+        assert connection.execute(text("SELECT count(*) FROM users")).scalar_one() == 0
+        assert connection.execute(text("SELECT count(*) FROM companies")).scalar_one() == 0
+        assert connection.execute(text("SELECT count(*) FROM memberships")).scalar_one() == 0
+        assert connection.execute(text("SELECT count(*) FROM invitations")).scalar_one() == 0
+        assert connection.execute(text("SELECT count(*) FROM audit_events")).scalar_one() == 0
+    engine.dispose()
 
 
 def test_application_connection_is_not_a_rls_bypass_role(tenant_records):
