@@ -1,7 +1,7 @@
 from uuid import UUID
 
 from fastapi import Depends, HTTPException, status
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 from sqlalchemy.exc import SQLAlchemyError
 
@@ -33,6 +33,13 @@ ROLE_PERMISSIONS: dict[str, frozenset[str]] = {
 }
 
 
+def _set_rls_context(db: Session, *, setting: str, value: str) -> None:
+    """Set transaction-local PostgreSQL context; never persists across pooled requests."""
+    if db.get_bind().dialect.name != "postgresql":
+        return
+    db.execute(select(func.set_config(setting, value, True)))
+
+
 def get_current_user(
     claims: dict = Depends(require_authenticated_operator),
     db: Session = Depends(get_db),
@@ -43,12 +50,13 @@ def get_current_user(
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid access token.")
     try:
         user = db.scalar(select(User).where(User.issuer == issuer, User.subject == subject))
+        if user is None:
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Account is not provisioned.")
+        if user.status != "active":
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Account is disabled.")
+        _set_rls_context(db, setting="app.user_id", value=str(user.id))
     except SQLAlchemyError:
         raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="Account authorization is temporarily unavailable.") from None
-    if user is None:
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Account is not provisioned.")
-    if user.status != "active":
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Account is disabled.")
     return user
 
 
@@ -71,6 +79,7 @@ def resolve_company_membership(
     except SQLAlchemyError:
         raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="Company authorization is temporarily unavailable.") from None
 
+    selected: tuple[Company, Membership] | None = None
     if company_id is None:
         if not memberships:
             raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="No active company membership.")
@@ -80,14 +89,23 @@ def resolve_company_membership(
                 detail="Select a company when the account has multiple active memberships.",
             )
         membership, company = memberships[0]
-        return company, membership
+        selected = (company, membership)
+    else:
+        for membership, company in memberships:
+            if membership.company_id == company_id:
+                selected = (company, membership)
+                break
 
-    for membership, company in memberships:
-        if membership.company_id == company_id:
-            return company, membership
+    if selected is None:
+        # Do not reveal whether a foreign company exists.
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Company not found.")
 
-    # Do not reveal whether a foreign company exists.
-    raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Company not found.")
+    company, membership = selected
+    try:
+        _set_rls_context(db, setting="app.company_id", value=str(company.id))
+    except SQLAlchemyError:
+        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="Company authorization is temporarily unavailable.") from None
+    return company, membership
 
 
 def require_company_permission(
