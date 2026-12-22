@@ -440,6 +440,7 @@ def create_company_invitation(
 )
 def list_company_invitations(
     company_id: UUID,
+    limit: int = Query(default=50, ge=1, le=100),
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
@@ -454,6 +455,7 @@ def list_company_invitations(
         select(Invitation)
         .where(Invitation.company_id == company_id)
         .order_by(Invitation.created_at.desc(), Invitation.id.desc())
+        .limit(limit)
     ).all()
     results = []
     for invitation in invitations:
