@@ -24,12 +24,17 @@ def _jwks_client(jwks_url: str) -> PyJWKClient:
     )
 
 
-def _oidc_settings() -> tuple[str, str, str]:
+def _oidc_settings() -> tuple[str, str, str, set[str]]:
     issuer = os.getenv("OIDC_ISSUER", "").strip()
     audience = os.getenv("OIDC_AUDIENCE", "").strip()
     jwks_url = os.getenv("OIDC_JWKS_URL", "").strip()
+    allowed_client_ids = {
+        item.strip()
+        for item in os.getenv("OIDC_ALLOWED_CLIENT_IDS", "").split(",")
+        if item.strip()
+    }
 
-    if not issuer or not audience or not jwks_url:
+    if not issuer or not audience or not jwks_url or not allowed_client_ids or audience in allowed_client_ids:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="Authentication is not configured.",
@@ -56,7 +61,7 @@ def _oidc_settings() -> tuple[str, str, str]:
             detail="Authentication is not configured.",
         )
 
-    return issuer, audience, jwks_url
+    return issuer, audience, jwks_url, allowed_client_ids
 
 
 def require_authenticated_operator(
@@ -69,10 +74,14 @@ def require_authenticated_operator(
             headers={"WWW-Authenticate": "Bearer"},
         )
 
-    issuer, audience, jwks_url = _oidc_settings()
+    issuer, audience, jwks_url, allowed_client_ids = _oidc_settings()
     token = credentials.credentials
 
     try:
+        header = jwt.get_unverified_header(token)
+        token_type = header.get("typ", "")
+        if not isinstance(token_type, str) or token_type.lower() not in {"at+jwt", "application/at+jwt"}:
+            raise PyJWTError("Unexpected token profile.")
         signing_key = _jwks_client(jwks_url).get_signing_key_from_jwt(token)
         claims = jwt.decode(
             token,
@@ -81,8 +90,10 @@ def require_authenticated_operator(
             issuer=issuer,
             audience=audience,
             leeway=30,
-            options={"require": _REQUIRED_CLAIMS},
+            options={"require": _REQUIRED_CLAIMS + ["client_id"]},
         )
+        if claims.get("client_id") not in allowed_client_ids:
+            raise PyJWTError("Unapproved OAuth client.")
     except PyJWKClientConnectionError:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
