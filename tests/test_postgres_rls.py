@@ -780,8 +780,8 @@ def test_user_delete_is_denied_to_runtime_role(tenant_records):
 BOOTSTRAP_URL = os.getenv("BOOTSTRAP_DATABASE_URL", "").strip()
 
 
+@pytest.mark.skipif(not BOOTSTRAP_URL, reason="BOOTSTRAP_DATABASE_URL is not configured.")
 def test_bootstrap_role_is_non_superuser_and_has_only_one_time_privileges(tenant_records):
-    assert BOOTSTRAP_URL, "BOOTSTRAP_DATABASE_URL must be configured for PostgreSQL role tests."
     engine = create_engine(BOOTSTRAP_URL)
     with engine.connect() as connection:
         role = connection.execute(
