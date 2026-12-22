@@ -39,7 +39,8 @@ def main() -> None:
         db.add_all([company, user])
         db.flush()
         db.add(Membership(user_id=user.id, company_id=company.id, role="owner", is_active=True))
-    print("Owner and company created. Store the generated company ID securely in your admin records.")
+        company_id = company.id
+    print(f"Owner and company created. Company ID: {company_id}")
 
 
 if __name__ == "__main__":
