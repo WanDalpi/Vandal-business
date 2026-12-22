@@ -9,7 +9,7 @@ BOOTSTRAP_DATABASE_URL. It must connect as the dedicated vandal_operator role.
 import argparse
 import os
 from datetime import datetime, timezone
-from uuid import UUID, uuid4
+from uuid import UUID
 
 from sqlalchemy import create_engine, text
 from sqlalchemy.engine import make_url
@@ -49,7 +49,6 @@ def main() -> None:
         raise SystemExit("OPERATOR_DATABASE_URL must use postgresql+psycopg.")
 
     new_status = "disabled" if args.action == "disable" else "active"
-    action_name = "account.disabled" if args.action == "disable" else "account.enabled"
     expected_confirmation = f"{args.action.upper()} {args.user_id}"
     confirmation = input(f"Type exactly '{expected_confirmation}' to continue: ")
     if confirmation != expected_confirmation:
