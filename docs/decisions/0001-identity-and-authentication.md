@@ -15,7 +15,7 @@ The identity provider must support:
 - A documented process for key rotation and incident response.
 - Appropriate data-processing terms and hosting/data-residency options for the intended EU business market.
 
-No provider is selected by this ADR. Provider selection requires a separate comparison of security controls, operational model, EU data processing, availability, pricing, and export/migration options.
+Initial provider decision: Auth0, using an EU-region tenant for the first deployment. Auth0 supports OIDC/OAuth 2.0, MFA including WebAuthn/passkeys, and B2B-oriented organization features. The application code remains provider-neutral and consumes standard OIDC issuer/audience/JWKS settings. Before production, verify the tenant's actual region/locality, execute the appropriate data-processing agreement, review subprocessors and international transfers, and confirm the selected plan's security and support features. Auth0's public-cloud sub-region is not necessarily user-selectable; do not claim a specific data-residency guarantee without checking the actual tenant and contract.
 
 ## Token validation requirements
 
@@ -28,7 +28,7 @@ The API must fail closed unless all required configuration is present. For every
 6. Avoid logging bearer tokens, raw authorization headers, or sensitive claims.
 7. Return generic authentication errors without disclosing token-validation internals.
 
-The issuer, audience, and discovery/JWKS configuration are deployment-controlled settings, never request-controlled values. JWKS retrieval must use a trusted HTTPS identity-provider endpoint. Key rotation must work through the provider's JWKS publication and a bounded cache; stale or unknown keys must not silently bypass signature verification.
+The issuer, audience, and JWKS URL are deployment-controlled settings, never request-controlled values. The JWKS URL must be copied from the trusted issuer's OIDC discovery document (`.well-known/openid-configuration`) and must use HTTPS. JWKS retrieval must use a trusted HTTPS identity-provider endpoint. Key rotation must work through the provider's JWKS publication and a bounded cache; stale or unknown keys must not silently bypass signature verification.
 
 ## Authentication is not authorization
 
