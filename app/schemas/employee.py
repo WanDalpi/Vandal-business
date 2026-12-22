@@ -1,7 +1,9 @@
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 
 class EmployeeDraft(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     understanding: str = Field(
         description="A concise explanation of what the customer is asking, in the operator language."
     )
