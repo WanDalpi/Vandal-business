@@ -5,7 +5,6 @@ No in-process fallback is provided: when enabled, missing/unavailable Redis fail
 """
 import hashlib
 import os
-from functools import lru_cache
 
 from fastapi import Request
 from fastapi.responses import JSONResponse
