@@ -1,31 +1,63 @@
 import asyncio
+from datetime import datetime, timedelta, timezone
+from types import SimpleNamespace
 
 import httpx
+import jwt
 import pytest
+from cryptography.hazmat.primitives.asymmetric import rsa
+from fastapi import HTTPException
+from jwt.exceptions import PyJWKClientConnectionError, PyJWKClientError
 
 from app.agent.employee import EmployeeGenerationError, parse_employee_output
-from fastapi import HTTPException
-
-from app.main import app, require_operator_key
+from app.main import app
 from app.schemas.company import CompanyContext
 from app.schemas.employee import EmployeeDraft
 
 
-TEST_OPERATOR_KEY = "test-vandal-key-that-is-at-least-32-chars"
+TEST_ISSUER = "https://vandal-test.eu.auth0.com/"
+TEST_AUDIENCE = "https://api.vandal-business.test"
+TEST_JWKS_URL = "https://vandal-test.eu.auth0.com/.well-known/jwks.json"
+_PRIVATE_KEY = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+_PUBLIC_KEY = _PRIVATE_KEY.public_key()
+
+
+class FakeJwksClient:
+    def get_signing_key_from_jwt(self, token: str):
+        return SimpleNamespace(key=_PUBLIC_KEY)
+
+
+def make_token(**overrides) -> str:
+    now = datetime.now(timezone.utc)
+    claims = {
+        "iss": TEST_ISSUER,
+        "aud": TEST_AUDIENCE,
+        "sub": "auth0|operator-test",
+        "iat": now,
+        "exp": now + timedelta(minutes=5),
+    }
+    claims.update(overrides)
+    return jwt.encode(claims, _PRIVATE_KEY, algorithm="RS256", headers={"kid": "test-key"})
 
 
 @pytest.fixture(autouse=True)
-def configure_operator_key(monkeypatch):
-    monkeypatch.setenv("VANDAL_API_KEY", TEST_OPERATOR_KEY)
+def configure_oidc(monkeypatch):
+    monkeypatch.setenv("OIDC_ISSUER", TEST_ISSUER)
+    monkeypatch.setenv("OIDC_AUDIENCE", TEST_AUDIENCE)
+    monkeypatch.setenv("OIDC_JWKS_URL", TEST_JWKS_URL)
+    monkeypatch.setattr(
+        "app.security.oidc._jwks_client",
+        lambda jwks_url: FakeJwksClient(),
+    )
 
 
-def request(method: str, path: str, *, authenticate: bool = True, **kwargs) -> httpx.Response:
-    """Send an in-process ASGI request; protected routes get a test operator key."""
+def request(method: str, path: str, *, authenticate: bool = True, token: str | None = None, **kwargs) -> httpx.Response:
+    """Send an in-process ASGI request; protected routes get a signed test access token."""
     async def send() -> httpx.Response:
         transport = httpx.ASGITransport(app=app)
         headers = dict(kwargs.pop("headers", {}))
         if authenticate:
-            headers.setdefault("X-Vandal-API-Key", TEST_OPERATOR_KEY)
+            headers.setdefault("Authorization", f"Bearer {token or make_token()}")
         async with httpx.AsyncClient(
             transport=transport,
             base_url="http://test",
@@ -57,7 +89,7 @@ def test_draft_reply_requires_openai_key(monkeypatch):
     assert "AI provider is not configured" in response.json()["detail"]
 
 
-def test_draft_reply_rejects_missing_operator_key():
+def test_draft_reply_rejects_missing_bearer_token():
     response = request(
         "POST",
         "/api/draft-reply",
@@ -65,54 +97,146 @@ def test_draft_reply_rejects_missing_operator_key():
         json={"customer_message": "Hallo"},
     )
     assert response.status_code == 401
+    assert response.headers["www-authenticate"] == "Bearer"
 
 
-def test_draft_reply_rejects_invalid_operator_key():
+def test_draft_reply_does_not_accept_legacy_shared_api_key():
     response = request(
         "POST",
         "/api/draft-reply",
-        headers={"X-Vandal-API-Key": "wrong-key"},
+        authenticate=False,
+        headers={"X-Vandal-API-Key": "legacy-shared-secret"},
         json={"customer_message": "Hallo"},
     )
     assert response.status_code == 401
 
 
-def test_draft_reply_fails_closed_when_operator_key_is_not_configured(monkeypatch):
-    monkeypatch.delenv("VANDAL_API_KEY", raising=False)
+def test_oidc_fails_closed_when_configuration_is_missing(monkeypatch):
+    monkeypatch.delenv("OIDC_AUDIENCE", raising=False)
     response = request(
         "POST",
         "/api/draft-reply",
-        authenticate=False,
         json={"customer_message": "Hallo"},
     )
     assert response.status_code == 503
 
 
-def test_draft_reply_fails_closed_when_operator_key_is_too_short(monkeypatch):
-    monkeypatch.setenv("VANDAL_API_KEY", "weak")
+@pytest.mark.parametrize(
+    "setting,value",
+    [
+        ("OIDC_ISSUER", "http://identity.example.test/"),
+        ("OIDC_JWKS_URL", "http://identity.example.test/jwks.json"),
+        ("OIDC_JWKS_URL", "https://user:password@identity.example.test/jwks.json"),
+    ],
+)
+def test_oidc_rejects_insecure_or_ambiguous_urls(monkeypatch, setting, value):
+    monkeypatch.setenv(setting, value)
     response = request(
         "POST",
         "/api/draft-reply",
-        authenticate=False,
         json={"customer_message": "Hallo"},
     )
     assert response.status_code == 503
 
 
-def test_operator_auth_rejects_non_ascii_supplied_key():
-    with pytest.raises(HTTPException) as exc_info:
-        require_operator_key(supplied_key="é" * 32)
+@pytest.mark.parametrize(
+    "claims",
+    [
+        {"iss": "https://attacker.example/"},
+        {"aud": "https://another-api.example/"},
+        {"exp": datetime.now(timezone.utc) - timedelta(minutes=1)},
+        {"nbf": datetime.now(timezone.utc) + timedelta(minutes=10)},
+    ],
+)
+def test_oidc_rejects_invalid_standard_claims(claims):
+    response = request(
+        "POST",
+        "/api/draft-reply",
+        token=make_token(**claims),
+        json={"customer_message": "Hallo"},
+    )
+    assert response.status_code == 401
 
-    assert exc_info.value.status_code == 401
+
+def test_oidc_rejects_invalid_signature():
+    other_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    now = datetime.now(timezone.utc)
+    token = jwt.encode(
+        {
+            "iss": TEST_ISSUER,
+            "aud": TEST_AUDIENCE,
+            "sub": "attacker",
+            "iat": now,
+            "exp": now + timedelta(minutes=5),
+        },
+        other_key,
+        algorithm="RS256",
+        headers={"kid": "test-key"},
+    )
+    response = request(
+        "POST",
+        "/api/draft-reply",
+        token=token,
+        json={"customer_message": "Hallo"},
+    )
+    assert response.status_code == 401
 
 
-def test_operator_auth_rejects_non_ascii_configured_key(monkeypatch):
-    monkeypatch.setenv("VANDAL_API_KEY", "é" * 32)
+def test_oidc_rejects_unsigned_or_unsupported_algorithm():
+    now = datetime.now(timezone.utc)
+    token = jwt.encode(
+        {
+            "iss": TEST_ISSUER,
+            "aud": TEST_AUDIENCE,
+            "sub": "attacker",
+            "iat": now,
+            "exp": now + timedelta(minutes=5),
+        },
+        "not-a-valid-rsa-key",
+        algorithm="HS256",
+        headers={"kid": "test-key"},
+    )
+    response = request(
+        "POST",
+        "/api/draft-reply",
+        token=token,
+        json={"customer_message": "Hallo"},
+    )
+    assert response.status_code == 401
 
-    with pytest.raises(HTTPException) as exc_info:
-        require_operator_key(supplied_key=TEST_OPERATOR_KEY)
 
-    assert exc_info.value.status_code == 503
+def test_oidc_returns_service_unavailable_when_jwks_endpoint_is_down(monkeypatch):
+    class OfflineJwksClient:
+        def get_signing_key_from_jwt(self, token):
+            raise PyJWKClientConnectionError("offline")
+
+    monkeypatch.setattr(
+        "app.security.oidc._jwks_client",
+        lambda jwks_url: OfflineJwksClient(),
+    )
+    response = request(
+        "POST",
+        "/api/draft-reply",
+        json={"customer_message": "Hallo"},
+    )
+    assert response.status_code == 503
+
+
+def test_oidc_rejects_unknown_signing_key(monkeypatch):
+    class UnknownKeyClient:
+        def get_signing_key_from_jwt(self, token):
+            raise PyJWKClientError("unknown key id")
+
+    monkeypatch.setattr(
+        "app.security.oidc._jwks_client",
+        lambda jwks_url: UnknownKeyClient(),
+    )
+    response = request(
+        "POST",
+        "/api/draft-reply",
+        json={"customer_message": "Hallo"},
+    )
+    assert response.status_code == 401
 
 
 def test_draft_reply_rejects_empty_message():
@@ -147,11 +271,8 @@ def test_employee_output_is_parsed_and_validated():
 
 
 def test_employee_rejects_malformed_output():
-    try:
+    with pytest.raises(EmployeeGenerationError):
         parse_employee_output("This is not JSON")
-    except EmployeeGenerationError:
-        return
-    raise AssertionError("Malformed model output must be rejected")
 
 
 def test_api_marks_generated_draft_as_pending_human_approval(monkeypatch):
