@@ -104,7 +104,9 @@ def tenant_records():
     }
 
     with Session(admin_engine) as db:
+        db.execute(text("ALTER TABLE operator_audit_events DISABLE TRIGGER operator_audit_events_append_only"))
         db.execute(OperatorAuditEvent.__table__.delete().where(OperatorAuditEvent.target_user_id.in_([user_a_id, user_b_id, coworker_id, admin_id])))
+        db.execute(text("ALTER TABLE operator_audit_events ENABLE TRIGGER operator_audit_events_append_only"))
         db.execute(Invitation.__table__.delete().where(Invitation.company_id.in_([company_a_id, company_b_id])))
         db.execute(AuditEvent.__table__.delete().where(AuditEvent.company_id.in_([company_a_id, company_b_id])))
         db.execute(
@@ -791,17 +793,22 @@ def test_operator_role_can_change_account_status_and_write_append_only_audit(ten
 
     with engine.begin() as connection:
         row = connection.execute(
-            text("SELECT status, token_valid_after FROM users WHERE id = :user_id"),
+            text("SELECT status FROM users WHERE id = :user_id"),
             {"user_id": tenant_records["user_a"]},
         ).mappings().one()
         assert row["status"] == "disabled"
-        assert row["token_valid_after"] is not None
         audit = connection.execute(
             text("SELECT action, actor_db_role FROM operator_audit_events WHERE target_user_id = :user_id"),
             {"user_id": tenant_records["user_a"]},
         ).mappings().one()
         assert audit["action"] == "account.disabled"
         assert audit["actor_db_role"] == "vandal_operator"
+
+        with Session(create_engine(ADMIN_URL)) as admin_db:
+            cutoff = admin_db.scalar(
+                select(User.token_valid_after).where(User.id == tenant_records["user_a"])
+            )
+            assert cutoff is not None
 
         with pytest.raises(DBAPIError):
             connection.execute(
