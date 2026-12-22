@@ -1,7 +1,7 @@
 """Trusted, out-of-band account lifecycle operations.
 
 Run from a controlled operator environment:
-  OPERATOR_DATABASE_URL=... python -m app.admin.manage_account --user-id UUID --action disable --reason-code security_review
+  APP_ENV=production OPERATOR_DATABASE_URL=... python -m app.admin.manage_account --user-id UUID --action disable --reason-code security_review
 
 The operator credential is deliberately separate from DATABASE_URL and
 BOOTSTRAP_DATABASE_URL. It must connect as the dedicated vandal_operator role.
@@ -12,7 +12,7 @@ from datetime import datetime, timezone
 from uuid import UUID
 
 from sqlalchemy import create_engine, text
-from sqlalchemy.engine import make_url
+from app.security.transport import validate_database_transport
 
 
 _REASON_CODES = (
@@ -42,11 +42,11 @@ def main() -> None:
     if not database_url:
         raise SystemExit("OPERATOR_DATABASE_URL is required; never use DATABASE_URL or BOOTSTRAP_DATABASE_URL.")
     try:
-        url = make_url(database_url)
+        url = validate_database_transport(database_url)
     except Exception:
-        raise SystemExit("OPERATOR_DATABASE_URL is invalid.") from None
-    if url.drivername != "postgresql+psycopg":
-        raise SystemExit("OPERATOR_DATABASE_URL must use postgresql+psycopg.")
+        raise SystemExit(
+            "OPERATOR_DATABASE_URL must use postgresql+psycopg and meet the configured transport-security policy."
+        ) from None
 
     new_status = "disabled" if args.action == "disable" else "active"
     expected_confirmation = f"{args.action.upper()} {args.user_id}"
