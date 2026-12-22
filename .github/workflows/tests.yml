@@ -36,6 +36,7 @@ jobs:
     env:
       DATABASE_URL: postgresql+psycopg://postgres:postgres@localhost:5432/vandal_test
       MIGRATION_DATABASE_URL: postgresql+psycopg://postgres:postgres@localhost:5432/vandal_test
+      PG_ADMIN_URL: postgresql://postgres:postgres@localhost:5432/vandal_test
     steps:
       - name: Check out repository
         uses: actions/checkout@v5
@@ -49,7 +50,7 @@ jobs:
           pip install -r requirements.txt
       - name: Create restricted application role
         run: |
-          psql "$MIGRATION_DATABASE_URL" -v ON_ERROR_STOP=1 \
+          psql "$PG_ADMIN_URL" -v ON_ERROR_STOP=1 \
             -c "CREATE ROLE vandal_app LOGIN PASSWORD 'vandal_test_password' NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOBYPASSRLS"
       - name: Compile application and migrations
         run: python -m compileall -q app alembic
@@ -62,7 +63,7 @@ jobs:
           alembic upgrade head
       - name: Grant application table access
         run: |
-          psql "$MIGRATION_DATABASE_URL" -v ON_ERROR_STOP=1 \
+          psql "$PG_ADMIN_URL" -v ON_ERROR_STOP=1 \
             -c "GRANT CONNECT ON DATABASE vandal_test TO vandal_app; GRANT USAGE ON SCHEMA public TO vandal_app; GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO vandal_app; ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO vandal_app"
       - name: Run unit and PostgreSQL integration tests
         env:
