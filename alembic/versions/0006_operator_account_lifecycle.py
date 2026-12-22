@@ -165,7 +165,8 @@ def upgrade() -> None:
             END IF;
             IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'vandal_operator') THEN
                 GRANT SELECT, INSERT ON TABLE operator_audit_events TO vandal_operator;
-                GRANT SELECT ON TABLE users TO vandal_operator;\n                GRANT UPDATE (status, token_valid_after) ON TABLE users TO vandal_operator;
+                GRANT SELECT ON TABLE users TO vandal_operator;
+                GRANT UPDATE (status, token_valid_after) ON TABLE users TO vandal_operator;
             END IF;
         END
         $$;
