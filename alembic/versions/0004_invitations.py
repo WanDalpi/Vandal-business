@@ -77,7 +77,7 @@ def upgrade() -> None:
                   AND m.role IN ('owner', 'admin')
             )
             AND (
-                role = 'employee'
+                invitations.role = 'employee'
                 OR EXISTS (
                     SELECT 1 FROM memberships AS owner_membership
                     WHERE owner_membership.company_id = invitations.company_id
@@ -169,7 +169,7 @@ def upgrade() -> None:
                     AND revoked_at IS NULL
                     AND EXISTS (
                         SELECT 1 FROM users AS u
-                        WHERE u.id = accepted_by_user_id
+                        WHERE u.id = invitations.accepted_by_user_id
                           AND lower(u.email) = invitations.invited_email
                     )
                 )
@@ -184,7 +184,7 @@ def upgrade() -> None:
                           AND m.role IN ('owner', 'admin')
                     )
                     AND (
-                        role = 'employee'
+                        invitations.role = 'employee'
                         OR EXISTS (
                             SELECT 1 FROM memberships AS owner_membership
                             WHERE owner_membership.company_id = invitations.company_id
