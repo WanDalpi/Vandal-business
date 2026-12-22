@@ -570,3 +570,39 @@ def test_multiple_company_memberships_require_explicit_company_selection():
     )
     assert response.status_code == 400
     assert "Select a company" in response.json()["detail"]
+
+
+def test_database_role_claim_cannot_elevate_employee_to_admin():
+    with TEST_SESSION_FACTORY() as db:
+        membership = db.scalar(
+            select(Membership).where(
+                Membership.user_id == TEST_USER_ID,
+                Membership.company_id == TEST_COMPANY_ID,
+            )
+        )
+        membership.role = "employee"
+        db.commit()
+
+    forged_token = make_token(role="owner", permissions=["company:members:read"])
+    response = request(
+        "GET",
+        f"/api/companies/{TEST_COMPANY_ID}/members",
+        token=forged_token,
+    )
+    assert response.status_code == 403
+
+
+def test_user_without_active_membership_is_denied():
+    with TEST_SESSION_FACTORY() as db:
+        membership = db.scalar(
+            select(Membership).where(
+                Membership.user_id == TEST_USER_ID,
+                Membership.company_id == TEST_COMPANY_ID,
+            )
+        )
+        membership.is_active = False
+        db.commit()
+
+    response = request("POST", "/api/draft-reply", json={"customer_message": "Hallo"})
+    assert response.status_code == 403
+    assert response.json()["detail"] == "No active company membership."
