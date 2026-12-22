@@ -63,3 +63,18 @@ def test_missing_application_environment_fails_closed(monkeypatch):
     monkeypatch.delenv("APP_ENV", raising=False)
     with pytest.raises(ValueError, match="APP_ENV"):
         application_environment()
+
+
+def test_cached_redis_client_cannot_bypass_a_stricter_environment(monkeypatch):
+    from app.security import rate_limit
+
+    monkeypatch.setenv("APP_ENV", "development")
+    monkeypatch.setenv("REDIS_URL", "redis://cache.example.test:6379/0")
+    monkeypatch.setattr(rate_limit, "_redis_client", None)
+    monkeypatch.setattr(rate_limit, "_redis_client_url", None)
+    monkeypatch.setattr(rate_limit.Redis, "from_url", lambda *args, **kwargs: object())
+
+    rate_limit._get_redis()
+    monkeypatch.setenv("APP_ENV", "production")
+    with pytest.raises(ValueError, match="rediss://"):
+        rate_limit._get_redis()
