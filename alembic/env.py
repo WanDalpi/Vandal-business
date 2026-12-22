@@ -18,7 +18,10 @@ try:
     validated_database_url = validate_database_transport(database_url)
 except (ValueError, TypeError) as exc:
     raise RuntimeError("DATABASE_URL does not meet the configured transport-security policy.") from exc
-config.set_main_option("sqlalchemy.url", str(validated_database_url).replace("%", "%%"))
+config.set_main_option(
+    "sqlalchemy.url",
+    validated_database_url.render_as_string(hide_password=False).replace("%", "%%"),
+)
 target_metadata = Base.metadata
 
 
