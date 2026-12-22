@@ -127,3 +127,8 @@ traffic before public launch.
 ## Post-quantum cryptography readiness
 
 The repository-level PQC assessment is documented in [POST_QUANTUM_READINESS.md](POST_QUANTUM_READINESS.md). The current OIDC verifier intentionally pins RS256. This is a classical signature baseline, not a post-quantum signature scheme. No PQC algorithms are enabled. TLS termination, database/Redis transport, backups, and provider-side encryption properties must be verified in the deployed environment; an HTTPS URL alone is not evidence of hybrid post-quantum TLS. Any migration to ML-KEM or ML-DSA must use maintained, interoperable provider support and end-to-end tests, never a custom cryptographic protocol.
+
+
+## Deployment transport security
+
+The application validates PostgreSQL and Redis transport URLs before creating service clients. Staging and production require PostgreSQL `sslmode=verify-full` and Redis `rediss://`; unknown `APP_ENV` values fail closed. See [TRANSPORT_SECURITY.md](TRANSPORT_SECURITY.md) for deployment setup and the limits of these checks. These URL checks do not prove negotiated hybrid post-quantum TLS.
