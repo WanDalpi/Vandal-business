@@ -30,6 +30,8 @@ def get_db() -> Generator[Session, None, None]:
             detail="Account authorization is not configured.",
         )
     try:
+        # Revalidate on every request even when the session factory is cached.
+        validate_database_transport(database_url)
         factory = _session_factory(database_url)
     except (ArgumentError, ValueError, TypeError):
         raise HTTPException(
