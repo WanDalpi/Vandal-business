@@ -122,8 +122,9 @@ company owner/admin endpoints. Run the operator CLI only from a controlled
 operator environment. It requires a separate `OPERATOR_DATABASE_URL` that
 connects as the dedicated `vandal_operator` role. This role is a non-superuser
 with `BYPASSRLS`, and is intentionally more privileged than the runtime role.
-It receives only SELECT on users, UPDATE on the `status` and
-`token_valid_after` columns, and SELECT/INSERT on the operator audit table.
+It receives SELECT only on the `id` and `status` columns of users, UPDATE
+only on the `status` and `token_valid_after` columns, and SELECT/INSERT on the
+operator audit table.
 It must never be configured in the API process.
 
 Example:
@@ -138,8 +139,10 @@ python -m app.admin.manage_account \
 ```
 
 The command requires typing the exact action and UUID before it proceeds.
-It locks the user row, changes status and token cutoff, and writes the operator
-audit event in one transaction. Re-enable uses `--action enable` and creates
+It locks the user row and sets a transaction-local reason context. A database
+trigger requires that context, advances the token cutoff, and writes the
+operator audit event in the same transaction as the status change. Direct
+status changes without an audit reason are rejected by PostgreSQL. Re-enable uses `--action enable` and creates
 another event. The operator audit table is not readable by the runtime app
 role and has no update/delete grants; a database trigger also rejects
 modification/deletion.
