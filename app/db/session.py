@@ -4,16 +4,15 @@ from collections.abc import Generator
 
 from fastapi import HTTPException, status
 from sqlalchemy import create_engine
-from sqlalchemy.engine import make_url
 from sqlalchemy.exc import ArgumentError
 from sqlalchemy.orm import Session, sessionmaker
+
+from app.security.transport import validate_database_transport
 
 
 @lru_cache(maxsize=2)
 def _session_factory(database_url: str):
-    url = make_url(database_url)
-    if url.drivername != "postgresql+psycopg":
-        raise ValueError("DATABASE_URL must use postgresql+psycopg.")
+    url = validate_database_transport(database_url)
     engine = create_engine(
         url,
         pool_pre_ping=True,
