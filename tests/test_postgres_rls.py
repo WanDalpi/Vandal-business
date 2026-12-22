@@ -10,11 +10,11 @@ from sqlalchemy.orm import Session
 from app.db.models import AuditEvent, Company, Invitation, Membership, OperatorAuditEvent, User
 
 
-ADMIN_URL = os.getenv("MIGRATION_DATABASE_URL", "").strip()
+ADMIN_URL = os.getenv("PG_ADMIN_URL", "").strip()
 APP_URL = os.getenv("DATABASE_URL", "").strip()
 pytestmark = pytest.mark.skipif(
     not ADMIN_URL or not APP_URL,
-    reason="PostgreSQL RLS integration test requires MIGRATION_DATABASE_URL and DATABASE_URL.",
+    reason="PostgreSQL RLS integration test requires PG_ADMIN_URL and DATABASE_URL.",
 )
 
 
