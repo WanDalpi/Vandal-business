@@ -114,7 +114,7 @@ python -m compileall -q app alembic
 python -m pytest -q
 ```
 
-GitHub Actions uses disposable PostgreSQL 16 and Redis 7 services. The PostgreSQL suite checks restricted application/operator roles, RLS behavior, tenant isolation, migrations and audit protections. Redis integration tests exercise distributed rate limiting, token revocation, TTL, concurrency and fail-closed behavior. Unit tests also use isolated SQLite fixtures for application-level behavior.
+GitHub Actions uses disposable PostgreSQL 16 and Redis 7 services. The PostgreSQL suite checks restricted migration/application/operator roles, forced RLS, tenant isolation, migrations and audit protections. A two-tenant end-to-end test exercises OIDC verification, real PostgreSQL RLS, pooled request context, Redis-backed logout and token replay denial together. Redis integration tests exercise distributed rate limiting, token revocation, TTL, concurrency and fail-closed behavior. CI also runs Python dependency vulnerability auditing. Unit tests use isolated SQLite fixtures for application-level behavior.
 
 CI does not prove a real identity-provider tenant, hosted TLS handshake, provider backup/restore, production monitoring, or a full end-to-end staging deployment.
 
