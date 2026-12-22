@@ -69,6 +69,23 @@ def upgrade() -> None:
         WITH CHECK (
             company_id = nullif(current_setting('app.company_id', true), '')::uuid
             AND invited_by_user_id = nullif(current_setting('app.user_id', true), '')::uuid
+            AND EXISTS (
+                SELECT 1 FROM memberships AS m
+                WHERE m.company_id = invitations.company_id
+                  AND m.user_id = nullif(current_setting('app.user_id', true), '')::uuid
+                  AND m.is_active IS TRUE
+                  AND m.role IN ('owner', 'admin')
+            )
+            AND (
+                role = 'employee'
+                OR EXISTS (
+                    SELECT 1 FROM memberships AS owner_membership
+                    WHERE owner_membership.company_id = invitations.company_id
+                      AND owner_membership.user_id = nullif(current_setting('app.user_id', true), '')::uuid
+                      AND owner_membership.is_active IS TRUE
+                      AND owner_membership.role = 'owner'
+                )
+            )
         )
         """
     )
@@ -160,12 +177,22 @@ def upgrade() -> None:
                     revoked_at IS NOT NULL
                     AND accepted_at IS NULL
                     AND EXISTS (
-                    SELECT 1 FROM memberships AS m
-                    WHERE m.company_id = invitations.company_id
-                      AND m.user_id = nullif(current_setting('app.user_id', true), '')::uuid
-                      AND m.is_active IS TRUE
-                      AND m.role IN ('owner', 'admin')
-                )
+                        SELECT 1 FROM memberships AS m
+                        WHERE m.company_id = invitations.company_id
+                          AND m.user_id = nullif(current_setting('app.user_id', true), '')::uuid
+                          AND m.is_active IS TRUE
+                          AND m.role IN ('owner', 'admin')
+                    )
+                    AND (
+                        role = 'employee'
+                        OR EXISTS (
+                            SELECT 1 FROM memberships AS owner_membership
+                            WHERE owner_membership.company_id = invitations.company_id
+                              AND owner_membership.user_id = nullif(current_setting('app.user_id', true), '')::uuid
+                              AND owner_membership.is_active IS TRUE
+                              AND owner_membership.role = 'owner'
+                        )
+                    )
                 )
             )
         )
