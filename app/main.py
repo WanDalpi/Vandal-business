@@ -70,7 +70,7 @@ def draft_reply(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    company, membership = require_company_permission(
+    company, _membership = require_company_permission(
         db=db,
         user=current_user,
         company_id=payload.company_id,
