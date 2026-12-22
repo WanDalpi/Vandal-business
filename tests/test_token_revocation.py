@@ -157,7 +157,7 @@ def test_authenticated_dependency_rejects_live_revoked_access_token(live_redis, 
     issuer = "https://vandal-live-redis.example/"
     audience = "https://api.vandal-live-redis.example"
     private_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
-    now = datetime.now(timezone.utc)
+    now = int(datetime.now(timezone.utc).timestamp())
     token_claims = {
         "iss": issuer,
         "aud": audience,
@@ -165,7 +165,7 @@ def test_authenticated_dependency_rejects_live_revoked_access_token(live_redis, 
         "client_id": "vandal-integration-client",
         "iat": now,
         "jti": str(uuid4()),
-        "exp": now + timedelta(minutes=3),
+        "exp": now + 180,
     }
     token = jwt.encode(
         token_claims,
@@ -221,7 +221,7 @@ def test_authenticated_dependency_returns_503_on_real_redis_client_error(monkeyp
     issuer = "https://vandal-outage.example/"
     audience = "https://api.vandal-outage.example"
     private_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
-    now = datetime.now(timezone.utc)
+    now = int(datetime.now(timezone.utc).timestamp())
     token_claims = {
         "iss": issuer,
         "aud": audience,
@@ -229,7 +229,7 @@ def test_authenticated_dependency_returns_503_on_real_redis_client_error(monkeyp
         "client_id": "vandal-outage-client",
         "iat": now,
         "jti": str(uuid4()),
-        "exp": now + timedelta(minutes=3),
+        "exp": now + 180,
     }
     token = jwt.encode(
         token_claims,
