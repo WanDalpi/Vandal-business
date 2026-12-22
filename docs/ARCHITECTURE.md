@@ -49,7 +49,7 @@ Company access is checked in the application layer on every current company-scop
 
 The RLS implementation on this branch enables and forces PostgreSQL Row-Level Security on `companies` and `memberships`. After the verified internal user is loaded, the API sets transaction-local `app.user_id`; after an active membership is resolved, it sets transaction-local `app.company_id`. These settings use PostgreSQL `set_config(..., true)` and are scoped to the current transaction. Missing context denies tenant table access. The runtime database role must be a non-superuser, non-owner role with `NOBYPASSRLS`. RLS supplements rather than replaces application-level authorization. Any future tenant-owned table must include a non-null company foreign key and be covered by cross-tenant read/write tests.
 
-The PostgreSQL integration workflow and tests are included on the RLS branch; the protection is not considered verified until the corresponding GitHub Actions run passes.
+The PostgreSQL 16 integration workflow passed on 2026-12-22 (49 tests passed). It verified migration upgrade/downgrade/upgrade, a non-superuser/non-owner `NOBYPASSRLS` runtime role, and cross-tenant read/write denial tests. This is CI evidence for the tested schema and code path, not a production deployment or a complete security certification.
 
 ## Human approval and AI boundary
 
