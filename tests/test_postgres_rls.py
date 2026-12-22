@@ -741,3 +741,90 @@ def test_user_delete_is_denied_to_runtime_role(tenant_records):
         assert removed.rowcount == 0
         db.rollback()
     engine.dispose()
+
+
+OPERATOR_URL = os.getenv("OPERATOR_DATABASE_URL", "").strip()
+
+
+def test_operator_role_can_change_account_status_and_write_append_only_audit(tenant_records):
+    assert OPERATOR_URL, "OPERATOR_DATABASE_URL must be configured for PostgreSQL operator tests."
+    engine = create_engine(OPERATOR_URL)
+    changed_at = datetime.now(timezone.utc)
+    event_id = uuid.uuid4()
+    with engine.begin() as connection:
+        role = connection.execute(
+            text(
+                """
+                SELECT session_user, r.rolsuper, r.rolbypassrls
+                FROM pg_roles AS r WHERE r.rolname = session_user
+                """
+            )
+        ).mappings().one()
+        assert role["session_user"] == "vandal_operator"
+        assert role["rolsuper"] is False
+        assert role["rolbypassrls"] is True
+
+        previous = connection.execute(
+            text("SELECT status FROM users WHERE id = :user_id FOR UPDATE"),
+            {"user_id": tenant_records["user_a"]},
+        ).scalar_one()
+        assert previous == "active"
+        connection.execute(
+            text(
+                """
+                UPDATE users
+                SET status = 'disabled', token_valid_after = :changed_at
+                WHERE id = :user_id
+                """
+            ),
+            {"changed_at": changed_at, "user_id": tenant_records["user_a"]},
+        )
+        connection.execute(
+            text(
+                """
+                INSERT INTO operator_audit_events (
+                    id, target_user_id, actor_db_role, action,
+                    previous_status, new_status, reason_code, reason, occurred_at
+                ) VALUES (
+                    :id, :target_user_id, 'vandal_operator', 'account.disabled',
+                    'active', 'disabled', 'security_review', 'CI integration test', :occurred_at
+                )
+                """
+            ),
+            {
+                "id": event_id,
+                "target_user_id": tenant_records["user_a"],
+                "occurred_at": changed_at,
+            },
+        )
+
+    with engine.begin() as connection:
+        row = connection.execute(
+            text("SELECT status, token_valid_after FROM users WHERE id = :user_id"),
+            {"user_id": tenant_records["user_a"]},
+        ).mappings().one()
+        assert row["status"] == "disabled"
+        assert row["token_valid_after"] is not None
+        audit = connection.execute(
+            text("SELECT action, actor_db_role FROM operator_audit_events WHERE id = :id"),
+            {"id": event_id},
+        ).mappings().one()
+        assert audit["action"] == "account.disabled"
+        assert audit["actor_db_role"] == "vandal_operator"
+
+        with pytest.raises(DBAPIError):
+            connection.execute(
+                text("UPDATE operator_audit_events SET reason = 'tampered' WHERE id = :id"),
+                {"id": event_id},
+            )
+        connection.rollback()
+    engine.dispose()
+
+
+def test_application_role_cannot_read_operator_audit_events(tenant_records):
+    engine = create_engine(APP_URL)
+    with Session(engine) as db:
+        with pytest.raises(DBAPIError):
+            db.execute(text("SELECT * FROM operator_audit_events")).all()
+        db.rollback()
+    engine.dispose()
