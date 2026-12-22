@@ -35,6 +35,7 @@ def make_token(**overrides) -> str:
         "sub": "auth0|operator-test",
         "client_id": "vandal-web-test",
         "iat": now,
+        "jti": "test-token-id",
         "exp": now + timedelta(minutes=5),
     }
     claims.update(overrides)
@@ -97,6 +98,34 @@ def test_oidc_rejects_wrong_or_missing_token_type(token_type):
         headers["typ"] = token_type
     token = jwt.encode(claims, _PRIVATE_KEY, algorithm="RS256", headers=headers)
     response = request("POST", "/api/draft-reply", token=token, json={"customer_message": "Hallo"})
+    assert response.status_code == 401
+
+
+@pytest.mark.parametrize("missing_claim", ["iat", "jti"])
+def test_oidc_rejects_access_tokens_missing_rfc9068_claims(missing_claim):
+    now = datetime.now(timezone.utc)
+    claims = {
+        "iss": TEST_ISSUER,
+        "aud": TEST_AUDIENCE,
+        "sub": "auth0|operator-test",
+        "client_id": "vandal-web-test",
+        "iat": now,
+        "jti": "test-token-id",
+        "exp": now + timedelta(minutes=5),
+    }
+    claims.pop(missing_claim)
+    token = jwt.encode(
+        claims,
+        _PRIVATE_KEY,
+        algorithm="RS256",
+        headers={"kid": "test-key", "typ": "at+jwt"},
+    )
+    response = request(
+        "POST",
+        "/api/draft-reply",
+        token=token,
+        json={"customer_message": "Hallo"},
+    )
     assert response.status_code == 401
 
 
