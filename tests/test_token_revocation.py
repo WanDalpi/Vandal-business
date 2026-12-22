@@ -16,19 +16,16 @@ from app.security.token_revocation import (
 
 
 REDIS_URL = os.getenv("REDIS_URL")
-pytestmark = pytest.mark.skipif(
-    not REDIS_URL,
-    reason="Live Redis integration tests require REDIS_URL.",
-)
 
 
 @pytest.fixture
-async def live_redis(monkeypatch):
+def live_redis(monkeypatch):
+    if not REDIS_URL:
+        pytest.skip("Live Redis integration tests require REDIS_URL.")
     client = Redis.from_url(REDIS_URL, decode_responses=True)
-    await client.ping()
     monkeypatch.setattr(token_revocation, "_get_redis", lambda: client)
     yield client
-    await client.aclose()
+    asyncio.run(client.aclose())
 
 
 def claims(*, issuer=None, jti=None):
@@ -61,7 +58,7 @@ def test_concurrent_revocations_are_visible_to_all_workers(live_redis):
         checks = await asyncio.gather(
             *(is_token_revoked(token_claims) for _ in range(128))
         )
-        assert all(checks) is True
+        assert all(checks)
         key = token_revocation._revocation_key(token_claims)
         assert await live_redis.ttl(key) > 0
         await live_redis.delete(key)
@@ -92,7 +89,7 @@ def test_concurrent_read_revoke_race_has_consistent_final_state(live_redis):
         final_checks = await asyncio.gather(
             *(is_token_revoked(token_claims) for _ in range(64))
         )
-        assert all(final_checks) is True
+        assert all(final_checks)
         key = token_revocation._revocation_key(token_claims)
         await live_redis.delete(key)
 
