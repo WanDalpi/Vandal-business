@@ -59,18 +59,6 @@ def upgrade() -> None:
 
     op.execute(
         """
-        DO $
-        BEGIN
-            IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'vandal_operator') THEN
-                REVOKE UPDATE (status, token_valid_after) ON TABLE users FROM vandal_operator;
-                REVOKE SELECT (id, status) ON TABLE users FROM vandal_operator;
-            END IF;
-        END
-        $;
-        """
-    )
-    op.execute(
-        """
         CREATE OR REPLACE FUNCTION prevent_user_identity_changes()
         RETURNS trigger
         LANGUAGE plpgsql
@@ -191,6 +179,18 @@ def downgrade() -> None:
     op.execute("DROP FUNCTION IF EXISTS record_operator_account_change()")
     op.execute("DROP TRIGGER IF EXISTS operator_audit_events_append_only ON operator_audit_events")
     op.execute("DROP FUNCTION IF EXISTS prevent_operator_audit_mutation()")
+    op.execute(
+        """
+        DO $do$
+        BEGIN
+            IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'vandal_operator') THEN
+                REVOKE UPDATE (status, token_valid_after) ON TABLE users FROM vandal_operator;
+                REVOKE SELECT (id, status) ON TABLE users FROM vandal_operator;
+            END IF;
+        END
+        $do$;
+        """
+    )
     op.execute(
         """
         CREATE OR REPLACE FUNCTION prevent_user_identity_changes()
