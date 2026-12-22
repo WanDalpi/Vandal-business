@@ -1,8 +1,11 @@
 from fastapi import Depends, FastAPI, HTTPException, Request
+from sqlalchemy.orm import Session
+from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field
 
-from app.schemas.company import CompanyContext
-from app.security.oidc import require_authenticated_operator
+from app.db.models import User
+from app.db.session import get_db
+from app.security.authorization import company_context_from_model, get_current_user, require_company_permission
 from app.services.employee import (
     EmployeeGenerationError,
     MissingAPIKeyError,
@@ -23,7 +26,7 @@ class DraftReplyRequest(BaseModel):
     customer_language: str = Field(default="auto", max_length=20)
     reply_language: str = Field(default="de", max_length=20)
     operator_language: str = Field(default="pl", max_length=20)
-    company_context: CompanyContext | None = None
+    company_id: UUID | None = None
 
 
 class DraftReplyResponse(BaseModel):
@@ -60,16 +63,26 @@ def health_check():
 @app.post(
     "/api/draft-reply",
     response_model=DraftReplyResponse,
-    dependencies=[Depends(require_authenticated_operator)],
 )
-def draft_reply(payload: DraftReplyRequest):
+def draft_reply(
+    payload: DraftReplyRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    company, membership = require_company_permission(
+        db=db,
+        user=current_user,
+        company_id=payload.company_id,
+        permission="draft:generate",
+    )
+    company_context = company_context_from_model(company)
     try:
         draft = create_employee_draft(
             customer_message=payload.customer_message,
             customer_language=payload.customer_language,
             reply_language=payload.reply_language,
             operator_language=payload.operator_language,
-            company_context=payload.company_context,
+            company_context=company_context,
         )
     except MissingAPIKeyError:
         raise HTTPException(
