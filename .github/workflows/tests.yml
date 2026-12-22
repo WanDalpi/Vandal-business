@@ -17,6 +17,7 @@ on:
       - "security/audited-membership-management"
       - "security/secure-invitations"
       - "security/users-table-rls"
+      - "security/operator-account-lifecycle"
 
 permissions:
   contents: read
@@ -42,6 +43,7 @@ jobs:
       DATABASE_URL: postgresql+psycopg://postgres:postgres@localhost:5432/vandal_test
       MIGRATION_DATABASE_URL: postgresql+psycopg://postgres:postgres@localhost:5432/vandal_test
       PG_ADMIN_URL: postgresql://postgres:postgres@localhost:5432/vandal_test
+      OPERATOR_DATABASE_URL: postgresql+psycopg://vandal_operator:operator_test_password@localhost:5432/vandal_test
     steps:
       - name: Check out repository
         uses: actions/checkout@v5
@@ -57,6 +59,10 @@ jobs:
         run: |
           psql "$PG_ADMIN_URL" -v ON_ERROR_STOP=1 \
             -c "CREATE ROLE vandal_app LOGIN PASSWORD 'vandal_test_password' NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOBYPASSRLS"
+      - name: Create restricted operator role
+        run: |
+          psql "$PG_ADMIN_URL" -v ON_ERROR_STOP=1 \
+            -c "CREATE ROLE vandal_operator LOGIN PASSWORD 'operator_test_password' NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT BYPASSRLS"
       - name: Compile application and migrations
         run: python -m compileall -q app alembic
       - name: Validate migration graph
@@ -70,6 +76,10 @@ jobs:
         run: |
           psql "$PG_ADMIN_URL" -v ON_ERROR_STOP=1 \
             -c "GRANT CONNECT ON DATABASE vandal_test TO vandal_app; GRANT USAGE ON SCHEMA public TO vandal_app; GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO vandal_app; ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO vandal_app"
+      - name: Grant operator connection access and keep operator audit private
+        run: |
+          psql "$PG_ADMIN_URL" -v ON_ERROR_STOP=1 \
+            -c "GRANT CONNECT ON DATABASE vandal_test TO vandal_operator; GRANT USAGE ON SCHEMA public TO vandal_operator; GRANT SELECT ON users TO vandal_operator; GRANT UPDATE (status, token_valid_after) ON users TO vandal_operator; GRANT SELECT, INSERT ON operator_audit_events TO vandal_operator; REVOKE ALL ON operator_audit_events FROM vandal_app"
       - name: Run unit and PostgreSQL integration tests
         env:
           DATABASE_URL: postgresql+psycopg://vandal_app:vandal_test_password@localhost:5432/vandal_test
