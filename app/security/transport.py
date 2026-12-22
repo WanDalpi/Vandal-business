@@ -3,6 +3,7 @@
 Local development may use loopback/plaintext services. Staging and production
 must explicitly configure authenticated TLS for persistent data services.
 """
+import os
 from urllib.parse import urlsplit
 
 from sqlalchemy.engine import make_url
@@ -12,8 +13,6 @@ _TLS_REQUIRED_ENVIRONMENTS = {"staging", "production"}
 
 
 def application_environment() -> str:
-    import os
-
     environment = os.getenv("APP_ENV", "development").strip().lower()
     if environment not in _ALLOWED_ENVIRONMENTS:
         raise ValueError("APP_ENV must be development, test, staging, or production.")
@@ -39,8 +38,8 @@ def validate_redis_transport(redis_url: str) -> str:
     parsed = urlsplit(redis_url)
     if not parsed.hostname:
         raise ValueError("REDIS_URL must include a valid host.")
+    if parsed.scheme.lower() not in {"redis", "rediss"}:
+        raise ValueError("REDIS_URL must use redis:// or rediss://.")
     if application_environment() in _TLS_REQUIRED_ENVIRONMENTS and parsed.scheme.lower() != "rediss":
         raise ValueError("REDIS_URL must use rediss:// in staging and production.")
-    if parsed.scheme.lower() not in {"redis", "rediss", "unix"}:
-        raise ValueError("REDIS_URL must use redis://, rediss://, or unix://.")
     return redis_url
