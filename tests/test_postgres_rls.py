@@ -777,6 +777,53 @@ def test_user_delete_is_denied_to_runtime_role(tenant_records):
     engine.dispose()
 
 
+BOOTSTRAP_URL = os.getenv("BOOTSTRAP_DATABASE_URL", "").strip()
+
+
+def test_bootstrap_role_is_non_superuser_and_has_only_one_time_privileges(tenant_records):
+    assert BOOTSTRAP_URL, "BOOTSTRAP_DATABASE_URL must be configured for PostgreSQL role tests."
+    engine = create_engine(BOOTSTRAP_URL)
+    with engine.connect() as connection:
+        role = connection.execute(
+            text(
+                """
+                SELECT r.rolname, r.rolsuper, r.rolbypassrls, r.rolinherit,
+                       has_column_privilege(current_user, 'users', 'id', 'SELECT') AS can_read_user_id,
+                       has_column_privilege(current_user, 'users', 'email', 'SELECT') AS can_read_user_email,
+                       has_table_privilege(current_user, 'users', 'INSERT') AS can_insert_users,
+                       has_table_privilege(current_user, 'companies', 'INSERT') AS can_insert_companies,
+                       has_table_privilege(current_user, 'memberships', 'INSERT') AS can_insert_memberships,
+                       has_table_privilege(current_user, 'audit_events', 'INSERT') AS can_insert_audit,
+                       has_table_privilege(current_user, 'companies', 'SELECT') AS can_read_companies,
+                       has_table_privilege(current_user, 'memberships', 'SELECT') AS can_read_memberships,
+                       has_table_privilege(current_user, 'audit_events', 'SELECT') AS can_read_audit,
+                       has_table_privilege(current_user, 'operator_audit_events', 'SELECT') AS can_read_operator_audit,
+                       has_table_privilege(current_user, 'users', 'UPDATE') AS can_update_users,
+                       has_table_privilege(current_user, 'users', 'DELETE') AS can_delete_users
+                FROM pg_roles AS r
+                WHERE r.rolname = current_user
+                """
+            )
+        ).mappings().one()
+        assert role["rolname"] == "vandal_bootstrap"
+        assert role["rolsuper"] is False
+        assert role["rolbypassrls"] is True
+        assert role["rolinherit"] is False
+        assert role["can_read_user_id"] is True
+        assert role["can_read_user_email"] is False
+        assert role["can_insert_users"] is True
+        assert role["can_insert_companies"] is True
+        assert role["can_insert_memberships"] is True
+        assert role["can_insert_audit"] is True
+        assert role["can_read_companies"] is False
+        assert role["can_read_memberships"] is False
+        assert role["can_read_audit"] is False
+        assert role["can_read_operator_audit"] is False
+        assert role["can_update_users"] is False
+        assert role["can_delete_users"] is False
+    engine.dispose()
+
+
 OPERATOR_URL = os.getenv("OPERATOR_DATABASE_URL", "").strip()
 
 
