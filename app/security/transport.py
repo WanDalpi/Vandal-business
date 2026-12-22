@@ -13,7 +13,10 @@ _TLS_REQUIRED_ENVIRONMENTS = {"staging", "production"}
 
 
 def application_environment() -> str:
-    environment = os.getenv("APP_ENV", "development").strip().lower()
+    configured = os.getenv("APP_ENV", "").strip()
+    if not configured:
+        raise ValueError("APP_ENV must be explicitly set to development, test, staging, or production.")
+    environment = configured.lower()
     if environment not in _ALLOWED_ENVIRONMENTS:
         raise ValueError("APP_ENV must be development, test, staging, or production.")
     return environment
