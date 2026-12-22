@@ -7,6 +7,7 @@ admin console. This command never accepts email as an identity key.
 import argparse
 import os
 from getpass import getpass
+from urllib.parse import urlparse
 
 from sqlalchemy import select
 
@@ -25,15 +26,20 @@ def main() -> None:
     database_url = os.getenv("DATABASE_URL", "").strip()
     if not database_url:
         raise SystemExit("DATABASE_URL is required.")
+    issuer_parts = urlparse(args.issuer)
+    if issuer_parts.scheme != "https" or not issuer_parts.netloc or issuer_parts.query or issuer_parts.fragment:
+        raise SystemExit("Issuer must be the exact HTTPS issuer URL.")
+    if not args.subject.strip() or args.subject != args.subject.strip():
+        raise SystemExit("Subject must be the exact non-empty OIDC subject.")
     confirmation = getpass("Type BOOTSTRAP-OWNER to confirm this one-time operation: ")
     if confirmation != "BOOTSTRAP-OWNER":
         raise SystemExit("Cancelled.")
 
     factory = _session_factory(database_url)
     with factory.begin() as db:
-        existing = db.scalar(select(User).where(User.issuer == args.issuer, User.subject == args.subject))
-        if existing is not None:
-            raise SystemExit("This external identity is already provisioned.")
+        any_user = db.scalar(select(User.id).limit(1))
+        if any_user is not None:
+            raise SystemExit("Bootstrap is allowed only while the users table is empty.")
         company = Company(company_name=args.company_name, industry=args.industry)
         user = User(issuer=args.issuer, subject=args.subject, status="active")
         db.add_all([company, user])
