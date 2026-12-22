@@ -89,12 +89,15 @@ Account disablement and re-enablement are out-of-band operations. The
 database identity, separate from runtime and bootstrap credentials. This role
 is a non-superuser with RLS bypass, but its SQL privileges are restricted to
 reading users, updating only `users.status` and `users.token_valid_after`,
-and inserting/reading operator audit events. The API role cannot read the
-operator audit table.
+and inserting/reading operator audit events. Its user-table reads are
+column-limited to ID and status. The API role cannot read the operator audit
+table.
 
 Each status transition and append-only operator audit event are committed in
 one transaction. A database trigger permits status/cutoff changes only when
-the PostgreSQL session identity is exactly `vandal_operator`. Each transition
+the PostgreSQL session identity is exactly `vandal_operator`, requires a
+reason context, and writes the audit record itself so a status change cannot
+commit without an audit event. Each transition
 advances `token_valid_after`; the API rejects JWTs whose `iat` is earlier
 than or equal to that cutoff, including old tokens presented after re-enable.
 The operator must separately revoke identity-provider sessions and refresh
