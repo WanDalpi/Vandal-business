@@ -123,10 +123,9 @@ def upgrade() -> None:
 def downgrade() -> None:
     op.execute("DROP TRIGGER IF EXISTS operator_audit_events_append_only ON operator_audit_events")
     op.execute("DROP FUNCTION IF EXISTS prevent_operator_audit_mutation()")
-    op.execute("DROP FUNCTION IF EXISTS prevent_user_identity_changes()")
     op.execute(
         """
-        CREATE FUNCTION prevent_user_identity_changes()
+        CREATE OR REPLACE FUNCTION prevent_user_identity_changes()
         RETURNS trigger
         LANGUAGE plpgsql
         AS $$
