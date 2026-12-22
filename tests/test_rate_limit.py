@@ -7,6 +7,13 @@ from fastapi import Request
 from app.security import rate_limit
 
 
+@pytest.fixture(autouse=True)
+def configure_fake_redis_url(monkeypatch):
+    test_url = "redis://localhost:6379/0"
+    monkeypatch.setenv("REDIS_URL", test_url)
+    monkeypatch.setattr(rate_limit, "_redis_client_url", test_url)
+
+
 class FakeRedis:
     def __init__(self):
         self.counts = {}
