@@ -62,13 +62,18 @@ def _get_redis() -> Redis:
     if _redis_client is not None and _redis_client_url != url:
         raise RuntimeError("REDIS_URL cannot change after the Redis client is initialized.")
     if _redis_client is None:
-        _redis_client = Redis.from_url(
-            url,
-            decode_responses=True,
-            socket_connect_timeout=1,
-            socket_timeout=1,
-            health_check_interval=30,
-        )
+        redis_options = {
+            "decode_responses": True,
+            "socket_connect_timeout": 1,
+            "socket_timeout": 1,
+            "health_check_interval": 30,
+        }
+        if url.lower().startswith("rediss://"):
+            redis_options.update(
+                ssl_cert_reqs="required",
+                ssl_check_hostname=True,
+            )
+        _redis_client = Redis.from_url(url, **redis_options)
         _redis_client_url = url
     return _redis_client
 
