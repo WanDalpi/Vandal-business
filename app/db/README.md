@@ -27,6 +27,31 @@ or does not use the `postgresql+psycopg://` SQLAlchemy driver.
    credentials into chat. Rotate and revoke temporary migration/bootstrap
    credentials after provisioning.
 
+## Runtime application grants
+
+After migrations, grant only the privileges required by the current API. The
+following is the CI-verified baseline for role `vandal_app`:
+
+```sql
+GRANT CONNECT ON DATABASE vandal TO vandal_app;
+GRANT USAGE ON SCHEMA public TO vandal_app;
+
+GRANT SELECT ON users, companies, memberships, audit_events, invitations TO vandal_app;
+GRANT INSERT ON users, memberships, audit_events, invitations TO vandal_app;
+GRANT UPDATE (email, updated_at) ON users TO vandal_app;
+GRANT UPDATE (role, is_active, updated_at) ON memberships TO vandal_app;
+GRANT UPDATE (accepted_at, revoked_at) ON invitations TO vandal_app;
+
+REVOKE ALL ON operator_audit_events FROM vandal_app;
+```
+
+The runtime role receives no company insert/update/delete, no user delete,
+no membership delete, no invitation delete, and no audit-event update/delete.
+Do not use broad `GRANT ALL ON ALL TABLES` or broad default privileges: a
+future sensitive table must not become accessible to the API automatically.
+Every new table requires an explicit reviewed grant decision and corresponding
+RLS/integration tests.
+
 ## Production migration policy
 
 Alembic downgrade is used only in disposable CI/test databases. Several
