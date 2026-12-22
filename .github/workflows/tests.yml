@@ -32,12 +32,22 @@ jobs:
           --health-interval 10s
           --health-timeout 5s
           --health-retries 10
+      redis:
+        image: redis:7
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 10
     env:
       APP_ENV: test
       DATABASE_URL: postgresql+psycopg://postgres:postgres@localhost:5432/vandal_test
       MIGRATION_DATABASE_URL: postgresql+psycopg://postgres:postgres@localhost:5432/vandal_test
       PG_ADMIN_URL: postgresql://postgres:postgres@localhost:5432/vandal_test
       OPERATOR_DATABASE_URL: postgresql+psycopg://vandal_operator:operator_test_password@localhost:5432/vandal_test
+      REDIS_URL: redis://localhost:6379/0
     steps:
       - name: Check out repository
         uses: actions/checkout@v5
