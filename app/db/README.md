@@ -30,7 +30,9 @@ Migration `0002_tenant_rls` enables and forces PostgreSQL RLS on
 `companies` and `memberships`. Migration `0003_audit_events` adds an
 append-only, tenant-scoped `audit_events` table with forced RLS. Migration
 `0004_invitations` adds hashed one-time invitations with forced RLS. Migration
-`0005_user_rls` enables forced RLS on the global identity directory.
+`0005_user_rls` enables forced RLS on the global identity directory. Migration
+`0006_operator_account_lifecycle` adds a token-validity cutoff and a separate,
+append-only operator audit log.
 
 - The API sets `app.oidc_issuer` and `app.oidc_subject` from the verified
   token before looking up the exact `(iss, sub)` identity.
@@ -61,8 +63,9 @@ append-only, tenant-scoped `audit_events` table with forced RLS. Migration
   authorization. Inserts require the verified OIDC identity and invitation
   email context. Updates are limited to the current user changing email to
   the verified invitation email; a trigger prevents runtime changes to
-  identity keys, display name, or account status. There is no runtime delete
-  policy. The first-owner bootstrap uses a separate trusted bypass credential.
+  identity keys, display name, account status, or token-validity cutoff.
+  There is no runtime delete policy. The first-owner bootstrap uses a separate
+  trusted provisioning credential.
 - Missing context denies access to RLS-protected tables. The runtime role must
   never be a superuser, table owner, or have `BYPASSRLS`; PostgreSQL superusers
   and bypass roles are not constrained by RLS.
@@ -87,6 +90,9 @@ company UUID in secure company admin records.
 
 - Internal users are matched by the exact pair `(iss, sub)`.
 - Disabled accounts are denied even when the external JWT remains valid.
+- Every trusted account status change advances `token_valid_after`; access
+  tokens with an earlier or equal `iat` remain invalid even after re-enabling.
+  The user must obtain a fresh access token.
 - Active memberships and database-owned roles govern access; token role
   claims are ignored.
 - Company access is checked on every company-scoped route.
@@ -107,3 +113,43 @@ against PostgreSQL, never SQLite or a superuser connection. Audit metadata
 must be deliberately allowlisted: never store access tokens, credentials,
 raw customer messages, payment data, or unnecessary personal information.
 Audit retention, export, backup, monitoring, invitation delivery UX, and tamper-evident external archival remain operational work before production.
+
+
+## Trusted account lifecycle operations
+
+Account enable/disable is deliberately not exposed through the public API or
+company owner/admin endpoints. Run the operator CLI only from a controlled
+operator environment. It requires a separate `OPERATOR_DATABASE_URL` that
+connects as the dedicated `vandal_operator` role. This role is a non-superuser
+with `BYPASSRLS`, and is intentionally more privileged than the runtime role.
+It receives only SELECT on users, UPDATE on the `status` and
+`token_valid_after` columns, and SELECT/INSERT on the operator audit table.
+It must never be configured in the API process.
+
+Example:
+
+```bash
+OPERATOR_DATABASE_URL='postgresql+psycopg://vandal_operator:...@db-host/vandal' \
+python -m app.admin.manage_account \
+  --user-id 'EXACT-USER-UUID' \
+  --action disable \
+  --reason-code security_review \
+  --reason 'Access temporarily suspended after security review'
+```
+
+The command requires typing the exact action and UUID before it proceeds.
+It locks the user row, changes status and token cutoff, and writes the operator
+audit event in one transaction. Re-enable uses `--action enable` and creates
+another event. The operator audit table is not readable by the runtime app
+role and has no update/delete grants; a database trigger also rejects
+modification/deletion.
+
+Disabling an account blocks API access immediately on subsequent requests and
+invalidates all access tokens issued before the status change. Separately
+revoke the user's identity-provider sessions and refresh tokens in the
+provider's admin console: this CLI does not revoke external IdP sessions.
+After re-enabling, the user must authenticate again and receive a fresh token.
+Never put the operator credential in `DATABASE_URL`, `BOOTSTRAP_DATABASE_URL`,
+application environment variables, source control, or chat. Record only a
+non-sensitive reason code and short operational note; do not put customer
+messages, secrets, or unnecessary personal data in the audit note.
