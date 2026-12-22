@@ -73,7 +73,11 @@ build arguments, URLs, logs, or chat.
    isolation through the actual Staging IdP and restricted PostgreSQL role.
 9. Exercise Redis/PostgreSQL outages, concurrency, migration recovery, backup
    restoration, secret rotation, audit access, and operational alerts.
-10. Keep Production disconnected until a separate release recommendation and
+10. Treat Staging/Production migrations as forward-only. CI may exercise Alembic
+    downgrade only on disposable databases; production downgrade can disable
+    RLS, remove audit/invitation data, or remove account token cutoffs. Use a
+    reviewed forward-fix or a verified backup restore, never routine downgrade.
+11. Keep Production disconnected until a separate release recommendation and
     explicit approval are provided.
 
 ## Redis security-state requirements
