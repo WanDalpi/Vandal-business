@@ -7,7 +7,7 @@ from sqlalchemy import create_engine, func, select, text, update, delete
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 
-from app.db.models import AuditEvent, Company, Invitation, Membership, User
+from app.db.models import AuditEvent, Company, Invitation, Membership, OperatorAuditEvent, User
 
 
 ADMIN_URL = os.getenv("MIGRATION_DATABASE_URL", "").strip()
@@ -104,6 +104,7 @@ def tenant_records():
     }
 
     with Session(admin_engine) as db:
+        db.execute(OperatorAuditEvent.__table__.delete().where(OperatorAuditEvent.target_user_id.in_([user_a_id, user_b_id, coworker_id, admin_id])))
         db.execute(Invitation.__table__.delete().where(Invitation.company_id.in_([company_a_id, company_b_id])))
         db.execute(AuditEvent.__table__.delete().where(AuditEvent.company_id.in_([company_a_id, company_b_id])))
         db.execute(
