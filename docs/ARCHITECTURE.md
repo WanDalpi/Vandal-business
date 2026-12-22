@@ -18,6 +18,7 @@
 - `companies`: company profile and verified business facts.
 - `memberships`: user/company relationship, active state, and one server-managed role (`owner`, `admin`, `employee`).
 - `audit_events`: append-only company-scoped event history, actor, event type, optional target reference, and deliberately allowlisted metadata.
+- `invitations`: company-scoped, one-time invitation records with normalized email, role, SHA-256 token hash, expiry, acceptance and revocation state.
 - PostgreSQL is the intended deployment database. SQLAlchemy 2.x handles persistence and Alembic owns schema migrations.
 - The API fails closed when `DATABASE_URL` is missing or uses an unsupported driver.
 - Bootstrap creates the first owner only while the users table is empty, from a trusted operator environment with an interactive confirmation. No public registration or bootstrap endpoint exists.
@@ -27,7 +28,6 @@
 The permission mapping is centralized in `app/security/authorization.py`:
 - owner: draft generation, company read/update, member roster read/manage, and audit-event read;
 - admin: draft generation, company read/update, member roster read, employee membership management, and audit-event read;
-- employee: draft generation and company read.
 - employee: draft generation and company read.
 - Unknown roles or permissions are denied by default.
 - All company reads first resolve an active membership for the authenticated internal user.
@@ -50,9 +50,9 @@ The permission mapping is centralized in `app/security/authorization.py`:
 
 Company access is checked in the application layer on every current company-scoped endpoint. The draft endpoint accepts no caller-supplied company facts; it uses the profile of the authorized company. There is no persistent customer record, conversation store, or background-job tenant data yet.
 
-PostgreSQL RLS is enabled and forced on `companies`, `memberships`, and `audit_events`. The API sets transaction-local `app.user_id` after resolving the verified internal user and `app.company_id` after resolving active membership. Audit-event reads are limited to the selected company; inserts must match both selected company and authenticated actor; no runtime update/delete policies exist. The runtime database role must be a non-superuser, non-owner role with `NOBYPASSRLS`. RLS supplements rather than replaces application-level authorization. These transaction settings are application-controlled context and do not make a compromised application process or arbitrary SQL execution safe.
+PostgreSQL RLS is enabled and forced on `companies`, `memberships`, `audit_events`, and `invitations`. The API sets transaction-local `app.user_id` after resolving the verified internal user and `app.company_id` after resolving active membership. Audit-event reads are limited to the selected company; inserts must match both selected company and authenticated actor; no runtime update/delete policies exist. Invitation lookup during acceptance is limited to the verified email placed in transaction-local `app.invited_email`; invitation writes remain company-scoped, deletes are denied, and a database trigger protects immutable token/identity fields. The runtime database role must be a non-superuser, non-owner role with `NOBYPASSRLS`. RLS supplements rather than replaces application-level authorization. These transaction settings are application-controlled context and do not make a compromised application process or arbitrary SQL execution safe.
 
-The PostgreSQL 16 integration workflow passed on 2026-12-22 for the RLS foundation (49 tests) and append-only audit-event extension (51 tests). Audited membership-management routes are a further change and must pass their own CI checks before they are treated as verified.
+The PostgreSQL 16 integration workflow passed on 2026-12-22 for the RLS foundation (49 tests), append-only audit-event extension (51 tests), and audited membership-management routes (61 tests). Secure invitations are a further change and must pass their own PostgreSQL integration workflow before they are treated as verified.
 
 ## Human approval and AI boundary
 
@@ -64,7 +64,7 @@ The PostgreSQL 16 integration workflow passed on 2026-12-22 for the RLS foundati
 ## Remaining security work before Staging
 
 1. Verify the audit-event migration and PostgreSQL RLS tests.
-2. Extend audited admin workflows with invitation and external identity provisioning, then account disablement and lifecycle controls.
+2. Verify secure invitation creation, revocation, and verified-email acceptance; then add account disablement and lifecycle controls.
 3. Add rate limiting, abuse controls, secret rotation, monitoring, retention/deletion, encryption and backup/restore procedures.
 4. Validate live OIDC provider configuration and Staging operations with synthetic data.
 5. Obtain explicit approval before provisioning any hosted database or deploying Staging.
@@ -75,3 +75,8 @@ Security claims must match tested behavior. The current branch is an implementat
 ## Audited membership administration
 
 Owners can add an already-provisioned active account to their company and assign any supported role. Admins can add employees and activate/deactivate employee memberships, but cannot grant privileged roles or manage owners/admins. Only owners can change privileged roles. The API prevents removal or demotion of the last active owner. Membership mutation and its audit event are committed atomically; failed mutations do not leave a success event. Audit metadata contains only role and active-state transitions, not email addresses, tokens, customer messages, or credentials. Invitation and external identity provisioning flows are not implemented yet.
+
+
+## Secure invitation lifecycle
+
+Owners can invite employees or admins; admins can invite employees only. The API generates a cryptographically random one-time token, stores only its SHA-256 hash, and expires it after 72 hours. The raw token is returned once to the authenticated inviter for manual delivery; the API does not send email. Acceptance requires a valid OIDC token with `email_verified=true` and an exact normalized email match. The invitation, newly provisioned internal identity (when needed), membership, and audit event are committed in one transaction. Replays, revoked/expired tokens, disabled accounts, and existing memberships are rejected. Invitation role/email/token identity fields are immutable in PostgreSQL; only acceptance and revocation state can change.
