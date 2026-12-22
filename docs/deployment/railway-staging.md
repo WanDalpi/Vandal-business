@@ -1,78 +1,127 @@
-# Railway staging deployment
+# Staging deployment readiness
 
 ## Scope
 
-This configuration is for a non-production Railway Staging service only.
-It does not create a Railway project, connect a GitHub repository, provision a
-database, configure an identity provider, or deploy the application.
+This document describes a non-production Staging environment only. It does
+not authorize creation of a cloud project, paid resource, database, identity
+provider tenant, or deployment. Staging must be isolated from Production and
+must contain synthetic test data only.
 
 ## Runtime
 
 - Python 3.11+
 - FastAPI application: `app.main:app`
 - Start command is defined in the repository-root `railway.json`.
-- Railway supplies the listening port through `PORT`.
+- The hosting platform supplies the listening port through `PORT`.
 
-## Required Staging variables
+## Runtime Staging variables
 
-Configure these in Railway's Staging environment only, using the Railway
-variable manager (never commit their values):
+Configure these in the Staging environment only, through the hosting
+provider's secret manager:
 
-- `OPENAI_API_KEY`
-- `DATABASE_URL` (PostgreSQL connection using the `postgresql+psycopg://` driver; provision only after explicit approval)
-- `OPENAI_MODEL` (optional; application default may be used)
-- `OIDC_ISSUER`
-- `OIDC_AUDIENCE`
-- `OIDC_JWKS_URL`
-- `OIDC_ALLOWED_CLIENT_IDS` (comma-separated allowlist of approved VANDAL client IDs)
+- `APP_ENV=staging`
+- `DATABASE_URL`: PostgreSQL URL using `postgresql+psycopg://`, a dedicated
+  non-owner/non-superuser application role with `NOBYPASSRLS`, and
+  `sslmode=verify-full` with the provider's trusted CA.
+- `REDIS_URL`: dedicated shared Redis endpoint using `rediss://`, trusted
+  certificate/hostname verification, and least-privilege credentials.
+- `RATE_LIMIT_ENABLED=true` (the application forces limits on in Staging and
+  Production even if this variable is mistakenly set to false).
+- `OIDC_ISSUER`, `OIDC_AUDIENCE`, `OIDC_JWKS_URL`, and
+  `OIDC_ALLOWED_CLIENT_IDS` from the selected IdP sandbox.
+- `OPENAI_API_KEY` and optional `OPENAI_MODEL`.
 
-Use the exact issuer and JWKS URL from the identity provider's OIDC discovery
-document. Require HTTPS. Configure the provider to issue RFC 9068 JWT access
-tokens with `typ=at+jwt` (or `application/at+jwt`); the generic `typ=JWT`
-profile is intentionally rejected by the hardened verifier. The API audience
-must be distinct from every allowed client ID. Do not copy production
-credentials into Staging.
+The application process must not receive `MIGRATION_DATABASE_URL`,
+`BOOTSTRAP_DATABASE_URL`, or `OPERATOR_DATABASE_URL`.
+
+## One-time operational credentials
+
+- `MIGRATION_DATABASE_URL`: a separate DDL-capable migration role, used only
+  by a controlled migration job. Alembic refuses to fall back to
+  `DATABASE_URL`. Use `sslmode=verify-full`.
+- `BOOTSTRAP_DATABASE_URL`: separately controlled one-time provisioning
+  credential used only by the trusted owner-bootstrap CLI. Never place it in
+  the API service.
+- `OPERATOR_DATABASE_URL`: the dedicated `vandal_operator` credential for
+  account enable/disable operations. It has intentionally limited column and
+  audit-table privileges despite RLS bypass. Never place it in the API service.
+
+Revoke temporary migration/bootstrap credentials after their tasks. Store all
+secrets in the provider's secret manager; never commit them or place them in
+build arguments, URLs, logs, or chat.
 
 ## Deployment gates
 
-1. Complete and review OIDC token hardening, database-backed account lifecycle,
-   server-side roles/permissions, and cross-tenant isolation tests. Review and
-   merge the security and Railway changes through GitHub pull requests only
-   after all required CI checks and security review pass.
-2. Create/connect a Railway Staging environment manually.
-3. Provision a dedicated Staging PostgreSQL database only after explicit approval;
-   configure `DATABASE_URL` in the Railway secret manager with
-   `sslmode=verify-full` and a trusted CA bundle. Do not weaken this to `require`
-   to accommodate a hosting provider's internal database endpoint.
-4. Configure `REDIS_URL` only after explicit approval. Staging/Production must
-   use `rediss://` with certificate and hostname verification; configure a
-   dedicated Redis database and least-privilege credentials/ACLs.
-5. Run `alembic upgrade head` before starting the API, then create the initial owner
-   through the trusted bootstrap CLI from a controlled admin environment. Never
-   put secrets in GitHub files, build arguments, URLs, or chat.
-6. Deploy only the Staging branch after the deployment owner explicitly
-   approves the first deployment.
-7. Verify the public health endpoint, valid and invalid access-token behavior,
-   authorization boundaries, cross-tenant denial, provider outage behavior,
-   and application logs using synthetic test accounts and data.
-8. Keep Production disconnected/disabled until a separate explicit approval.
+1. Review the complete security PR chain and require current CI evidence for
+   each branch. Do not merge or deploy solely because the latest top-level
+   integration job passes.
+2. Select a provider only after verifying EU region/data residency, DPA and
+   subprocessors, actual TLS behavior, Redis eviction/durability guarantees,
+   backup retention, restore process, monitoring, and total cost.
+3. Create/connect an isolated Staging environment only after explicit approval.
+4. Provision a dedicated Staging PostgreSQL database and Redis service only
+   after explicit approval. They must have no network path, credentials, or
+   shared data with Production.
+5. Run Alembic from a controlled job with `MIGRATION_DATABASE_URL`; do not
+   give migration credentials to the runtime API.
+6. Bootstrap the first owner from a trusted process with
+   `BOOTSTRAP_DATABASE_URL`; use synthetic IdP accounts and test companies.
+7. Verify real TLS handshakes and deliberate invalid-CA/hostname failures for
+   PostgreSQL and Redis. URL validation alone is not proof of negotiated TLS.
+8. Verify login, invalid token rejection, logout/replay denial, refresh-token
+   behavior, disabled users, employee/admin boundaries, and two-company
+   isolation through the actual Staging IdP and restricted PostgreSQL role.
+9. Exercise Redis/PostgreSQL outages, concurrency, migration recovery, backup
+   restoration, secret rotation, audit access, and operational alerts.
+10. Keep Production disconnected until a separate release recommendation and
+    explicit approval are provided.
+
+## Redis security-state requirements
+
+The Redis store contains both distributed rate-limit counters and per-token
+revocation records. Revocation entries are security state, not disposable
+cache data. The selected service must provide a no-eviction policy, suitable
+persistence/HA for the access-token lifetime, memory-capacity alerts, and a
+tested recovery process. A separate logical Redis database alone does not
+protect revocation entries from instance-wide memory eviction. If the chosen
+provider cannot demonstrate these guarantees, it is not acceptable for the
+revocation store without a separately reviewed alternative.
 
 ## Current limitations
 
-- The repository contains the initial PostgreSQL identity/company/membership schema, but no hosted database has been provisioned.
-- PostgreSQL Row-Level Security, invitation and membership-management workflows, rate limiting, audit events, backup/restore drills, and operational monitoring remain incomplete.
-- The root health endpoint is intentionally minimal and must not expose
-  configuration or secrets.
-- Railway Free quotas and current billing rules must be verified in the
-  Railway dashboard before connecting a service. Do not enable paid usage or
-  add a payment method without explicit approval.
+- No Staging or Production environment has been provisioned.
+- No live IdP sandbox, hosted PostgreSQL/Redis connection, TLS handshake,
+  backup restore, or provider-side session revocation has been verified.
+- PostgreSQL RLS, audited membership/invitation flows, distributed rate
+  limiting, token revocation, and PostgreSQL/Redis integration tests exist in
+  the repository; CI evidence does not certify their behavior on a hosted
+  provider.
+- Client IP rate limiting currently uses the direct peer address and does not
+  trust forwarded headers. A trusted-proxy configuration must be designed and
+  tested before public exposure.
+- Dependency ranges are not yet a reproducible hash-locked build. CI performs
+  vulnerability auditing, but a release build should use a reviewed lockfile.
 
 ## TLS-compatible infrastructure options (not yet selected)
 
-The application transport policy requires PostgreSQL `sslmode=verify-full` and Redis `rediss://` with certificate and hostname verification in Staging/Production. Provider choice must satisfy those exact settings; a successful encrypted connection using a weaker mode is not sufficient.
+The application requires PostgreSQL `sslmode=verify-full` and Redis
+`rediss://` with certificate and hostname verification in Staging/Production.
+A successful encrypted connection using a weaker mode is insufficient.
 
-- **Render application + Neon PostgreSQL + Upstash Redis** is technically viable when all services are placed in Frankfurt and the application connects to Neon through its external TLS endpoint. Neon supports and recommends `sslmode=verify-full` and offers the AWS Europe (Frankfurt) region. Upstash Redis supports TLS by default, Redis ACLs, and a Frankfurt region.
-- **Do not use Render's internal Render Postgres URL** with the current strict database policy: Render documents that its internal self-signed certificates do not support `verify-ca` or `verify-full`. Render's external URL only documents `sslmode=require`, which is also below VANDAL's current requirement. If Render hosts the app, use Neon (or another provider that passes live `verify-full` tests) rather than Render Postgres.
-- Railway remains a separate candidate. Its actual PostgreSQL/Redis TLS modes, CA verification, region availability, backup/restore guarantees, and complete monthly cost must be validated before selection.
+- **Render application + Neon PostgreSQL + Upstash Redis** is a candidate only
+  if each service is placed in Frankfurt and the application connects to
+  Neon's external TLS endpoint. Neon supports `sslmode=verify-full`; Upstash
+  supports TLS and ACLs. The Redis no-eviction/durability requirements above
+  still need explicit provider evidence.
+- **Do not use Render's internal Render Postgres URL** with the current strict
+  database policy: its documented internal self-signed certificates do not
+  support `verify-ca` or `verify-full`. Its external URL documents
+  `sslmode=require`, which is also below VANDAL's current requirement.
+- Railway remains a separate candidate. Its actual PostgreSQL/Redis TLS modes,
+  CA verification, region availability, Redis eviction/durability, backup and
+  restore guarantees, and complete monthly cost must be validated before
+  selection.
 
-This is an architecture constraint, not a provider approval. No accounts, databases, Redis instances, paid plans, or deployments are created by this document. Confirm provider DPA/subprocessors, backup region, retention, recovery procedure, and data residency before Staging approval.
+This is an architecture assessment, not provider approval. No accounts,
+databases, Redis instances, paid plans, secrets, or deployments are created by
+this document.
