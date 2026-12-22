@@ -1,4 +1,4 @@
-from datetime import datetime, timezone
+from datetime import timezone
 from uuid import UUID
 
 from fastapi import Depends, HTTPException, status
