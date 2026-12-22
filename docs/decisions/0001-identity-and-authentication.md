@@ -47,7 +47,8 @@ These controls will be implemented in a later authorization and multi-tenant dat
 The existing shared `X-Vandal-API-Key` is a prototype gate, not a user identity system. The migration must be deliberate:
 - Add OIDC validation and tests on an isolated feature branch.
 - Do not silently accept either credential type as an undocumented fallback.
-- Do not remove the prototype gate until the deployment has a configured issuer/audience, a tested identity-provider application, and an explicit cutover plan.
+- The OIDC implementation may be developed and tested on an isolated feature branch before production configuration exists; that branch is not authorization to deploy or switch production traffic.
+- Do not remove the prototype gate from a production deployment until the deployment has a configured issuer/audience, a tested identity-provider application, and an explicit cutover plan.
 - Never commit real issuer secrets, client secrets, signing keys, or access tokens.
 
 ## Security test requirements
