@@ -11,7 +11,6 @@ on:
       - feature/api-access-security
       - feature/user-authentication
       - "security/**"
-      - "security/operator-account-lifecycle"
 
 permissions:
   contents: read
@@ -34,6 +33,7 @@ jobs:
           --health-timeout 5s
           --health-retries 10
     env:
+      APP_ENV: test
       DATABASE_URL: postgresql+psycopg://postgres:postgres@localhost:5432/vandal_test
       MIGRATION_DATABASE_URL: postgresql+psycopg://postgres:postgres@localhost:5432/vandal_test
       PG_ADMIN_URL: postgresql://postgres:postgres@localhost:5432/vandal_test
