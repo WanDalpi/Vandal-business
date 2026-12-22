@@ -50,7 +50,7 @@ The permission mapping is centralized in `app/security/authorization.py`:
 
 Company access is checked in the application layer on every current company-scoped endpoint. The draft endpoint accepts no caller-supplied company facts; it uses the profile of the authorized company. There is no persistent customer record, conversation store, or background-job tenant data yet.
 
-PostgreSQL RLS is enabled and forced on `companies`, `memberships`, `audit_events`, and `invitations`. The API sets transaction-local `app.user_id` after resolving the verified internal user and `app.company_id` after resolving active membership. Audit-event reads are limited to the selected company; inserts must match both selected company and authenticated actor; no runtime update/delete policies exist. Invitation lookup during acceptance is limited to the verified email placed in transaction-local `app.invited_email`; invitation writes remain company-scoped, deletes are denied, and a database trigger protects immutable token/identity fields. The runtime database role must be a non-superuser, non-owner role with `NOBYPASSRLS`. RLS supplements rather than replaces application-level authorization. These transaction settings are application-controlled context and do not make a compromised application process or arbitrary SQL execution safe.
+PostgreSQL RLS is enabled and forced on `companies`, `memberships`, `audit_events`, and `invitations`. The `users` identity directory is not yet RLS-protected: identity resolution and owner-managed lookup of already-provisioned accounts still require a cross-company identity query. This is an explicit pre-production hardening gap; do not treat the current RLS layer as protecting user profile metadata. The API sets transaction-local `app.user_id` after resolving the verified internal user and `app.company_id` after resolving active membership. Audit-event reads are limited to the selected company; inserts must match both selected company and authenticated actor; no runtime update/delete policies exist. Invitation lookup during acceptance is limited to the verified email placed in transaction-local `app.invited_email`; invitation writes remain company-scoped, deletes are denied, and a database trigger protects immutable token/identity fields. The runtime database role must be a non-superuser, non-owner role with `NOBYPASSRLS`. RLS supplements rather than replaces application-level authorization. These transaction settings are application-controlled context and do not make a compromised application process or arbitrary SQL execution safe.
 
 The PostgreSQL 16 integration workflow passed on 2026-12-22 for the RLS foundation (49 tests), append-only audit-event extension (51 tests), audited membership-management routes (61 tests), and secure invitation lifecycle (84 tests).
 
@@ -63,7 +63,7 @@ The PostgreSQL 16 integration workflow passed on 2026-12-22 for the RLS foundati
 
 ## Remaining security work before Staging
 
-1. Add account disablement and account lifecycle controls, including safe session/token revocation behavior.
+1. Define and implement a restricted `users`-table access policy, then add account disablement and account lifecycle controls, including safe session/token revocation behavior.
 2. Add rate limiting, abuse controls, secret rotation, monitoring, retention/deletion, encryption and backup/restore procedures.
 3. Validate live OIDC provider configuration and verified-email claim mapping with the chosen identity provider.
 4. Complete invitation delivery UX and audit-log retention/export controls.
