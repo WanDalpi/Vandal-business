@@ -38,6 +38,10 @@ def upgrade() -> None:
             "accepted_at IS NULL OR revoked_at IS NULL",
             name="ck_invitations_not_accepted_and_revoked",
         ),
+        sa.CheckConstraint(
+            "(accepted_at IS NULL) = (accepted_by_user_id IS NULL)",
+            name="ck_invitations_acceptance_actor_consistency",
+        ),
     )
     op.create_index("ix_invitations_company_id", "invitations", ["company_id"])
     op.create_index("ix_invitations_invited_by_user_id", "invitations", ["invited_by_user_id"])
@@ -66,6 +70,36 @@ def upgrade() -> None:
         )
         """
     )
+
+    op.execute(
+        """
+        CREATE FUNCTION prevent_invitation_identity_changes()
+        RETURNS trigger AS $
+        BEGIN
+            IF ROW(
+                NEW.id, NEW.company_id, NEW.invited_by_user_id, NEW.invited_email,
+                NEW.role, NEW.token_hash, NEW.expires_at, NEW.created_at
+            ) IS DISTINCT FROM ROW(
+                OLD.id, OLD.company_id, OLD.invited_by_user_id, OLD.invited_email,
+                OLD.role, OLD.token_hash, OLD.expires_at, OLD.created_at
+            ) THEN
+                RAISE EXCEPTION 'Invitation identity fields are immutable'
+                    USING ERRCODE = 'check_violation';
+            END IF;
+            RETURN NEW;
+        END;
+        $ LANGUAGE plpgsql
+        """
+    )
+    op.execute(
+        """
+        CREATE TRIGGER invitations_immutable_fields
+        BEFORE UPDATE ON invitations
+        FOR EACH ROW
+        EXECUTE FUNCTION prevent_invitation_identity_changes()
+        """
+    )
+
     op.execute(
         """
         CREATE POLICY invitations_update_tenant ON invitations
@@ -81,6 +115,8 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
+    op.execute("DROP TRIGGER IF EXISTS invitations_immutable_fields ON invitations")
+    op.execute("DROP FUNCTION IF EXISTS prevent_invitation_identity_changes()")
     op.execute("DROP POLICY IF EXISTS invitations_update_tenant ON invitations")
     op.execute("DROP POLICY IF EXISTS invitations_insert_tenant ON invitations")
     op.execute("DROP POLICY IF EXISTS invitations_select_tenant ON invitations")
