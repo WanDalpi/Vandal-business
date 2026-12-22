@@ -2,8 +2,9 @@ from fastapi import Depends, FastAPI, HTTPException, Request
 from sqlalchemy.orm import Session
 from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field
+from sqlalchemy import select
 
-from app.db.models import User
+from app.db.models import Company, Membership, User
 from app.db.session import get_db
 from app.security.authorization import company_context_from_model, get_current_user, require_company_permission
 from app.services.employee import (
@@ -100,3 +101,45 @@ def draft_reply(
         requires_human_approval=True,
         sent=False,
     )
+
+
+@app.get("/api/companies/{company_id}")
+def read_company(
+    company_id: UUID,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    company, _ = require_company_permission(
+        db=db,
+        user=current_user,
+        company_id=company_id,
+        permission="company:read",
+    )
+    return company_context_from_model(company).model_dump()
+
+
+@app.get("/api/companies/{company_id}/members")
+def list_company_members(
+    company_id: UUID,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    require_company_permission(
+        db=db,
+        user=current_user,
+        company_id=company_id,
+        permission="company:members:read",
+    )
+    memberships = db.scalars(
+        select(Membership)
+        .where(Membership.company_id == company_id, Membership.is_active.is_(True))
+        .order_by(Membership.created_at, Membership.id)
+    ).all()
+    return [
+        {
+            "user_id": str(item.user_id),
+            "role": item.role,
+            "active": item.is_active,
+        }
+        for item in memberships
+    ]
