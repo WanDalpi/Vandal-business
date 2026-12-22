@@ -21,7 +21,7 @@
 - `invitations`: company-scoped, one-time invitation records with normalized email, role, SHA-256 token hash, expiry, acceptance and revocation state.
 - PostgreSQL is the intended deployment database. SQLAlchemy 2.x handles persistence and Alembic owns schema migrations.
 - The API fails closed when `DATABASE_URL` is missing or uses an unsupported driver.
-- Bootstrap creates the first owner only while the users table is empty, from a trusted operator environment with an interactive confirmation. No public registration or bootstrap endpoint exists.
+- Bootstrap creates the first owner only while the users table is empty, from a trusted operator environment with an interactive confirmation. There is no open public registration endpoint; account creation through invitation acceptance requires a valid OIDC access token, a verified email match, and a one-time invitation token.
 
 ## Authorization
 
