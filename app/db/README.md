@@ -73,7 +73,10 @@ company UUID in secure company admin records.
   claims are ignored.
 - Company access is checked on every company-scoped route.
 - Employees can generate drafts and read their company profile.
-- Only owner/admin can read the company member roster.
+- Only owner/admin can read the company member roster and audit events.
+- Owners can manage all company memberships; admins can manage employee memberships only. Only owners can grant admin or owner roles.
+- Membership changes and their audit events commit in the same database transaction. A company cannot lose its last active owner.
+- Membership management currently targets existing active internal accounts; invitation and external identity provisioning flows are not yet exposed.
 - Multiple active memberships require an explicit `company_id`; a foreign
   company returns a non-enumerating 404.
 - Draft company context is loaded from the authorized database company, not
