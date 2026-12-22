@@ -95,6 +95,16 @@ def main() -> None:
             connection.execute(
                 text(
                     """
+                    SELECT
+                        set_config('app.operator_reason_code', :reason_code, true),
+                        set_config('app.operator_reason', :reason, true)
+                    """
+                ),
+                {"reason_code": args.reason_code, "reason": args.reason},
+            )
+            connection.execute(
+                text(
+                    """
                     UPDATE users
                     SET status = :new_status, token_valid_after = :changed_at
                     WHERE id = :user_id
@@ -106,31 +116,7 @@ def main() -> None:
                     "user_id": args.user_id,
                 },
             )
-            connection.execute(
-                text(
-                    """
-                    INSERT INTO operator_audit_events (
-                        id, target_user_id, actor_db_role, action,
-                        previous_status, new_status, reason_code, reason, occurred_at
-                    ) VALUES (
-                        :id, :target_user_id, :actor_db_role, :action,
-                        :previous_status, :new_status, :reason_code, :reason, :occurred_at
-                    )
-                    """
-                ),
-                {
-                    "id": uuid4(),
-                    "target_user_id": args.user_id,
-                    "actor_db_role": role["session_user"],
-                    "action": action_name,
-                    "previous_status": previous_status,
-                    "new_status": new_status,
-                    "reason_code": args.reason_code,
-                    "reason": args.reason,
-                    "occurred_at": now,
-                },
-            )
-        print(f"Account {args.user_id} is now {new_status}. Operator audit event recorded.")
+        print(f"Account {args.user_id} is now {new_status}. Database trigger recorded the operator audit event.")
         if args.action == "disable":
             print("Application access is blocked. Also revoke identity-provider sessions/refresh tokens in its admin console.")
         else:
