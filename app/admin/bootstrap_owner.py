@@ -13,6 +13,7 @@ from sqlalchemy import select, text
 
 from app.db.models import AuditEvent, Company, Membership, User
 from app.db.session import _session_factory
+from app.security.transport import application_environment
 
 
 def main() -> None:
@@ -22,6 +23,13 @@ def main() -> None:
     parser.add_argument("--company-name", required=True)
     parser.add_argument("--industry", required=True)
     args = parser.parse_args()
+
+    try:
+        environment = application_environment()
+    except ValueError:
+        raise SystemExit("APP_ENV must be explicitly set to staging or production.") from None
+    if environment not in {"staging", "production"}:
+        raise SystemExit("Owner bootstrap is permitted only in Staging or Production.")
 
     database_url = os.getenv("BOOTSTRAP_DATABASE_URL", "").strip()
     if not database_url:
