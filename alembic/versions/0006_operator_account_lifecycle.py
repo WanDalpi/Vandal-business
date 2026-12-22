@@ -77,14 +77,17 @@ def upgrade() -> None:
                     RAISE EXCEPTION 'Account status changes require the trusted operator role'
                         USING ERRCODE = 'check_violation';
                 END IF;
-                IF NEW.status IS DISTINCT FROM OLD.status
-                   AND (
-                       NEW.token_valid_after IS NULL
-                       OR (
-                           OLD.token_valid_after IS NOT NULL
-                           AND NEW.token_valid_after <= OLD.token_valid_after
-                       )
-                   ) THEN
+                IF NEW.status IS NOT DISTINCT FROM OLD.status THEN
+                    RAISE EXCEPTION 'Token validity cutoff can change only with an account status transition'
+                        USING ERRCODE = 'check_violation';
+                END IF;
+                IF (
+                    NEW.token_valid_after IS NULL
+                    OR (
+                        OLD.token_valid_after IS NOT NULL
+                        AND NEW.token_valid_after <= OLD.token_valid_after
+                    )
+                ) THEN
                     RAISE EXCEPTION 'Account status changes must advance the token validity cutoff'
                         USING ERRCODE = 'check_violation';
                 END IF;
