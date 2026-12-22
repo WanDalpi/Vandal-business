@@ -22,6 +22,7 @@ from app.schemas.invitation import (
 )
 from app.security.authorization import company_context_from_model, get_current_user, require_company_permission
 from app.security.oidc import require_authenticated_operator
+from app.security.rate_limit import enforce_rate_limit, close_rate_limit_client
 from app.services.employee import (
     EmployeeGenerationError,
     MissingAPIKeyError,
@@ -76,7 +77,11 @@ def _commit_membership_and_audit(db: Session, event: AuditEvent) -> None:
 
 @app.middleware("http")
 async def add_security_headers(request: Request, call_next):
-    response = await call_next(request)
+    rate_limit_response = await enforce_rate_limit(request)
+    response = rate_limit_response or await call_next(request)
+    if rate_limit_response is None:
+        for name, value in getattr(request.state, "rate_limit_headers", {}).items():
+            response.headers[name] = value
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["X-Frame-Options"] = "DENY"
     response.headers["Referrer-Policy"] = "no-referrer"
