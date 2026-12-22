@@ -750,7 +750,6 @@ def test_operator_role_can_change_account_status_and_write_append_only_audit(ten
     assert OPERATOR_URL, "OPERATOR_DATABASE_URL must be configured for PostgreSQL operator tests."
     engine = create_engine(OPERATOR_URL)
     changed_at = datetime.now(timezone.utc)
-    event_id = uuid.uuid4()
     with engine.begin() as connection:
         role = connection.execute(
             text(
@@ -772,30 +771,21 @@ def test_operator_role_can_change_account_status_and_write_append_only_audit(ten
         connection.execute(
             text(
                 """
+                SELECT
+                    set_config('app.operator_reason_code', 'security_review', true),
+                    set_config('app.operator_reason', 'CI integration test', true)
+                """
+            )
+        )
+        connection.execute(
+            text(
+                """
                 UPDATE users
                 SET status = 'disabled', token_valid_after = :changed_at
                 WHERE id = :user_id
                 """
             ),
             {"changed_at": changed_at, "user_id": tenant_records["user_a"]},
-        )
-        connection.execute(
-            text(
-                """
-                INSERT INTO operator_audit_events (
-                    id, target_user_id, actor_db_role, action,
-                    previous_status, new_status, reason_code, reason, occurred_at
-                ) VALUES (
-                    :id, :target_user_id, 'vandal_operator', 'account.disabled',
-                    'active', 'disabled', 'security_review', 'CI integration test', :occurred_at
-                )
-                """
-            ),
-            {
-                "id": event_id,
-                "target_user_id": tenant_records["user_a"],
-                "occurred_at": changed_at,
-            },
         )
 
     with engine.begin() as connection:
@@ -806,8 +796,8 @@ def test_operator_role_can_change_account_status_and_write_append_only_audit(ten
         assert row["status"] == "disabled"
         assert row["token_valid_after"] is not None
         audit = connection.execute(
-            text("SELECT action, actor_db_role FROM operator_audit_events WHERE id = :id"),
-            {"id": event_id},
+            text("SELECT action, actor_db_role FROM operator_audit_events WHERE target_user_id = :user_id"),
+            {"user_id": tenant_records["user_a"]},
         ).mappings().one()
         assert audit["action"] == "account.disabled"
         assert audit["actor_db_role"] == "vandal_operator"
