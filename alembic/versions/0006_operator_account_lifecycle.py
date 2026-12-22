@@ -59,6 +59,18 @@ def upgrade() -> None:
 
     op.execute(
         """
+        DO $
+        BEGIN
+            IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'vandal_operator') THEN
+                REVOKE UPDATE (status, token_valid_after) ON TABLE users FROM vandal_operator;
+                REVOKE SELECT ON TABLE users FROM vandal_operator;
+            END IF;
+        END
+        $;
+        """
+    )
+    op.execute(
+        """
         CREATE OR REPLACE FUNCTION prevent_user_identity_changes()
         RETURNS trigger
         LANGUAGE plpgsql
