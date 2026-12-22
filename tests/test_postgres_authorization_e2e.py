@@ -1,0 +1,180 @@
+"""End-to-end OIDC -> PostgreSQL RLS authorization tests.
+
+These tests use generated local RSA keys and a fake JWKS resolver, but the
+actual FastAPI dependencies, restricted PostgreSQL application role, forced
+RLS policies, and shared Redis revocation lookup are exercised together.
+"""
+import asyncio
+import os
+import uuid
+from datetime import datetime, timedelta, timezone
+from types import SimpleNamespace
+
+import httpx
+import jwt
+import pytest
+from cryptography.hazmat.primitives.asymmetric import rsa
+from sqlalchemy import delete, create_engine
+from sqlalchemy.orm import Session
+
+from app.db.models import Company, Membership, User
+from app.main import app
+from app.security import oidc
+from app.security.rate_limit import close_rate_limit_client
+
+
+PG_ADMIN_URL = os.getenv("PG_ADMIN_URL", "").strip()
+APP_DATABASE_URL = os.getenv("DATABASE_URL", "").strip()
+REDIS_URL = os.getenv("REDIS_URL", "").strip()
+pytestmark = pytest.mark.skipif(
+    not PG_ADMIN_URL or not APP_DATABASE_URL or not REDIS_URL,
+    reason="End-to-end tenant authorization requires PostgreSQL admin/app roles and Redis.",
+)
+
+ISSUER = "https://vandal-postgres-e2e.example/"
+AUDIENCE = "https://api.vandal-postgres-e2e.example"
+CLIENT_ID = "vandal-postgres-e2e-client"
+_PRIVATE_KEY = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+_PUBLIC_KEY = _PRIVATE_KEY.public_key()
+
+
+class FakeJwksClient:
+    def get_signing_key_from_jwt(self, _token: str):
+        return SimpleNamespace(key=_PUBLIC_KEY)
+
+
+def make_token(subject: str) -> str:
+    now = int(datetime.now(timezone.utc).timestamp())
+    return jwt.encode(
+        {
+            "iss": ISSUER,
+            "aud": AUDIENCE,
+            "sub": subject,
+            "client_id": CLIENT_ID,
+            "iat": now,
+            "jti": str(uuid.uuid4()),
+            "exp": now + 300,
+        },
+        _PRIVATE_KEY,
+        algorithm="RS256",
+        headers={"kid": "postgres-e2e-key", "typ": "at+jwt"},
+    )
+
+
+async def send(method: str, path: str, token: str):
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+        return await client.request(
+            method,
+            path,
+            headers={"Authorization": f"Bearer {token}"},
+        )
+
+
+@pytest.fixture
+def two_tenants(monkeypatch):
+    monkeypatch.setenv("OIDC_ISSUER", ISSUER)
+    monkeypatch.setenv("OIDC_AUDIENCE", AUDIENCE)
+    monkeypatch.setenv("OIDC_JWKS_URL", "https://vandal-postgres-e2e.example/.well-known/jwks.json")
+    monkeypatch.setenv("OIDC_ALLOWED_CLIENT_IDS", CLIENT_ID)
+    monkeypatch.setenv("RATE_LIMIT_ENABLED", "false")
+    monkeypatch.setattr(oidc, "_jwks_client", lambda _url: FakeJwksClient())
+
+    company_a_id, company_b_id = uuid.uuid4(), uuid.uuid4()
+    user_a_id, user_b_id = uuid.uuid4(), uuid.uuid4()
+    subject_a, subject_b = f"tenant-a-{user_a_id}", f"tenant-b-{user_b_id}"
+    admin_engine = create_engine(PG_ADMIN_URL)
+
+    with Session(admin_engine) as db:
+        db.add_all([
+            Company(
+                id=company_a_id,
+                company_name="E2E Tenant A",
+                industry="Testing",
+                services=[],
+                policies=[],
+                confirmed_facts={},
+            ),
+            Company(
+                id=company_b_id,
+                company_name="E2E Tenant B",
+                industry="Testing",
+                services=[],
+                policies=[],
+                confirmed_facts={},
+            ),
+            User(id=user_a_id, issuer=ISSUER, subject=subject_a, status="active"),
+            User(id=user_b_id, issuer=ISSUER, subject=subject_b, status="active"),
+        ])
+        db.flush()
+        db.add_all([
+            Membership(user_id=user_a_id, company_id=company_a_id, role="owner", is_active=True),
+            Membership(user_id=user_b_id, company_id=company_b_id, role="owner", is_active=True),
+        ])
+        db.commit()
+
+    yield {
+        "company_a": company_a_id,
+        "company_b": company_b_id,
+        "token_a": make_token(subject_a),
+        "token_b": make_token(subject_b),
+    }
+
+    with Session(admin_engine) as db:
+        db.execute(delete(Membership).where(
+            Membership.company_id.in_([company_a_id, company_b_id])
+        ))
+        db.execute(delete(User).where(User.id.in_([user_a_id, user_b_id])))
+        db.execute(delete(Company).where(Company.id.in_([company_a_id, company_b_id])))
+        db.commit()
+    admin_engine.dispose()
+    asyncio.run(close_rate_limit_client())
+
+
+def test_oidc_and_postgres_rls_isolate_two_real_tenants_end_to_end(two_tenants):
+    async def run():
+        a_own = await send(
+            "GET",
+            f"/api/companies/{two_tenants['company_a']}",
+            two_tenants["token_a"],
+        )
+        b_own = await send(
+            "GET",
+            f"/api/companies/{two_tenants['company_b']}",
+            two_tenants["token_b"],
+        )
+        a_foreign = await send(
+            "GET",
+            f"/api/companies/{two_tenants['company_b']}",
+            two_tenants["token_a"],
+        )
+        b_foreign = await send(
+            "GET",
+            f"/api/companies/{two_tenants['company_a']}",
+            two_tenants["token_b"],
+        )
+        a_roster = await send(
+            "GET",
+            f"/api/companies/{two_tenants['company_a']}/members",
+            two_tenants["token_a"],
+        )
+        # Alternate identities through the same SQLAlchemy pool. Transaction-local
+        # RLS context from one request must never bleed into the next request.
+        a_again = await send(
+            "GET",
+            f"/api/companies/{two_tenants['company_a']}",
+            two_tenants["token_a"],
+        )
+
+        assert a_own.status_code == 200
+        assert a_own.json()["company_name"] == "E2E Tenant A"
+        assert b_own.status_code == 200
+        assert b_own.json()["company_name"] == "E2E Tenant B"
+        assert a_foreign.status_code == 404
+        assert b_foreign.status_code == 404
+        assert a_roster.status_code == 200
+        assert len(a_roster.json()) == 1
+        assert a_again.status_code == 200
+        assert a_again.json()["company_name"] == "E2E Tenant A"
+
+    asyncio.run(run())
