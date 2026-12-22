@@ -1167,3 +1167,11 @@ def test_admin_cannot_revoke_an_admin_invitation():
         f"/api/companies/{TEST_COMPANY_ID}/invitations/{invitation_id}/revoke",
     )
     assert response.status_code == 403
+
+
+def test_invitation_list_rejects_unbounded_limit():
+    response = request(
+        "GET",
+        f"/api/companies/{TEST_COMPANY_ID}/invitations?limit=101",
+    )
+    assert response.status_code == 422
