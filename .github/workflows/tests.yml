@@ -32,23 +32,44 @@ jobs:
           --health-interval 10s
           --health-timeout 5s
           --health-retries 10
+      redis:
+        image: redis:7
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 10
     env:
       APP_ENV: test
       DATABASE_URL: postgresql+psycopg://postgres:postgres@localhost:5432/vandal_test
-      MIGRATION_DATABASE_URL: postgresql+psycopg://postgres:postgres@localhost:5432/vandal_test
+      MIGRATION_DATABASE_URL: postgresql+psycopg://vandal_migrator:migrator_test_password@localhost:5432/vandal_test
       PG_ADMIN_URL: postgresql://postgres:postgres@localhost:5432/vandal_test
       OPERATOR_DATABASE_URL: postgresql+psycopg://vandal_operator:operator_test_password@localhost:5432/vandal_test
+      BOOTSTRAP_DATABASE_URL: postgresql+psycopg://vandal_bootstrap:bootstrap_test_password@localhost:5432/vandal_test
+      REDIS_URL: redis://localhost:6379/0
     steps:
       - name: Check out repository
-        uses: actions/checkout@v5
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
       - name: Set up Python
-        uses: actions/setup-python@v6
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
           python-version: "3.11"
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
-          pip install -r requirements.txt
+          pip install -r requirements-dev.txt
+      - name: Audit Python dependencies
+        run: |
+          python -m pip check
+          python -m pip install pip-audit
+          pip-audit -r requirements-dev.txt
+      - name: Create restricted migration role
+        run: |
+          psql "$PG_ADMIN_URL" -v ON_ERROR_STOP=1 -c "CREATE ROLE vandal_migrator LOGIN PASSWORD 'migrator_test_password' NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOBYPASSRLS; GRANT CONNECT ON DATABASE vandal_test TO vandal_migrator; GRANT USAGE, CREATE ON SCHEMA public TO vandal_migrator"
       - name: Create restricted application role
         run: |
           psql "$PG_ADMIN_URL" -v ON_ERROR_STOP=1 \
@@ -62,14 +83,18 @@ jobs:
       - name: Validate migration graph
         run: alembic heads
       - name: Verify PostgreSQL migration upgrade and downgrade
+        env:
+          DATABASE_URL: ""
         run: |
           alembic upgrade head
           alembic downgrade base
           alembic upgrade head
-      - name: Grant application table access
+      - name: Create restricted one-time bootstrap role
         run: |
-          psql "$PG_ADMIN_URL" -v ON_ERROR_STOP=1 \
-            -c "GRANT CONNECT ON DATABASE vandal_test TO vandal_app; GRANT USAGE ON SCHEMA public TO vandal_app; GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO vandal_app; ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO vandal_app"
+          psql "$PG_ADMIN_URL" -v ON_ERROR_STOP=1 -c "CREATE ROLE vandal_bootstrap LOGIN PASSWORD 'bootstrap_test_password' NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT BYPASSRLS; GRANT CONNECT ON DATABASE vandal_test TO vandal_bootstrap; GRANT USAGE ON SCHEMA public TO vandal_bootstrap; GRANT SELECT (id) ON users TO vandal_bootstrap; GRANT INSERT ON users, companies, memberships, audit_events TO vandal_bootstrap"
+      - name: Grant least-privilege application access
+        run: |
+          psql "$PG_ADMIN_URL" -v ON_ERROR_STOP=1 -c "GRANT CONNECT ON DATABASE vandal_test TO vandal_app; GRANT USAGE ON SCHEMA public TO vandal_app; GRANT SELECT ON users, companies, memberships, audit_events, invitations TO vandal_app; GRANT INSERT ON users, memberships, audit_events, invitations TO vandal_app; GRANT UPDATE (email, updated_at) ON users TO vandal_app; GRANT UPDATE (role, is_active) ON memberships TO vandal_app; GRANT UPDATE (accepted_by_user_id, accepted_at, revoked_at) ON invitations TO vandal_app; REVOKE ALL ON operator_audit_events FROM vandal_app"
       - name: Grant operator connection access and keep operator audit private
         run: |
           psql "$PG_ADMIN_URL" -v ON_ERROR_STOP=1 \

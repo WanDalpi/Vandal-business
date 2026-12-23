@@ -10,11 +10,14 @@ from sqlalchemy.orm import Session
 from app.db.models import AuditEvent, Company, Invitation, Membership, OperatorAuditEvent, User
 
 
-ADMIN_URL = os.getenv("MIGRATION_DATABASE_URL", "").strip()
+ADMIN_URL = os.getenv("PG_ADMIN_URL", "").strip()
+if ADMIN_URL.startswith("postgresql://"):
+    ADMIN_URL = ADMIN_URL.replace("postgresql://", "postgresql+psycopg://", 1)
+MIGRATION_URL = os.getenv("MIGRATION_DATABASE_URL", "").strip()
 APP_URL = os.getenv("DATABASE_URL", "").strip()
 pytestmark = pytest.mark.skipif(
-    not ADMIN_URL or not APP_URL,
-    reason="PostgreSQL RLS integration test requires MIGRATION_DATABASE_URL and DATABASE_URL.",
+    not ADMIN_URL or not MIGRATION_URL or not APP_URL,
+    reason="PostgreSQL RLS integration test requires PG_ADMIN_URL, MIGRATION_DATABASE_URL, and DATABASE_URL.",
 )
 
 
@@ -126,6 +129,33 @@ def _set_context(db: Session, *, user_id: uuid.UUID, company_id: uuid.UUID | Non
         db.execute(select(func.set_config("app.company_id", str(company_id), True)))
 
 
+def test_migration_role_is_not_a_rls_bypass_and_force_rls_applies(tenant_records):
+    engine = create_engine(MIGRATION_URL)
+    with engine.connect() as connection:
+        privileges = connection.execute(
+            text(
+                """
+                SELECT r.rolsuper, r.rolbypassrls, r.rolinherit,
+                       EXISTS (SELECT 1 FROM pg_auth_members AS m WHERE m.member = r.oid) AS has_role_memberships
+                FROM pg_roles AS r
+                WHERE r.rolname = current_user
+                """
+            )
+        ).one()
+        assert privileges.rolsuper is False
+        assert privileges.rolbypassrls is False
+        assert privileges.rolinherit is False
+        assert privileges.has_role_memberships is False
+        # The migration role owns the tables, so this also proves FORCE ROW LEVEL
+        # SECURITY applies to the owner connection when no transaction context exists.
+        assert connection.execute(text("SELECT count(*) FROM users")).scalar_one() == 0
+        assert connection.execute(text("SELECT count(*) FROM companies")).scalar_one() == 0
+        assert connection.execute(text("SELECT count(*) FROM memberships")).scalar_one() == 0
+        assert connection.execute(text("SELECT count(*) FROM invitations")).scalar_one() == 0
+        assert connection.execute(text("SELECT count(*) FROM audit_events")).scalar_one() == 0
+    engine.dispose()
+
+
 def test_application_connection_is_not_a_rls_bypass_role(tenant_records):
     engine = create_engine(APP_URL)
     with engine.connect() as connection:
@@ -180,9 +210,9 @@ def test_rls_company_context_limits_roster_and_blocks_cross_tenant_writes(tenant
         assert foreign_company is None
 
         result = db.execute(
-            update(Company)
-            .where(Company.id == tenant_records["company_b"])
-            .values(company_name="Compromised")
+            update(Membership)
+            .where(Membership.company_id == tenant_records["company_b"])
+            .values(is_active=False)
         )
         assert result.rowcount == 0
         db.rollback()
@@ -198,13 +228,11 @@ def test_rls_rejects_insert_outside_selected_tenant(tenant_records):
             company_id=tenant_records["company_a"],
         )
         db.add(
-            Company(
-                id=uuid.uuid4(),
-                company_name="Unauthorized tenant",
-                industry="Testing",
-                services=[],
-                policies=[],
-                confirmed_facts={},
+            Membership(
+                user_id=tenant_records["user_a"],
+                company_id=tenant_records["company_b"],
+                role="employee",
+                is_active=True,
             )
         )
         with pytest.raises(DBAPIError):
@@ -224,17 +252,23 @@ def test_audit_events_are_tenant_scoped_and_append_only(tenant_records):
         visible = db.scalars(select(AuditEvent)).all()
         assert [event.id for event in visible] == [tenant_records["audit_a"]]
 
-        changed = db.execute(
-            update(AuditEvent)
-            .where(AuditEvent.id == tenant_records["audit_a"])
-            .values(event_type="audit.tampered")
-        )
-        assert changed.rowcount == 0
+        with pytest.raises(DBAPIError):
+            db.execute(
+                update(AuditEvent)
+                .where(AuditEvent.id == tenant_records["audit_a"])
+                .values(event_type="audit.tampered")
+            )
+        db.rollback()
 
-        removed = db.execute(
-            delete(AuditEvent).where(AuditEvent.id == tenant_records["audit_a"])
+        _set_context(
+            db,
+            user_id=tenant_records["user_a"],
+            company_id=tenant_records["company_a"],
         )
-        assert removed.rowcount == 0
+        with pytest.raises(DBAPIError):
+            db.execute(
+                delete(AuditEvent).where(AuditEvent.id == tenant_records["audit_a"])
+            )
         db.rollback()
     engine.dispose()
 
@@ -326,10 +360,10 @@ def test_invitation_update_is_company_scoped_and_delete_is_denied(tenant_records
         )
         assert foreign.rowcount == 0
 
-        removed = db.execute(
-            delete(Invitation).where(Invitation.id == tenant_records["invitation_a"])
-        )
-        assert removed.rowcount == 0
+        with pytest.raises(DBAPIError):
+            db.execute(
+                delete(Invitation).where(Invitation.id == tenant_records["invitation_a"])
+            )
         db.rollback()
     engine.dispose()
 
@@ -738,11 +772,60 @@ def test_user_delete_is_denied_to_runtime_role(tenant_records):
     engine = create_engine(APP_URL)
     with Session(engine) as db:
         _set_context(db, user_id=tenant_records["user_a"])
-        removed = db.execute(
-            delete(User).where(User.id == tenant_records["user_a"])
-        )
-        assert removed.rowcount == 0
+        with pytest.raises(DBAPIError):
+            db.execute(
+                delete(User).where(User.id == tenant_records["user_a"])
+            )
         db.rollback()
+    engine.dispose()
+
+
+BOOTSTRAP_URL = os.getenv("BOOTSTRAP_DATABASE_URL", "").strip()
+
+
+@pytest.mark.skipif(not BOOTSTRAP_URL, reason="BOOTSTRAP_DATABASE_URL is not configured.")
+def test_bootstrap_role_is_non_superuser_and_has_only_one_time_privileges(tenant_records):
+    engine = create_engine(BOOTSTRAP_URL)
+    with engine.connect() as connection:
+        role = connection.execute(
+            text(
+                """
+                SELECT r.rolname, r.rolsuper, r.rolbypassrls, r.rolinherit,
+                       EXISTS (SELECT 1 FROM pg_auth_members AS m WHERE m.member = r.oid) AS has_role_memberships,
+                       has_column_privilege(current_user, 'users', 'id', 'SELECT') AS can_read_user_id,
+                       has_column_privilege(current_user, 'users', 'email', 'SELECT') AS can_read_user_email,
+                       has_table_privilege(current_user, 'users', 'INSERT') AS can_insert_users,
+                       has_table_privilege(current_user, 'companies', 'INSERT') AS can_insert_companies,
+                       has_table_privilege(current_user, 'memberships', 'INSERT') AS can_insert_memberships,
+                       has_table_privilege(current_user, 'audit_events', 'INSERT') AS can_insert_audit,
+                       has_table_privilege(current_user, 'companies', 'SELECT') AS can_read_companies,
+                       has_table_privilege(current_user, 'memberships', 'SELECT') AS can_read_memberships,
+                       has_table_privilege(current_user, 'audit_events', 'SELECT') AS can_read_audit,
+                       has_table_privilege(current_user, 'operator_audit_events', 'SELECT') AS can_read_operator_audit,
+                       has_table_privilege(current_user, 'users', 'UPDATE') AS can_update_users,
+                       has_table_privilege(current_user, 'users', 'DELETE') AS can_delete_users
+                FROM pg_roles AS r
+                WHERE r.rolname = current_user
+                """
+            )
+        ).mappings().one()
+        assert role["rolname"] == "vandal_bootstrap"
+        assert role["rolsuper"] is False
+        assert role["rolbypassrls"] is True
+        assert role["rolinherit"] is False
+        assert role["has_role_memberships"] is False
+        assert role["can_read_user_id"] is True
+        assert role["can_read_user_email"] is False
+        assert role["can_insert_users"] is True
+        assert role["can_insert_companies"] is True
+        assert role["can_insert_memberships"] is True
+        assert role["can_insert_audit"] is True
+        assert role["can_read_companies"] is False
+        assert role["can_read_memberships"] is False
+        assert role["can_read_audit"] is False
+        assert role["can_read_operator_audit"] is False
+        assert role["can_update_users"] is False
+        assert role["can_delete_users"] is False
     engine.dispose()
 
 
@@ -757,7 +840,8 @@ def test_operator_role_can_change_account_status_and_write_append_only_audit(ten
         role = connection.execute(
             text(
                 """
-                SELECT session_user, r.rolsuper, r.rolbypassrls
+                SELECT session_user, r.rolsuper, r.rolbypassrls, r.rolinherit,
+                       EXISTS (SELECT 1 FROM pg_auth_members AS m WHERE m.member = r.oid) AS has_role_memberships
                 FROM pg_roles AS r WHERE r.rolname = session_user
                 """
             )
@@ -765,6 +849,8 @@ def test_operator_role_can_change_account_status_and_write_append_only_audit(ten
         assert role["session_user"] == "vandal_operator"
         assert role["rolsuper"] is False
         assert role["rolbypassrls"] is True
+        assert role["rolinherit"] is False
+        assert role["has_role_memberships"] is False
 
         previous = connection.execute(
             text("SELECT status FROM users WHERE id = :user_id FOR UPDATE"),

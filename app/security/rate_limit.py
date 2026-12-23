@@ -10,7 +10,7 @@ from fastapi import Request
 from fastapi.responses import JSONResponse
 from redis.asyncio import Redis
 
-from app.security.transport import validate_redis_transport
+from app.security.transport import application_environment, validate_redis_transport
 
 _WINDOW_MS = 60_000
 _LIMITS = {
@@ -32,7 +32,16 @@ _redis_client_url: str | None = None
 
 
 def _enabled() -> bool:
-    return os.getenv("RATE_LIMIT_ENABLED", "true").strip().lower() not in {"0", "false", "no", "off"}
+    requested_disabled = os.getenv("RATE_LIMIT_ENABLED", "true").strip().lower() in {
+        "0", "false", "no", "off"
+    }
+    environment = application_environment()
+    # Disabling the distributed limiter is permitted only in isolated local
+    # development/test environments. A mistaken deployment variable must not
+    # silently remove API abuse protection in Staging or Production.
+    if requested_disabled and environment in {"staging", "production"}:
+        return True
+    return not requested_disabled
 
 
 def _scope_for(path: str) -> str:
@@ -64,6 +73,7 @@ def _get_redis() -> Redis:
     if _redis_client is None:
         redis_options = {
             "decode_responses": True,
+            "max_connections": 200,
             "socket_connect_timeout": 1,
             "socket_timeout": 1,
             "health_check_interval": 30,

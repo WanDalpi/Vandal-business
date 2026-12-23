@@ -1,4 +1,4 @@
-"""One-time owner bootstrap: APP_ENV=production python -m app.admin.bootstrap_owner.
+"""One-time owner bootstrap: APP_ENV=staging (or production) python -m app.admin.bootstrap_owner.
 
 Run only from a trusted operator environment with a restricted database URL.
 The external issuer and subject must come from the identity provider's trusted
@@ -9,10 +9,11 @@ import os
 from getpass import getpass
 from urllib.parse import urlparse
 
-from sqlalchemy import select
+from sqlalchemy import select, text
 
-from app.db.models import Base, Company, Membership, User
+from app.db.models import AuditEvent, Company, Membership, User
 from app.db.session import _session_factory
+from app.security.transport import application_environment
 
 
 def main() -> None:
@@ -22,6 +23,13 @@ def main() -> None:
     parser.add_argument("--company-name", required=True)
     parser.add_argument("--industry", required=True)
     args = parser.parse_args()
+
+    try:
+        environment = application_environment()
+    except ValueError:
+        raise SystemExit("APP_ENV must be explicitly set to staging or production.") from None
+    if environment not in {"staging", "production"}:
+        raise SystemExit("Owner bootstrap is permitted only in Staging or Production.")
 
     database_url = os.getenv("BOOTSTRAP_DATABASE_URL", "").strip()
     if not database_url:
@@ -37,6 +45,30 @@ def main() -> None:
 
     factory = _session_factory(database_url)
     with factory.begin() as db:
+        role = db.execute(
+            text(
+                """
+                SELECT session_user, r.rolsuper, r.rolbypassrls, r.rolinherit,
+                       EXISTS (
+                           SELECT 1 FROM pg_auth_members AS m
+                           WHERE m.member = r.oid
+                       ) AS has_role_memberships
+                FROM pg_roles AS r
+                WHERE r.rolname = session_user
+                """
+            )
+        ).mappings().one()
+        if (
+            role["session_user"] != "vandal_bootstrap"
+            or role["rolsuper"] is not False
+            or role["rolbypassrls"] is not True
+            or role["rolinherit"] is not False
+            or role["has_role_memberships"] is not False
+        ):
+            raise SystemExit(
+                "Refusing operation: connect as the dedicated non-superuser vandal_bootstrap role with BYPASSRLS."
+            )
+
         any_user = db.scalar(select(User.id).limit(1))
         if any_user is not None:
             raise SystemExit("Bootstrap is allowed only while the users table is empty.")
@@ -45,6 +77,16 @@ def main() -> None:
         db.add_all([company, user])
         db.flush()
         db.add(Membership(user_id=user.id, company_id=company.id, role="owner", is_active=True))
+        db.add(
+            AuditEvent(
+                company_id=company.id,
+                actor_user_id=user.id,
+                event_type="company.owner_bootstrapped",
+                target_type="user",
+                target_id=str(user.id),
+                details={"source": "one_time_bootstrap"},
+            )
+        )
         company_id = company.id
     print(f"Owner and company created. Company ID: {company_id}")
 

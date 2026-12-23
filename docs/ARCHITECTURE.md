@@ -45,6 +45,7 @@ The permission mapping is centralized in `app/security/authorization.py`:
 - Required claims include `iss`, `aud`, `exp`, `sub`, `iat`, `jti`, and `client_id`.
 - `client_id` must match the deployment-controlled `OIDC_ALLOWED_CLIENT_IDS` allowlist.
 - API audience must be distinct from all allowed client IDs.
+- JWKS key-set cache lifetime is bounded to 300 seconds; individual signing keys are not cached indefinitely, so removed keys are rechecked after the bounded cache window.
 - Missing configuration or unavailable identity provider fails closed.
 - Tokens and authorization headers must never be logged.
 
@@ -66,7 +67,7 @@ The PostgreSQL 16 integration workflow passed on 2026-12-22 for the RLS foundati
 ## Remaining security work before Staging
 
 1. Integrate live identity-provider session/refresh-token revocation with the trusted operator workflow; the current operator CLI invalidates existing API access tokens but cannot revoke external IdP sessions.
-2. Add rate limiting, abuse controls, secret rotation, monitoring, retention/deletion, encryption and backup/restore procedures.
+2. Tune the distributed rate limits against real traffic; configure trusted-proxy client IP handling, secret rotation, monitoring, retention/deletion, encryption and backup/restore procedures.
 3. Validate live OIDC provider configuration and verified-email claim mapping with the chosen identity provider.
 4. Complete invitation delivery UX and audit-log retention/export controls.
 5. Obtain explicit approval before provisioning any hosted database or deploying Staging.
@@ -118,13 +119,18 @@ closed with HTTP 503 rather than silently removing protection.
 Initial per-IP limits use a 60-second fixed window: 10 requests for invitation
 acceptance, 10 for invitation creation, 20 for AI draft generation, and 120 for
 other API routes. HTTP 429 responses include Retry-After and rate-limit headers.
-IP addresses are hashed before being used in Redis keys. The application does
+IP addresses are hashed before being used in Redis keys. The Redis client pool
+is capped at 200 connections per application process. The application does
 not trust X-Forwarded-For; client-IP forwarding must be configured only behind
 an explicitly trusted proxy. Set RATE_LIMIT_ENABLED=false only for isolated
 local tests/development. Staging requires a shared REDIS_URL and enabled limits.
 These are initial operational limits and must be tuned from observed legitimate
 traffic before public launch.
 
+
+## Access-token revocation and logout
+
+The OIDC dependency verifies the JWT signature and RFC 9068 claims, then checks the shared Redis revocation store using the verified `iss` and `jti` pair on every authenticated request. A revoked token receives HTTP 401. If the revocation store is unavailable, protected requests fail closed with HTTP 503; there is no in-process fallback. `POST /api/auth/logout` revokes the exact access token presented by the caller until its expiry plus the configured clock-skew allowance. This ends that API token, not the identity-provider browser session or refresh-token grant. Those provider-side actions remain separate. The account-wide `token_valid_after` cutoff remains an independent control. Because revocation is security state rather than a disposable cache, the selected Redis service must use a no-eviction policy, durable/HA storage appropriate to the token lifetime, capacity alerts, and a tested recovery procedure. A cache eviction or data-loss event could otherwise make a revoked token appear unrevoked until its JWT expires. See [IDENTITY_PROVIDER_AND_SESSION_REVOCATION.md](IDENTITY_PROVIDER_AND_SESSION_REVOCATION.md).
 
 ## Post-quantum cryptography readiness
 

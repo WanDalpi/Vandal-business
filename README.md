@@ -5,50 +5,55 @@ VANDAL is a multilingual digital employee for business workflows. It prepares st
 ## Current backend capability
 
 - FastAPI API with strict request/response validation.
-- OIDC JWT access-token verification using RS256, trusted JWKS, exact issuer/API audience, RFC 9068 token profile, and an approved OAuth client-ID allowlist.
-- Database-backed internal identity keyed by the exact pair `(iss, sub)`.
-- Active/disabled account checks and server-managed company memberships with owner/admin/employee roles.
-- Company-scoped API access; company profile facts are loaded from the authorized database record, not from request payloads.
-- Every generated draft remains subject to human approval; responses include `requires_human_approval: true` and `sent: false`.
+- OIDC access-token verification pinned to RS256, trusted JWKS, exact issuer/API audience, RFC 9068 token profile, and an approved OAuth client-ID allowlist.
+- Internal identity keyed by exact `(iss, sub)`; disabled accounts and tokens predating account-status changes are rejected.
+- Server-managed owner/admin/employee memberships and company-scoped authorization.
+- PostgreSQL Row-Level Security (RLS) on tenant, invitation, audit and identity tables; dedicated application, migration, bootstrap and operator credentials.
+- Append-only company and operator audit records, hashed one-time invitations, and shared Redis-backed rate limiting and per-token revocation.
+- Deployment guardrails require PostgreSQL `sslmode=verify-full` and Redis `rediss://` in Staging/Production.
+- Generated drafts always require human approval; responses include `requires_human_approval: true` and `sent: false`.
 
 ## Technology
 
-- Python 3.11+
-- FastAPI / Pydantic
-- PostgreSQL via SQLAlchemy 2.x and psycopg 3
-- Alembic database migrations
-- PyJWT with cryptographic signature verification
-- OpenAI Responses API for draft generation
+- Python 3.11+, FastAPI, Pydantic, SQLAlchemy 2.x, psycopg 3 and Alembic.
+- PyJWT with cryptographic signature verification.
+- PostgreSQL with RLS and Redis 7+.
+- OpenAI Responses API for draft generation.
 
 ## Local development
 
 Install dependencies:
 
 ```bash
-python -m pip install -r requirements.txt
+python -m pip install -r requirements-dev.txt
 ```
 
-The application requires a PostgreSQL database for authenticated routes. Set the following values in an untracked local `.env` file or environment variables:
+Start local PostgreSQL and Redis, then copy `.env.example` to an untracked `.env` and configure:
 
-```dotenv
-OPENAI_API_KEY=...
-OPENAI_MODEL=gpt-4.1-mini
-DATABASE_URL=postgresql+psycopg://USER:PASSWORD@HOST:5432/DBNAME
-OIDC_ISSUER=https://YOUR_TENANT/
-OIDC_AUDIENCE=https://api.example.com
-OIDC_JWKS_URL=https://YOUR_TENANT/.well-known/jwks.json
-OIDC_ALLOWED_CLIENT_IDS=YOUR_APPROVED_CLIENT_ID
+- `APP_ENV=development`.
+- `DATABASE_URL`: runtime connection for a dedicated non-owner, non-superuser role with `NOBYPASSRLS`.
+- `MIGRATION_DATABASE_URL`: separate DDL-capable migration credential. Alembic refuses to use `DATABASE_URL`; never inject the migration credential into the API process.
+- `REDIS_URL`: shared Redis for distributed rate limiting and token revocation.
+- `OIDC_ISSUER`, `OIDC_AUDIENCE`, `OIDC_JWKS_URL`, and `OIDC_ALLOWED_CLIENT_IDS`: values from the chosen identity provider.
+- `OPENAI_API_KEY` and `OPENAI_MODEL` for draft generation.
+
+Production images should install only `requirements.txt`; local development and CI use `requirements-dev.txt`, which includes the runtime set plus patched test tooling. Never commit connection URLs, API keys, or credentials. In Staging/Production, PostgreSQL must use `sslmode=verify-full` and Redis must use `rediss://`; the application rejects weaker transport configuration. Local development may use loopback plaintext services.
+
+Load the local environment file into the shell before running Alembic or the API (the application does not automatically load `.env`):
+
+```bash
+set -a
+. ./.env
+set +a
 ```
 
-Use a provider-supported TLS database connection. The database URL is a secret and must never be committed. The SQLAlchemy URL must use the `postgresql+psycopg://` driver. Authentication requires the identity provider to issue RFC 9068 JWT access tokens with `typ=at+jwt` (or `application/at+jwt`); generic `typ=JWT` tokens are intentionally rejected.
-
-Run migrations before starting the API:
+Run migrations using the separate migration credential:
 
 ```bash
 alembic upgrade head
 ```
 
-Create the first company owner from a trusted admin environment, after the identity provider is configured and the database is migrated:
+Create the first company owner only from a trusted one-time provisioning process with `BOOTSTRAP_DATABASE_URL` configured. The command requires interactive confirmation, uses the exact issuer and subject from the IdP admin console, and refuses to run once any user exists:
 
 ```bash
 python -m app.admin.bootstrap_owner \
@@ -58,7 +63,7 @@ python -m app.admin.bootstrap_owner \
   --industry "Your industry"
 ```
 
-The bootstrap command requires interactive confirmation and only works while the users table is empty. The issuer and subject must be copied from the identity provider's trusted admin console. Do not identify users by email. See [database setup](app/db/README.md).
+Do not expose `BOOTSTRAP_DATABASE_URL` or `OPERATOR_DATABASE_URL` to the running API. See [database setup](app/db/README.md) and [transport security](docs/TRANSPORT_SECURITY.md).
 
 Start the API:
 
@@ -66,13 +71,11 @@ Start the API:
 uvicorn app.main:app --reload
 ```
 
-Open `http://127.0.0.1:8000/docs` for the local API documentation.
+Open `http://127.0.0.1:8000/docs` for local API documentation.
 
 ## API
 
 ### `POST /api/draft-reply`
-
-Request:
 
 ```json
 {
@@ -84,50 +87,43 @@ Request:
 }
 ```
 
-When the user has exactly one active company membership, the server resolves it automatically. If there are multiple active memberships, `company_id` is required and must match an active server-side membership. The caller cannot provide company facts, tenant roles, or permissions. VANDAL loads the company's context from PostgreSQL after authorization.
+When a user has exactly one active company membership, the server resolves it automatically. If there are multiple active memberships, `company_id` is required and must match an active server-side membership. Company facts, roles and permissions are never trusted from the request.
 
-### Company endpoints
+### Identity and company endpoints
 
+- `POST /api/auth/logout`: revoke the presented access token in the shared Redis denylist.
 - `GET /api/companies/{company_id}`: read the authorized company profile.
-- `GET /api/companies/{company_id}/members`: owner/admin only; returns the active member IDs and roles, not email addresses or profile data.
+- `GET /api/companies/{company_id}/members`: owner/admin only.
+- Company invitation, membership and audit endpoints are protected by OIDC, server-side role checks and PostgreSQL tenant policies.
 
-## Authorization rules
+## Authorization and tenant boundaries
 
-- An external identity maps to an internal user by exact `(iss, sub)`; email is mutable metadata only.
-- Users must be provisioned by an administrator. There is no public self-registration.
-- Disabled users are denied even if their OIDC token is still valid.
-- Active company membership is required for every company-scoped route.
-- Owner/admin can read the company member roster; employees cannot.
-- A caller-supplied foreign company ID returns 404, without disclosing whether that company exists.
-- Role claims and tenant identifiers in JWTs or request bodies are not authorization sources.
-- Missing database or invalid database configuration fails closed.
+- External identity maps to an internal user by exact `(iss, sub)`; email is mutable metadata, not an identity key.
+- There is no public self-registration. New users are provisioned through verified invitations or the trusted first-owner bootstrap.
+- Active company membership is required for every company-scoped route. A foreign company ID returns a non-enumerating 404.
+- Owner/admin/employee permissions are checked in application code; PostgreSQL RLS adds a separate tenant boundary.
+- PostgreSQL transaction-local context is set only after verified identity and membership resolution.
+- The runtime database role must not own protected tables, be superuser, or have `BYPASSRLS`.
+- Shared Redis is used for distributed rate limiting and per-token revocation. Protected authentication fails closed if the revocation store is unavailable.
+- Account-wide `token_valid_after` and per-token `(iss, jti)` revocation are independent controls. IdP browser sessions and refresh-token grants still require separate provider-side revocation.
 
-## Tests
+## Tests and validation
 
 ```bash
 python -m compileall -q app alembic
 python -m pytest -q
 ```
 
-Automated tests use an isolated in-memory SQLite database and generated RSA keys. They exercise application authorization logic, but they do not prove a live PostgreSQL migration, production database TLS, or a real identity-provider configuration.
+GitHub Actions uses disposable PostgreSQL 16 and Redis 7 services. The PostgreSQL suite checks restricted migration/application/operator roles, forced RLS, tenant isolation, migrations and audit protections. A two-tenant end-to-end test exercises OIDC verification, real PostgreSQL RLS, pooled request context, Redis-backed logout and token replay denial together. Redis integration tests exercise distributed rate limiting, token revocation, TTL, concurrency and fail-closed behavior. CI also runs Python dependency vulnerability auditing. Unit tests use isolated SQLite fixtures for application-level behavior.
 
-## Remaining security work
+CI does not prove a real identity-provider tenant, hosted TLS handshake, provider backup/restore, production monitoring, or a full end-to-end staging deployment.
 
-This is an authorization foundation, not a production-ready multi-tenant service. Still required before Staging:
-- Validate Alembic migrations against an actual disposable PostgreSQL instance.
-- Add PostgreSQL Row-Level Security after transaction-scoped tenant context is implemented.
-- Add audited administrative workflows for disabling users, changing memberships/roles, and inviting employees.
-- Add rate limiting, audit events, secret rotation, retention/deletion policy, backup/restore drills, and operational monitoring.
-- Verify Auth0 RFC 9068 configuration and all staging controls using synthetic accounts/data.
+## Remaining release gates
 
-No Staging or Production deployment is performed by this repository change. No hosted database is provisioned automatically.
+- Run live two-company isolation tests against the selected staging provider and its actual restricted database role.
+- Verify a real IdP sandbox token, JWKS rotation, login/logout, refresh-token behavior and provider-side session revocation.
+- Verify PostgreSQL and Redis certificate/hostname validation and negotiated TLS on live staging connections.
+- Exercise Redis/PostgreSQL outages, concurrent access, backup restore and migration recovery.
+- Confirm retention/deletion policy, monitoring, alerting, secret rotation and operational runbooks.
 
-
-## Post-quantum cryptography readiness
-
-A repository-level assessment and staged PQC migration plan is maintained in [docs/POST_QUANTUM_READINESS.md](docs/POST_QUANTUM_READINESS.md). VANDAL is **not** currently post-quantum secure. The assessment does not enable experimental algorithms or change the existing pinned RS256 OIDC verifier. Deployment TLS and provider capabilities still require independent verification.
-
-
-## Transport security
-
-Deployment TLS requirements for PostgreSQL and Redis are documented in [Transport Security](docs/TRANSPORT_SECURITY.md). Staging and production require PostgreSQL `sslmode=verify-full` and Redis `rediss://`; local development remains configurable.
+VANDAL is not currently post-quantum secure. See [PQC readiness](docs/POST_QUANTUM_READINESS.md). No provider is approved and no Staging or Production environment is provisioned by this repository documentation.

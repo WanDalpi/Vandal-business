@@ -10,19 +10,79 @@ or does not use the `postgresql+psycopg://` SQLAlchemy driver.
 1. Provision PostgreSQL only in an explicitly approved environment.
 2. Create a dedicated application role. It must not be a superuser, table
    owner, or have `BYPASSRLS`. Grant only the required schema and table
-   privileges. Configure its connection as `DATABASE_URL`.
-3. Keep schema migration credentials separate from the runtime application
-   credentials. Run `alembic upgrade head` from a trusted deployment job using
-   a migration role with DDL privileges. Never give the API process migration
-   credentials.
-4. The one-time owner bootstrap uses `BOOTSTRAP_DATABASE_URL`, a separately
-   controlled provisioning credential with the required insert privileges
-   and RLS bypass. Use it only from a trusted operator environment; never set
-   it in the running API service. The command still requires interactive
-   confirmation and refuses to run if any user already exists.
-5. Use TLS as required by the provider. Never commit database URLs or paste
+   privileges. Configure its connection as `DATABASE_URL` for the API.
+3. Create a separate migration role with only the DDL privileges required by
+   the reviewed Alembic migrations. The Alembic environment now requires
+   `MIGRATION_DATABASE_URL` and refuses to fall back to `DATABASE_URL`. Run
+   `alembic upgrade head` only from a trusted migration job with that variable
+   set. Never give the API process migration credentials.
+4. The one-time owner bootstrap uses `BOOTSTRAP_DATABASE_URL` and requires the
+   dedicated non-superuser `vandal_bootstrap` role with `BYPASSRLS` but only
+   `SELECT(id)` on users and `INSERT` on users, companies, memberships, and
+   audit_events. Use it only from a trusted operator environment; never set
+   it in the running API service. The command checks the exact role, requires
+   interactive confirmation, writes an audit event atomically, and refuses to
+   run if any user already exists. Revoke the bootstrap login after use.
+5. Use TLS as required by the provider. In Staging/Production, both runtime
+   and migration URLs must use `sslmode=verify-full` with a trusted CA. Never
+   commit database URLs or paste
    credentials into chat. Rotate and revoke temporary migration/bootstrap
    credentials after provisioning.
+
+Create the one-time bootstrap role from a trusted DBA session:
+
+```sql
+CREATE ROLE vandal_bootstrap LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE
+  NOINHERIT BYPASSRLS;
+GRANT CONNECT ON DATABASE vandal TO vandal_bootstrap;
+GRANT USAGE ON SCHEMA public TO vandal_bootstrap;
+GRANT SELECT (id) ON users TO vandal_bootstrap;
+GRANT INSERT ON users, companies, memberships, audit_events TO vandal_bootstrap;
+```
+
+This role intentionally bypasses RLS only for the one-time provisioning
+operation. It receives no UPDATE, DELETE, operator-audit, or broad SELECT
+privileges. The CLI refuses any other login role or a superuser.
+
+## Runtime application grants
+
+After migrations, grant only the privileges required by the current API. The
+following is the CI-verified baseline for role `vandal_app`:
+
+```sql
+GRANT CONNECT ON DATABASE vandal TO vandal_app;
+GRANT USAGE ON SCHEMA public TO vandal_app;
+
+GRANT SELECT ON users, companies, memberships, audit_events, invitations TO vandal_app;
+GRANT INSERT ON users, memberships, audit_events, invitations TO vandal_app;
+GRANT UPDATE (email, updated_at) ON users TO vandal_app;
+GRANT UPDATE (role, is_active) ON memberships TO vandal_app;
+GRANT UPDATE (accepted_by_user_id, accepted_at, revoked_at) ON invitations TO vandal_app;
+
+REVOKE ALL ON operator_audit_events FROM vandal_app;
+```
+
+The runtime role receives no company insert/update/delete, no user delete,
+no membership delete, no invitation delete, and no audit-event update/delete.
+Do not use broad `GRANT ALL ON ALL TABLES` or broad default privileges: a
+future sensitive table must not become accessible to the API automatically.
+Every new table requires an explicit reviewed grant decision and corresponding
+RLS/integration tests.
+
+## Production migration policy
+
+Alembic downgrade is used only in disposable CI/test databases. Several
+historical downgrades deliberately remove protections or data: they can disable
+RLS, drop audit/invitation tables, or remove the account token-validity cutoff.
+In particular, downgrading the account-lifecycle migration can remove the
+cutoff that prevents old access tokens from becoming valid after an account is
+re-enabled.
+
+Staging/Production schema changes are forward-only. For a failed deployment,
+stop traffic or disable the affected feature, restore from a verified backup
+only when necessary, and apply a reviewed forward-fix migration. Never use
+`alembic downgrade` as the routine production rollback procedure. A database
+backup is not considered verified until a restore drill has succeeded.
 
 ## Row-level security
 
@@ -108,7 +168,7 @@ company UUID in secure company admin records.
 - Draft company context is loaded from the authorized database company, not
   supplied by the request.
 
-PostgreSQL RLS on all tenant and identity tables, invitation policy/trigger enforcement, and migration upgrade/downgrade are covered by a dedicated PostgreSQL CI service and a restricted application role. RLS tests must run
+PostgreSQL RLS on all tenant and identity tables, invitation policy/trigger enforcement, migration-role isolation, and migration upgrade/downgrade are covered by a dedicated PostgreSQL CI service and restricted roles. Downgrade coverage is disposable-test-only; Staging/Production remain forward-only. RLS tests must run
 against PostgreSQL, never SQLite or a superuser connection. Audit metadata
 must be deliberately allowlisted: never store access tokens, credentials,
 raw customer messages, payment data, or unnecessary personal information.

@@ -1,7 +1,7 @@
 """Trusted, out-of-band account lifecycle operations.
 
 Run from a controlled operator environment:
-  APP_ENV=production OPERATOR_DATABASE_URL=... python -m app.admin.manage_account --user-id UUID --action disable --reason-code security_review
+  APP_ENV=staging (or production) OPERATOR_DATABASE_URL=... python -m app.admin.manage_account --user-id UUID --action disable --reason-code security_review
 
 The operator credential is deliberately separate from DATABASE_URL and
 BOOTSTRAP_DATABASE_URL. It must connect as the dedicated vandal_operator role.
@@ -12,7 +12,7 @@ from datetime import datetime, timezone
 from uuid import UUID
 
 from sqlalchemy import create_engine, text
-from app.security.transport import validate_database_transport
+from app.security.transport import application_environment, validate_database_transport
 
 
 _REASON_CODES = (
@@ -38,6 +38,13 @@ def _parse_args() -> argparse.Namespace:
 
 def main() -> None:
     args = _parse_args()
+    try:
+        environment = application_environment()
+    except ValueError:
+        raise SystemExit("APP_ENV must be explicitly set to staging or production.") from None
+    if environment not in {"staging", "production"}:
+        raise SystemExit("Account lifecycle operations are permitted only in Staging or Production.")
+
     database_url = os.getenv("OPERATOR_DATABASE_URL", "").strip()
     if not database_url:
         raise SystemExit("OPERATOR_DATABASE_URL is required; never use DATABASE_URL or BOOTSTRAP_DATABASE_URL.")
@@ -65,7 +72,11 @@ def main() -> None:
             role = connection.execute(
                 text(
                     """
-                    SELECT session_user, r.rolsuper, r.rolbypassrls
+                    SELECT session_user, r.rolsuper, r.rolbypassrls, r.rolinherit,
+                           EXISTS (
+                               SELECT 1 FROM pg_auth_members AS m
+                               WHERE m.member = r.oid
+                           ) AS has_role_memberships
                     FROM pg_roles AS r
                     WHERE r.rolname = session_user
                     """
@@ -75,6 +86,8 @@ def main() -> None:
                 role["session_user"] != "vandal_operator"
                 or role["rolsuper"] is not False
                 or role["rolbypassrls"] is not True
+                or role["rolinherit"] is not False
+                or role["has_role_memberships"] is not False
             ):
                 raise SystemExit(
                     "Refusing operation: connect as the dedicated non-superuser vandal_operator role with BYPASSRLS."
