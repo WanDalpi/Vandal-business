@@ -58,6 +58,9 @@ def auth0_access_token():
 
 
 def test_live_auth0_access_token_is_accepted(auth0_access_token):
+    token_header = jwt.get_unverified_header(auth0_access_token)
+    assert token_header.get("alg") == "RS256"
+    assert token_header.get("kid")
     claims = require_authenticated_operator(
         HTTPAuthorizationCredentials(
             scheme="Bearer", credentials=auth0_access_token
