@@ -6,7 +6,7 @@ secrets are created by this change.
 ## Isolation requirements
 
 - Create a dedicated Auth0 **non-production tenant** and a dedicated API.
-- Use a unique API Identifier as the audience; do not reuse a production API.
+- Use a unique API Identifier as the audience; do not reuse a production API.\n- Configure the API to sign access tokens with RS256; verify that the tenant publishes the corresponding public signing key in JWKS.
 - Create a Machine-to-Machine application authorized only for that test API.
 - Grant only the client-credentials access needed to obtain an API access token.
 - Do not use production users, applications, signing keys, or customer data.
