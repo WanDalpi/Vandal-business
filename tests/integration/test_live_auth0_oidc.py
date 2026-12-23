@@ -5,6 +5,7 @@ never prints or persists the token or client secret.
 """
 import os
 import time
+from urllib.parse import urlsplit
 
 import jwt
 
@@ -36,10 +37,21 @@ def auth0_access_token():
 
         assert discovery.get("issuer") == issuer
         assert discovery.get("jwks_uri") == jwks_url
-        assert discovery.get("id_token_signing_alg_values_supported") is not None
+        # The client secret must never be sent to an endpoint advertised on a
+        # different origin by discovery metadata. Auth0's token endpoint must
+        # use HTTPS on the configured issuer host.
+        token_endpoint = discovery.get("token_endpoint")
+        assert isinstance(token_endpoint, str) and token_endpoint
+        issuer_parts = urlsplit(issuer)
+        token_parts = urlsplit(token_endpoint)
+        assert token_parts.scheme == "https"
+        assert token_parts.hostname == issuer_parts.hostname
+        assert token_parts.port in (None, 443)
+        assert token_parts.username is None and token_parts.password is None
+        assert not token_parts.query and not token_parts.fragment
 
         token_response = client.post(
-            discovery["token_endpoint"],
+            token_endpoint,
             data={
                 "grant_type": "client_credentials",
                 "client_id": client_id,
