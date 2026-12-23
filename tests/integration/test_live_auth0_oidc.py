@@ -67,7 +67,7 @@ def test_live_auth0_access_token_is_accepted(auth0_access_token):
     assert claims["sub"]
 
 
-def test_malformed_bearer_token_is_rejected():
+def test_malformed_bearer_token_is_rejected(auth0_access_token):
     with pytest.raises(HTTPException) as exc:
         require_authenticated_operator(
             HTTPAuthorizationCredentials(
