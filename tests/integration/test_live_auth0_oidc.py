@@ -4,6 +4,9 @@ The test deliberately obtains a short-lived M2M access token at runtime. It
 never prints or persists the token or client secret.
 """
 import os
+import time
+
+import jwt
 
 import httpx
 import pytest
@@ -72,6 +75,30 @@ def test_malformed_bearer_token_is_rejected(auth0_access_token):
         require_authenticated_operator(
             HTTPAuthorizationCredentials(
                 scheme="Bearer", credentials="not.a.valid.jwt"
+            )
+        )
+    assert exc.value.status_code == 401
+
+
+def test_removed_pre_rotation_key_is_rejected(auth0_access_token):
+    """Optional second phase; provide an unexpired pre-rotation token only at runtime."""
+    old_token = os.getenv("AUTH0_REVOKED_KEY_TOKEN", "").strip()
+    if not old_token:
+        pytest.skip("No ephemeral pre-rotation token supplied")
+
+    old_claims = jwt.decode(
+        old_token,
+        options={"verify_signature": False, "verify_exp": False},
+    )
+    assert old_claims.get("exp", 0) > time.time() + 30, (
+        "Pre-rotation token must still be unexpired; otherwise rejection "
+        "would not prove that the old signing key was removed"
+    )
+
+    with pytest.raises(HTTPException) as exc:
+        require_authenticated_operator(
+            HTTPAuthorizationCredentials(
+                scheme="Bearer", credentials=old_token
             )
         )
     assert exc.value.status_code == 401
