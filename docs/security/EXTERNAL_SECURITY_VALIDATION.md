@@ -98,3 +98,52 @@ Evidence required:
 ## Gate and sign-off
 
 A track is complete only when all required positive and negative tests pass and evidence is reviewed. Any provider limitation, data loss, hostname-validation bypass, unexpected token acceptance, or silent Redis eviction is a blocker. Do not weaken the `main-protection` ruleset to make a check green. Production readiness requires all four tracks plus the CodeQL gate to be green.
+
+
+## Provider research shortlist — 2026-12-23
+
+This is a documentation-based shortlist, not a provider selection or a live validation.
+The actual service plan, EU region, configured policy, and recovery behavior must be
+checked on the disposable staging instance before approval.
+
+| Candidate | Eviction / memory pressure | Persistence and recovery | TLS | Main caveat |
+|---|---|---|---|---|
+| **Upstash Redis** | Eviction is disabled by default; writes are rejected at the storage limit. Enabling eviction can remove keys from durable storage too. | Durable Storage is always enabled and writes are stored in memory and block storage. Paid plans add replication; daily backup retention is documented as 1 or 3 days. | TLS is always enabled. | Vendor describes its own storage/eviction model rather than exposing the same full Redis server configuration surface. Verify TCP client behavior, backup export/restore, RPO, and the chosen EU region. Disable Auto Upgrade unless spend limits are explicitly approved. |
+| **Aiven for Valkey** | No-eviction is the default; writes fail at maxmemory. | RDB persistence is on by default and snapshots are taken every 10 minutes by default; automatic backups run every 24 hours, with retention depending on plan. Recovery from a backup is possible; validate actual recovery time and RPO. | SSL is enabled by default. | Valkey is Redis-compatible, not Redis OSS itself. Verify library/command compatibility and exact backup retention/PITR entitlement on the selected plan. |
+| **Redis Cloud** | A selectable `no eviction` policy is available. | Paid Essentials supports AOF every second and snapshots; Pro supports AOF every write plus configurable snapshots. Remote backups: paid Essentials every 24 hours; Pro can be more frequent. | TLS is available on paid plans but is not enabled by default. | Free Essentials has no persistence and no TLS. Configure both explicitly; do not select a free tier for revocation/session state. |
+| **AWS ElastiCache for Valkey / Redis OSS** | Configure a custom parameter group with `maxmemory-policy=noeviction`; the default may be `volatile-lru`. | Durable Valkey clusters offer synchronous writes (acknowledged writes durable before reply) or asynchronous writes (up to 10 seconds may be lost). Snapshots can be stored in S3 and restored to a new cache. | TLS is supported; enable it explicitly for node-based replication groups. Serverless has in-transit encryption enabled. | Strongest control surface, but more operational complexity and likely a heavier fit for the first small staging deployment. Confirm region, pricing, IAM/networking and exact durable-cluster eligibility. |
+
+### Preliminary evaluation order
+
+1. **Upstash** — simplest first disposable experiment: always-on TLS, durable-storage design,
+   and write rejection instead of eviction by default. Do not equate its storage semantics
+   with a native Redis `maxmemory-policy`; prove behavior with the application client and
+   the actual plan.
+2. **Aiven for Valkey** — strong alternative when explicit server-side no-eviction,
+   visible RDB persistence, SSL defaults, and managed EU-region deployment are priorities.
+3. **Redis Cloud paid plan** — attractive if AOF durability and Redis-native controls are
+   important; reject Free Essentials for this workload.
+4. **AWS ElastiCache durable Valkey** — technically strongest control/durability options,
+   but defer until the product's scale and AWS operational requirements justify it.
+
+### Mandatory checks before selecting any provider
+
+- Verify an EU region close to the application (prefer Frankfurt if available on the
+  chosen plan) and confirm data-residency terms.
+- Inspect the effective eviction setting from the actual instance/configuration; do not
+  rely on a marketing page or an application-side assumption.
+- Fill the instance to a safe test threshold and prove writes fail without deleting
+  revocation keys; never run destructive memory-pressure tests on production.
+- Write unique sentinel keys, force a provider-supported restart/failover, and verify
+  exactly which acknowledged writes survive.
+- Perform a real backup restore into a separate disposable instance and measure RPO/RTO.
+- Test TLS with the real CA chain and hostname verification, plus negative tests for an
+  untrusted CA and hostname mismatch.
+- Check cost ceilings, storage limits, backup retention, support/SLA and whether automatic
+  plan upgrades can create unapproved spend.
+
+Documentation reviewed:
+- Upstash: eviction, durable storage, backup/restore, and TLS documentation.
+- Aiven: Valkey memory/persistence, backups, SSL, and recovery documentation.
+- Redis Cloud: eviction, persistence, remote backups, and TLS documentation.
+- AWS: ElastiCache durability, snapshots/restore, eviction and in-transit encryption documentation.
