@@ -13,6 +13,7 @@ import pytest
 from fastapi import HTTPException
 from fastapi.security import HTTPAuthorizationCredentials
 
+from app.security import token_revocation
 from app.security.oidc import require_authenticated_operator
 from app.security.rate_limit import close_rate_limit_client
 
@@ -78,8 +79,8 @@ def auth0_access_token():
     return access_token
 
 
-def test_live_auth0_rfc9068_token_is_accepted_and_malformed_token_rejected(
-    auth0_access_token,
+def test_live_auth0_rfc9068_token_and_revocation_fail_closed(
+    auth0_access_token, monkeypatch
 ):
     header = jwt.get_unverified_header(auth0_access_token)
     assert header.get("alg") == "RS256"
@@ -106,10 +107,28 @@ def test_live_auth0_rfc9068_token_is_accepted_and_malformed_token_rejected(
             scheme="Bearer",
             credentials="not.a.valid.jwt",
         )
-        with pytest.raises(HTTPException) as exc_info:
+        with pytest.raises(HTTPException) as malformed_error:
             await require_authenticated_operator(malformed)
-        assert exc_info.value.status_code == 401
+        assert malformed_error.value.status_code == 401
 
-        await close_rate_limit_client()
+        # A real Redis write/read proves that a revoked (iss, jti) token is denied.
+        await token_revocation.revoke_token(claims)
+        with pytest.raises(HTTPException) as revoked_error:
+            await require_authenticated_operator(credentials)
+        assert revoked_error.value.status_code == 401
 
-    asyncio.run(exercise())
+        # Simulate the shared revocation store becoming unavailable. Auth must fail closed.
+        def unavailable_revocation_store():
+            raise RuntimeError("simulated Redis outage")
+
+        monkeypatch.setattr(
+            token_revocation, "_get_redis", unavailable_revocation_store
+        )
+        with pytest.raises(HTTPException) as unavailable_error:
+            await require_authenticated_operator(credentials)
+        assert unavailable_error.value.status_code == 503
+
+    try:
+        asyncio.run(exercise())
+    finally:
+        asyncio.run(close_rate_limit_client())
