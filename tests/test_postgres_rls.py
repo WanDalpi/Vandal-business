@@ -91,6 +91,29 @@ def tenant_records():
                 token_hash="c" * 64, expires_at=datetime.now(timezone.utc) + timedelta(days=2),
             ),
         ])
+        db.add_all([
+            KnowledgeDocument(
+                id=knowledge_doc_a_id, company_id=company_a_id,
+                created_by_user_id=user_a_id, title="Tenant A knowledge",
+            ),
+            KnowledgeDocument(
+                id=knowledge_doc_b_id, company_id=company_b_id,
+                created_by_user_id=user_b_id, title="Tenant B knowledge",
+            ),
+        ])
+        db.flush()
+        db.add_all([
+            KnowledgeChunk(
+                company_id=company_a_id, document_id=knowledge_doc_a_id,
+                chunk_index=0, content="Private A facts", language="en",
+                embedding=[0.01] * 1536,
+            ),
+            KnowledgeChunk(
+                company_id=company_b_id, document_id=knowledge_doc_b_id,
+                chunk_index=0, content="Private B facts", language="en",
+                embedding=[0.02] * 1536,
+            ),
+        ])
         db.commit()
 
     yield {
@@ -1081,6 +1104,16 @@ def test_knowledge_documents_and_chunks_are_isolated_by_company_rls(tenant_recor
         assert [item.id for item in documents] == [tenant_records["knowledge_doc_a"]]
         assert [item.document_id for item in chunks] == [tenant_records["knowledge_doc_a"]]
         assert chunks[0].content == "Private A facts"
+
+        distance = KnowledgeChunk.embedding.cosine_distance([0.01] * 1536)
+        nearest = db.execute(
+            select(KnowledgeChunk, distance.label("distance"))
+            .where(KnowledgeChunk.company_id == tenant_records["company_a"])
+            .order_by(distance)
+            .limit(1)
+        ).one()
+        assert nearest[0].document_id == tenant_records["knowledge_doc_a"]
+        assert nearest.distance == pytest.approx(0.0, abs=1e-5)
         db.rollback()
     engine.dispose()
 
