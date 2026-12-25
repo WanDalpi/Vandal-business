@@ -41,6 +41,10 @@ def validate_redis_transport(redis_url: str) -> str:
     parsed = urlsplit(redis_url)
     if not parsed.hostname:
         raise ValueError("REDIS_URL must include a valid host.")
+    try:
+        parsed.port
+    except ValueError:
+        raise ValueError("REDIS_URL must include a valid port.") from None
     if parsed.scheme.lower() not in {"redis", "rediss"}:
         raise ValueError("REDIS_URL must use redis:// or rediss://.")
     if application_environment() in _TLS_REQUIRED_ENVIRONMENTS and parsed.scheme.lower() != "rediss":
