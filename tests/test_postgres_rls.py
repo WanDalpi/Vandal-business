@@ -1418,6 +1418,7 @@ def test_conversation_history_is_scoped_by_tenant_and_employee_creator(tenant_re
     owner_thread = uuid.uuid4()
     employee_thread = uuid.uuid4()
     foreign_thread = uuid.uuid4()
+    expired_thread = uuid.uuid4()
     with Session(admin_engine) as db:
         db.add_all([
             ConversationThread(
@@ -1434,6 +1435,11 @@ def test_conversation_history_is_scoped_by_tenant_and_employee_creator(tenant_re
                 id=foreign_thread, company_id=tenant_records["company_b"],
                 created_by_user_id=tenant_records["user_b"], title="Foreign conversation",
                 created_at=now, expires_at=now + timedelta(days=30),
+            ),
+            ConversationThread(
+                id=expired_thread, company_id=tenant_records["company_a"],
+                created_by_user_id=tenant_records["user_a"], title="Expired conversation",
+                created_at=now - timedelta(days=31), expires_at=now - timedelta(days=1),
             ),
         ])
         db.flush()
@@ -1461,6 +1467,7 @@ def test_conversation_history_is_scoped_by_tenant_and_employee_creator(tenant_re
             _set_context(db, user_id=tenant_records["user_a"], company_id=tenant_records["company_a"])
             visible = db.scalars(select(ConversationThread).order_by(ConversationThread.id)).all()
             assert {item.id for item in visible} == {owner_thread, employee_thread}
+            assert expired_thread not in {item.id for item in visible}
             db.rollback()
 
         with Session(app_engine) as db:
@@ -1475,6 +1482,7 @@ def test_conversation_history_is_scoped_by_tenant_and_employee_creator(tenant_re
             _set_context(db, user_id=tenant_records["admin"], company_id=tenant_records["company_a"])
             visible = db.scalars(select(ConversationThread)).all()
             assert {item.id for item in visible} == {owner_thread, employee_thread}
+            assert expired_thread not in {item.id for item in visible}
             assert db.scalars(
                 select(ConversationThread).where(ConversationThread.company_id == tenant_records["company_b"])
             ).all() == []
@@ -1491,16 +1499,31 @@ def test_conversation_history_is_scoped_by_tenant_and_employee_creator(tenant_re
             visible = db.scalars(select(ConversationThread)).all()
             assert [item.id for item in visible] == [foreign_thread]
             db.rollback()
+
+        # The database policy rejects a caller that tries to retain a thread
+        # beyond the one-year maximum even if it bypasses the application API.
+        with Session(app_engine) as db:
+            _set_context(db, user_id=tenant_records["user_a"], company_id=tenant_records["company_a"])
+            db.add(
+                ConversationThread(
+                    id=uuid.uuid4(), company_id=tenant_records["company_a"],
+                    created_by_user_id=tenant_records["user_a"], title="Over-retention attempt",
+                    created_at=now, expires_at=now + timedelta(days=366),
+                )
+            )
+            with pytest.raises(DBAPIError):
+                db.flush()
+            db.rollback()
     finally:
         with Session(admin_engine) as db:
             db.execute(
                 ConversationMessage.__table__.delete().where(
-                    ConversationMessage.thread_id.in_([owner_thread, employee_thread, foreign_thread])
+                    ConversationMessage.thread_id.in_([owner_thread, employee_thread, foreign_thread, expired_thread])
                 )
             )
             db.execute(
                 ConversationThread.__table__.delete().where(
-                    ConversationThread.id.in_([owner_thread, employee_thread, foreign_thread])
+                    ConversationThread.id.in_([owner_thread, employee_thread, foreign_thread, expired_thread])
                 )
             )
             db.commit()
