@@ -369,7 +369,6 @@ class BusinessMemoryFact(Base):
         ForeignKeyConstraint(
             ["supersedes_fact_id", "company_id"],
             ["business_memory_facts.id", "business_memory_facts.company_id"],
-            ondelete="RESTRICT",
             ondelete="CASCADE",
             name="fk_business_memory_facts_supersedes_company",
         ),
