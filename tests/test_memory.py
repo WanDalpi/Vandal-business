@@ -52,3 +52,21 @@ def test_summary_generation_rejects_empty_or_invalid_model_output(monkeypatch):
     monkeypatch.setattr("app.services.memory.OpenAI", FakeOpenAI)
     with pytest.raises(MemoryProviderError):
         create_conversation_summary([{"sequence": 1, "sender": "customer", "content": "Hello"}])
+
+
+def test_memory_fact_dates_require_timezone(monkeypatch):
+    from app.schemas.memory import BusinessMemoryFactCreate
+    from datetime import datetime, timezone
+
+    with pytest.raises(ValueError):
+        BusinessMemoryFactCreate(
+            fact_text="Fact",
+            category="service",
+            valid_from=datetime(2026, 12, 25),
+        )
+    payload = BusinessMemoryFactCreate(
+        fact_text="Fact",
+        category="service",
+        valid_from=datetime(2026, 12, 25, tzinfo=timezone.utc),
+    )
+    assert payload.valid_from.tzinfo is not None
