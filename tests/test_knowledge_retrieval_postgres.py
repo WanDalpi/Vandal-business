@@ -1,6 +1,7 @@
 """PostgreSQL integration coverage for tenant-scoped semantic retrieval."""
 import os
 import uuid
+from datetime import datetime, timezone
 
 import pytest
 from sqlalchemy import create_engine, text
@@ -54,6 +55,7 @@ def test_retrieve_knowledge_never_returns_a_closer_foreign_tenant_chunk(monkeypa
                 KnowledgeDocument(
                     id=document_archived_id, company_id=company_a_id, created_by_user_id=user_a_id,
                     title="Tenant A archived knowledge", status="archived",
+                    archived_at=datetime.now(timezone.utc), archived_by_user_id=user_a_id,
                 ),
             ])
             admin.flush()

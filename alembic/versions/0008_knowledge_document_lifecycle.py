@@ -130,6 +130,19 @@ def upgrade() -> None:
                 RAISE EXCEPTION 'Knowledge document identity fields are immutable'
                     USING ERRCODE = 'check_violation';
             END IF;
+            IF NEW.status IS DISTINCT FROM OLD.status THEN
+                IF NEW.status = 'archived'
+                   AND NEW.archived_by_user_id IS DISTINCT FROM
+                       nullif(current_setting('app.user_id', true), '')::uuid THEN
+                    RAISE EXCEPTION 'Archiving actor must match the authenticated user context'
+                        USING ERRCODE = 'check_violation';
+                END IF;
+                IF NEW.status = 'active'
+                   AND (NEW.archived_at IS NOT NULL OR NEW.archived_by_user_id IS NOT NULL) THEN
+                    RAISE EXCEPTION 'Restored documents cannot retain archive metadata'
+                        USING ERRCODE = 'check_violation';
+                END IF;
+            END IF;
             RETURN NEW;
         END;
         $$;
