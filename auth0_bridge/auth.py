@@ -8,10 +8,19 @@ from mcp.server.auth.provider import AccessToken, TokenVerifier
 
 
 _FORBIDDEN_JWT_HEADERS = {"jku", "jwk", "x5u", "crit"}
+_REQUIRED_RFC9068_CLAIMS = [
+    "exp",
+    "iat",
+    "iss",
+    "aud",
+    "sub",
+    "jti",
+    "client_id",
+]
 
 
 class Auth0JWTVerifier(TokenVerifier):
-    """Fail-closed RS256 verifier for one Auth0 issuer, API audience and client set."""
+    """Fail-closed RFC 9068 RS256 verifier for one Auth0 issuer and API."""
 
     def __init__(
         self,
@@ -60,23 +69,35 @@ class Auth0JWTVerifier(TokenVerifier):
                 audience=self.audience,
                 issuer=self.issuer,
                 leeway=30,
-                options={"require": ["exp", "iat", "iss", "aud", "sub"]},
+                options={"require": _REQUIRED_RFC9068_CLAIMS},
             )
-            azp = claims.get("azp")
-            claimed_client_id = claims.get("client_id")
-            if azp is not None and claimed_client_id is not None and azp != claimed_client_id:
+
+            client_id = claims.get("client_id")
+            token_id = claims.get("jti")
+            subject = claims.get("sub")
+            if (
+                not isinstance(client_id, str)
+                or not client_id
+                or client_id not in self.allowed_client_ids
+                or not isinstance(token_id, str)
+                or not token_id.strip()
+                or not isinstance(subject, str)
+                or not subject
+            ):
                 return None
-            client_id = azp or claimed_client_id
-            if not isinstance(client_id, str) or client_id not in self.allowed_client_ids:
+
+            # Auth0 may also emit azp. If present, it must agree with RFC 9068 client_id.
+            azp = claims.get("azp")
+            if azp is not None and azp != client_id:
                 return None
 
             raw_scope = claims.get("scope", "")
-            scopes = raw_scope.split() if isinstance(raw_scope, str) else []
+            if not isinstance(raw_scope, str):
+                return None
+            scopes = raw_scope.split()
             if "auth0:read" not in scopes:
                 return None
-            subject = claims.get("sub")
-            if not isinstance(subject, str) or not subject:
-                return None
+
             return AccessToken(
                 token=token,
                 client_id=client_id,
