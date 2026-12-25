@@ -126,8 +126,8 @@ The service is intentionally not deployable until all required environment value
 Non-secret configuration:
 
 - `AUTH0_BRIDGE_ISSUER`: exact Auth0 issuer, for example `https://YOUR_TENANT.eu.auth0.com/` (keep the trailing slash).
-- `AUTH0_BRIDGE_API_AUDIENCE`: identifier of a dedicated Auth0 API created for this bridge, not the Auth0 Management API audience.
 - `AUTH0_BRIDGE_PUBLIC_URL`: canonical public HTTPS MCP endpoint ending in `/mcp`.
+- `AUTH0_BRIDGE_API_AUDIENCE`: must exactly equal `AUTH0_BRIDGE_PUBLIC_URL`. Create the dedicated Auth0 API with this exact identifier; it is the audience ChatGPT requests via the MCP `resource` parameter, not the Auth0 Management API audience.
 - `AUTH0_BRIDGE_ALLOWED_CLIENT_IDS`: comma-separated allowlist containing only the dedicated ChatGPT OAuth application client ID(s).
 - `AUTH0_BRIDGE_MGMT_TOKEN_AUTH_METHOD`: `client_secret_basic` or `client_secret_post`, matching the dedicated Management API M2M application's configured token endpoint method.
 - `AUTH0_BRIDGE_MGMT_SCOPES`: optional space-separated allowlist; defaults to `read:clients read:resource_servers read:client_grants`. Add `read:logs` only if event diagnostics are explicitly needed. The client rejects every non-read scope and requests this exact scope set from Auth0.
@@ -145,6 +145,8 @@ The Management API M2M application and the ChatGPT OAuth application are two dif
 ## OAuth and ChatGPT compatibility gate
 
 ChatGPT custom MCP connections use the MCP OAuth authorization-code + PKCE flow and require protected-resource metadata, authorization-server discovery, a matching resource/audience, and a token that the MCP server verifies on every request. The SDK supplies the resource-server metadata/challenge plumbing; Auth0 remains the authorization server.
+
+**Auth0-specific compatibility gate:** ChatGPT sends the MCP resource identifier using RFC 8707's `resource` parameter. Auth0 historically used `audience`; its Resource Parameter Compatibility Profile must be enabled for the tenant so Auth0 maps the incoming `resource` to the access-token audience. Create the dedicated Auth0 API with an identifier exactly matching the MCP public URL. Do not change the tenant-wide Default Audience. This setting must be reviewed before enabling because it is a tenant-level configuration. If it is unavailable or not enabled, OAuth must not be considered ready.
 
 Before creating or changing any Auth0 application, verify the current ChatGPT connection's client-registration mode (pre-registered client, CIMD, or DCR) and confirm that the selected Auth0 tenant/application supports it. Do not guess callback URLs or enable broad redirects. The exact ChatGPT callback must be copied from its connection setup screen.
 
