@@ -1,10 +1,13 @@
 """Authenticated, read-only remote MCP surface for the Auth0 bridge."""
 from __future__ import annotations
+
 import os
 from urllib.parse import urlparse
+
 from pydantic import AnyHttpUrl
 from mcp.server.auth.settings import AuthSettings
-from mcp.server.fastmcp import FastMCP
+from mcp.server.mcpserver import MCPServer
+
 from auth0_bridge.auth import Auth0JWTVerifier
 from auth0_bridge.client import Auth0ReadOnlyClient
 
@@ -16,12 +19,18 @@ def _required(name: str) -> str:
     return value
 
 
-def create_server() -> FastMCP:
+def create_server() -> MCPServer:
     issuer = _required("AUTH0_BRIDGE_ISSUER")
     audience = _required("AUTH0_BRIDGE_API_AUDIENCE")
     public_url = _required("AUTH0_BRIDGE_PUBLIC_URL")
-    allowed_ids = {v.strip() for v in _required("AUTH0_BRIDGE_ALLOWED_CLIENT_IDS").split(",") if v.strip()}
-    parsed_issuer, parsed_public = urlparse(issuer), urlparse(public_url)
+    allowed_ids = {
+        value.strip()
+        for value in _required("AUTH0_BRIDGE_ALLOWED_CLIENT_IDS").split(",")
+        if value.strip()
+    }
+    parsed_issuer = urlparse(issuer)
+    parsed_public = urlparse(public_url)
+
     if parsed_issuer.scheme != "https" or not parsed_issuer.hostname:
         raise RuntimeError("AUTH0_BRIDGE_ISSUER must be an HTTPS Auth0 issuer URL.")
     if parsed_public.scheme != "https" or not parsed_public.hostname or parsed_public.path != "/mcp":
@@ -32,23 +41,37 @@ def create_server() -> FastMCP:
             "for Auth0's MCP resource-parameter profile."
         )
 
-    verifier = Auth0JWTVerifier(issuer=issuer, audience=audience, allowed_client_ids=allowed_ids)
+    verifier = Auth0JWTVerifier(
+        issuer=issuer,
+        audience=audience,
+        allowed_client_ids=allowed_ids,
+    )
     auth_settings = AuthSettings(
         issuer_url=AnyHttpUrl(issuer),
         resource_server_url=AnyHttpUrl(public_url),
         required_scopes=["auth0:read"],
     )
-    mcp = FastMCP(
+    mcp = MCPServer(
         "VANDAL Auth0 Read-only Bridge",
-        instructions="Read-only diagnostics for the dedicated Auth0 non-production tenant. Never reveal or modify credentials, keys, or tenant settings.",
-        token_verifier=verifier, auth=auth_settings,
-        stateless_http=True, json_response=True,
+        version="0.1.0",
+        instructions=(
+            "Read-only diagnostics for the dedicated Auth0 non-production tenant. "
+            "Never reveal or modify credentials, keys, or tenant settings."
+        ),
+        token_verifier=verifier,
+        auth=auth_settings,
     )
     management = Auth0ReadOnlyClient(
         domain=parsed_issuer.hostname,
         client_id=_required("AUTH0_BRIDGE_MGMT_CLIENT_ID"),
         client_secret=_required("AUTH0_BRIDGE_MGMT_CLIENT_SECRET"),
-        token_auth_method=os.getenv("AUTH0_BRIDGE_MGMT_TOKEN_AUTH_METHOD", "client_secret_basic"),
+        token_auth_method=os.getenv(
+            "AUTH0_BRIDGE_MGMT_TOKEN_AUTH_METHOD", "client_secret_basic"
+        ),
+        management_scopes=os.getenv(
+            "AUTH0_BRIDGE_MGMT_SCOPES",
+            "read:clients read:resource_servers read:client_grants",
+        ),
     )
 
     @mcp.tool()
@@ -67,12 +90,19 @@ def create_server() -> FastMCP:
         return management.list_client_grants(client_id)
 
     @mcp.tool()
-    def auth0_list_recent_auth_events(client_id: str, since: str, limit: int = 20) -> list[dict]:
+    def auth0_list_recent_auth_events(
+        client_id: str, since: str, limit: int = 20
+    ) -> list[dict]:
         """Read redacted authentication event metadata from the last seven days."""
         return management.list_recent_auth_events(client_id, since, limit=limit)
 
     return mcp
 
 
-# Importing the ASGI app without deployment configuration fails closed.
-app = create_server().streamable_http_app()
+# Required values are injected only by the isolated runtime's secret manager.
+# Missing configuration prevents the ASGI application from starting.
+app = create_server().streamable_http_app(
+    json_response=True,
+    stateless_http=True,
+    host="0.0.0.0",
+)
