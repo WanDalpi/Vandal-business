@@ -205,6 +205,11 @@ def add_company_member(
         is_active=True,
     )
     db.add(membership)
+    response = MemberResponse(
+        user_id=membership.user_id,
+        role=membership.role,
+        active=membership.is_active,
+    )
     _commit_membership_and_audit(
         db,
         AuditEvent(
@@ -216,7 +221,8 @@ def add_company_member(
             details={"role": payload.role, "active": True},
         ),
     )
-    return MemberResponse(user_id=membership.user_id, role=membership.role, active=membership.is_active)
+    # Build the response before commit expires ORM state and transaction-local RLS context.
+    return response
 
 
 @app.patch(
@@ -275,6 +281,11 @@ def update_company_member(
 
     target.role = new_role
     target.is_active = new_active
+    response = MemberResponse(
+        user_id=target.user_id,
+        role=target.role,
+        active=target.is_active,
+    )
     _commit_membership_and_audit(
         db,
         AuditEvent(
@@ -291,7 +302,8 @@ def update_company_member(
             },
         ),
     )
-    return MemberResponse(user_id=target.user_id, role=target.role, active=target.is_active)
+    # Do not lazy-load an expired ORM row after the transaction-local RLS context ends.
+    return response
 
 
 @app.get("/api/companies/{company_id}/audit-events")
