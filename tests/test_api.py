@@ -1954,3 +1954,107 @@ def test_draft_reply_uses_retrieved_company_knowledge(monkeypatch):
     assert response.json()["knowledge_sources"][0]["document_id"] == source.document_id
     assert response.json()["requires_human_approval"] is True
     assert response.json()["sent"] is False
+
+
+def test_draft_reply_persists_and_reuses_tenant_scoped_conversation_history(monkeypatch):
+    from app.schemas.employee import EmployeeDraft
+
+    monkeypatch.setenv("OPENAI_API_KEY", "test-key")
+    captured_histories = []
+
+    monkeypatch.setattr("app.main.retrieve_knowledge", lambda *args, **kwargs: [])
+
+    def fake_draft(**kwargs):
+        captured_histories.append(kwargs.get("conversation_history", []))
+        return EmployeeDraft(
+            understanding="Customer asks about an appointment.",
+            suggested_reply="We will confirm the appointment.",
+            operator_note="Review the schedule.",
+            missing_information=[],
+            risk_flags=[],
+        )
+
+    monkeypatch.setattr("app.main.create_employee_draft", fake_draft)
+
+    first = request(
+        "POST",
+        "/api/draft-reply",
+        json={"customer_message": "Can I book Tuesday?"},
+    )
+    assert first.status_code == 200
+    conversation_id = first.json()["conversation_id"]
+    assert conversation_id
+    assert captured_histories[0] == []
+
+    second = request(
+        "POST",
+        "/api/draft-reply",
+        json={
+            "customer_message": "What about Wednesday instead?",
+            "conversation_id": conversation_id,
+        },
+    )
+    assert second.status_code == 200
+    assert second.json()["conversation_id"] == conversation_id
+    assert len(captured_histories[1]) == 2
+    assert captured_histories[1][0]["role"] == "customer"
+    assert captured_histories[1][0]["content"] == "Can I book Tuesday?"
+
+    listing = request("GET", f"/api/companies/{TEST_COMPANY_ID}/conversations")
+    assert listing.status_code == 200
+    assert len(listing.json()) == 1
+    assert listing.json()[0]["message_count"] == 4
+
+    detail = request(
+        "GET",
+        f"/api/companies/{TEST_COMPANY_ID}/conversations/{conversation_id}",
+    )
+    assert detail.status_code == 200
+    assert [item["sender_type"] for item in detail.json()["messages"]] == [
+        "customer", "assistant", "customer", "assistant"
+    ]
+
+
+def test_employee_cannot_read_another_members_conversation(monkeypatch):
+    from uuid import uuid4
+    from app.db.models import User, Membership
+    from app.schemas.employee import EmployeeDraft
+
+    monkeypatch.setenv("OPENAI_API_KEY", "test-key")
+    monkeypatch.setattr("app.main.retrieve_knowledge", lambda *args, **kwargs: [])
+    monkeypatch.setattr(
+        "app.main.create_employee_draft",
+        lambda **kwargs: EmployeeDraft(
+            understanding="Private inquiry.",
+            suggested_reply="We will follow up.",
+            operator_note="Review privately.",
+            missing_information=[],
+            risk_flags=[],
+        ),
+    )
+    employee_id = uuid4()
+    with TEST_SESSION_FACTORY() as db:
+        db.add(User(issuer=TEST_ISSUER, subject="auth0|conversation-employee", status="active", id=employee_id))
+        db.add(Membership(user_id=employee_id, company_id=TEST_COMPANY_ID, role="employee", is_active=True))
+        db.commit()
+
+    owner_turn = request(
+        "POST",
+        "/api/draft-reply",
+        json={"customer_message": "Private owner inquiry"},
+    )
+    conversation_id = owner_turn.json()["conversation_id"]
+    employee_token = make_token(sub="auth0|conversation-employee")
+    hidden = request(
+        "GET",
+        f"/api/companies/{TEST_COMPANY_ID}/conversations/{conversation_id}",
+        token=employee_token,
+    )
+    assert hidden.status_code == 404
+    listing = request(
+        "GET",
+        f"/api/companies/{TEST_COMPANY_ID}/conversations",
+        token=employee_token,
+    )
+    assert listing.status_code == 200
+    assert listing.json() == []
