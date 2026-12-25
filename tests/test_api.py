@@ -1804,6 +1804,20 @@ def test_secure_text_upload_stores_private_file_and_downloads_as_attachment(monk
     assert updated_download.status_code == 200
     assert updated_download.content == updated_raw
 
+    restored = request(
+        "POST",
+        f"/api/companies/{TEST_COMPANY_ID}/knowledge/documents/{document_id}/versions/1/restore",
+    )
+    assert restored.status_code == 201
+    assert restored.json()["version_number"] == 3
+    assert restored.json()["source_type"] == "file_upload"
+    restored_download = request(
+        "GET",
+        f"/api/companies/{TEST_COMPANY_ID}/knowledge/documents/{document_id}/versions/3/file",
+    )
+    assert restored_download.status_code == 200
+    assert restored_download.content == raw
+
     employee_id = uuid4()
     with TEST_SESSION_FACTORY() as db:
         db.add(User(issuer=TEST_ISSUER, subject="auth0|file-employee-test", status="active", id=employee_id))
