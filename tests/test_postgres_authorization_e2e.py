@@ -232,10 +232,7 @@ def test_draft_and_summary_restore_rls_context_after_model_calls(two_tenants, mo
             "POST",
             "/api/draft-reply",
             two_tenants["token_a"],
-            json={
-                "company_id": str(two_tenants["company_a"]),
-                "customer_message": "Can you come next week?",
-            },
+            json={"customer_message": "Can you come next week?"},
         )
         assert first.status_code == 200, first.text
         conversation_id = first.json()["conversation_id"]
@@ -253,7 +250,6 @@ def test_draft_and_summary_restore_rls_context_after_model_calls(two_tenants, mo
             "/api/draft-reply",
             two_tenants["token_a"],
             json={
-                "company_id": str(two_tenants["company_a"]),
                 "conversation_id": conversation_id,
                 "customer_message": "What about Wednesday?",
             },
