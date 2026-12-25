@@ -17,6 +17,7 @@
 - `users`: immutable UUID; exact external issuer and subject with a unique constraint; active/disabled status; mutable email/display-name metadata.
 - `companies`: company profile and verified business facts.
 - `memberships`: user/company relationship, active state, and one server-managed role (`owner`, `admin`, `employee`).
+- `audit_events`: append-only company-scoped event history, actor, event type, optional target reference, and deliberately allowlisted metadata.
 - PostgreSQL is the intended deployment database. SQLAlchemy 2.x handles persistence and Alembic owns schema migrations.
 - The API fails closed when `DATABASE_URL` is missing or uses an unsupported driver.
 - Bootstrap creates the first owner only while the users table is empty, from a trusted operator environment with an interactive confirmation. No public registration or bootstrap endpoint exists.
@@ -47,9 +48,9 @@ The permission mapping is centralized in `app/security/authorization.py`:
 
 Company access is checked in the application layer on every current company-scoped endpoint. The draft endpoint accepts no caller-supplied company facts; it uses the profile of the authorized company. There is no persistent customer record, conversation store, or background-job tenant data yet.
 
-The RLS implementation on this branch enables and forces PostgreSQL Row-Level Security on `companies` and `memberships`. After the verified internal user is loaded, the API sets transaction-local `app.user_id`; after an active membership is resolved, it sets transaction-local `app.company_id`. These settings use PostgreSQL `set_config(..., true)` and are scoped to the current transaction. Missing context denies tenant table access. The runtime database role must be a non-superuser, non-owner role with `NOBYPASSRLS`. RLS supplements rather than replaces application-level authorization. Any future tenant-owned table must include a non-null company foreign key and be covered by cross-tenant read/write tests.
+PostgreSQL RLS is enabled and forced on `companies`, `memberships`, and `audit_events`. The API sets transaction-local `app.user_id` after resolving the verified internal user and `app.company_id` after resolving active membership. Audit-event reads are limited to the selected company; inserts must match both selected company and authenticated actor; no runtime update/delete policies exist. The runtime database role must be a non-superuser, non-owner role with `NOBYPASSRLS`. RLS supplements rather than replaces application-level authorization. These transaction settings are application-controlled context and do not make a compromised application process or arbitrary SQL execution safe.
 
-The PostgreSQL 16 integration workflow passed on 2026-12-22 (49 tests passed). It verified migration upgrade/downgrade/upgrade, a non-superuser/non-owner `NOBYPASSRLS` runtime role, and cross-tenant read/write denial tests. This is CI evidence for the tested schema and code path, not a production deployment or a complete security certification.
+The PostgreSQL 16 integration workflow passed on 2026-12-22 for the RLS foundation (49 tests). The audit-event extension is a new, unverified change and must pass its own PostgreSQL integration workflow before it is treated as verified.
 
 ## Human approval and AI boundary
 
@@ -60,9 +61,9 @@ The PostgreSQL 16 integration workflow passed on 2026-12-22 (49 tests passed). I
 
 ## Remaining security work before Staging
 
-1. Confirm the PostgreSQL CI run passes, including migration upgrade/downgrade/upgrade and RLS negative tests.
-2. Add audited admin workflows for account disablement, invitations, membership and role changes.
-3. Add rate limiting, abuse controls, audit events, secret rotation, monitoring, retention/deletion, encryption and backup/restore procedures.
+1. Verify the audit-event migration and PostgreSQL RLS tests.
+2. Implement audited admin workflows for account disablement, invitations, membership and role changes.
+3. Add rate limiting, abuse controls, secret rotation, monitoring, retention/deletion, encryption and backup/restore procedures.
 4. Validate live OIDC provider configuration and Staging operations with synthetic data.
 5. Obtain explicit approval before provisioning any hosted database or deploying Staging.
 

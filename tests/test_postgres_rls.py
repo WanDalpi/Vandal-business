@@ -2,11 +2,11 @@ import os
 import uuid
 
 import pytest
-from sqlalchemy import create_engine, func, select, text, update
+from sqlalchemy import create_engine, func, select, text, update, delete
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 
-from app.db.models import Company, Membership, User
+from app.db.models import AuditEvent, Company, Membership, User
 
 
 ADMIN_URL = os.getenv("MIGRATION_DATABASE_URL", "").strip()
@@ -25,6 +25,8 @@ def tenant_records():
     user_a_id = uuid.uuid4()
     user_b_id = uuid.uuid4()
     coworker_id = uuid.uuid4()
+    audit_a_id = uuid.uuid4()
+    audit_b_id = uuid.uuid4()
 
     with Session(admin_engine) as db:
         company_a = Company(
@@ -52,6 +54,16 @@ def tenant_records():
             Membership(user_id=user_a_id, company_id=company_a_id, role="owner", is_active=True),
             Membership(user_id=coworker_id, company_id=company_a_id, role="employee", is_active=True),
             Membership(user_id=user_b_id, company_id=company_b_id, role="owner", is_active=True),
+            AuditEvent(
+                id=audit_a_id, company_id=company_a_id, actor_user_id=user_a_id,
+                event_type="test.seeded", target_type="company", target_id=str(company_a_id),
+                details={"fixture": True},
+            ),
+            AuditEvent(
+                id=audit_b_id, company_id=company_b_id, actor_user_id=user_b_id,
+                event_type="test.seeded", target_type="company", target_id=str(company_b_id),
+                details={"fixture": True},
+            ),
         ])
         db.commit()
 
@@ -60,9 +72,12 @@ def tenant_records():
         "company_b": company_b_id,
         "user_a": user_a_id,
         "user_b": user_b_id,
+        "audit_a": audit_a_id,
+        "audit_b": audit_b_id,
     }
 
     with Session(admin_engine) as db:
+        db.execute(AuditEvent.__table__.delete().where(AuditEvent.company_id.in_([company_a_id, company_b_id])))
         db.execute(
             Membership.__table__.delete().where(
                 Membership.company_id.in_([company_a_id, company_b_id])
@@ -102,6 +117,7 @@ def test_rls_denies_access_without_context_and_isolates_users(tenant_records):
     with Session(engine) as db:
         assert db.scalars(select(Membership)).all() == []
         assert db.scalars(select(Company)).all() == []
+        assert db.scalars(select(AuditEvent)).all() == []
 
         _set_context(db, user_id=tenant_records["user_a"])
         memberships = db.scalars(select(Membership)).all()
@@ -163,4 +179,84 @@ def test_rls_rejects_insert_outside_selected_tenant(tenant_records):
         with pytest.raises(DBAPIError):
             db.flush()
         db.rollback()
+    engine.dispose()
+
+
+def test_audit_events_are_tenant_scoped_and_append_only(tenant_records):
+    engine = create_engine(APP_URL)
+    with Session(engine) as db:
+        _set_context(
+            db,
+            user_id=tenant_records["user_a"],
+            company_id=tenant_records["company_a"],
+        )
+        visible = db.scalars(select(AuditEvent)).all()
+        assert [event.id for event in visible] == [tenant_records["audit_a"]]
+
+        changed = db.execute(
+            update(AuditEvent)
+            .where(AuditEvent.id == tenant_records["audit_a"])
+            .values(event_type="audit.tampered")
+        )
+        assert changed.rowcount == 0
+
+        removed = db.execute(
+            delete(AuditEvent).where(AuditEvent.id == tenant_records["audit_a"])
+        )
+        assert removed.rowcount == 0
+        db.rollback()
+    engine.dispose()
+
+
+def test_audit_event_insert_requires_selected_company_and_authenticated_actor(tenant_records):
+    engine = create_engine(APP_URL)
+    with Session(engine) as db:
+        _set_context(
+            db,
+            user_id=tenant_records["user_a"],
+            company_id=tenant_records["company_a"],
+        )
+        db.add(
+            AuditEvent(
+                company_id=tenant_records["company_a"],
+                actor_user_id=tenant_records["user_b"],
+                event_type="membership.role_changed",
+                details={"role": "admin"},
+            )
+        )
+        with pytest.raises(DBAPIError):
+            db.flush()
+        db.rollback()
+
+        _set_context(
+            db,
+            user_id=tenant_records["user_a"],
+            company_id=tenant_records["company_a"],
+        )
+        db.add(
+            AuditEvent(
+                company_id=tenant_records["company_b"],
+                actor_user_id=tenant_records["user_a"],
+                event_type="membership.role_changed",
+                details={"role": "admin"},
+            )
+        )
+        with pytest.raises(DBAPIError):
+            db.flush()
+        db.rollback()
+
+        _set_context(
+            db,
+            user_id=tenant_records["user_a"],
+            company_id=tenant_records["company_a"],
+        )
+        db.add(
+            AuditEvent(
+                company_id=tenant_records["company_a"],
+                actor_user_id=tenant_records["user_a"],
+                event_type="membership.role_changed",
+                details={"role": "admin"},
+            )
+        )
+        db.commit()
     engine.dispose()
