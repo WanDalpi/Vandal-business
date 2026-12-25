@@ -1,0 +1,98 @@
+import os
+from functools import lru_cache
+from urllib.parse import urlparse
+
+import jwt
+from fastapi import Depends, HTTPException, status
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from jwt import PyJWKClient
+from jwt.exceptions import PyJWKClientConnectionError, PyJWKClientError, PyJWTError
+
+bearer_scheme = HTTPBearer(auto_error=False)
+_ALLOWED_ALGORITHMS = ["RS256"]
+_REQUIRED_CLAIMS = ["exp", "iss", "aud", "sub"]
+
+
+@lru_cache(maxsize=4)
+def _jwks_client(jwks_url: str) -> PyJWKClient:
+    return PyJWKClient(
+        jwks_url,
+        cache_keys=True,
+        cache_jwk_set=True,
+        lifespan=300,
+        timeout=5,
+    )
+
+
+def _oidc_settings() -> tuple[str, str, str]:
+    issuer = os.getenv("OIDC_ISSUER", "").strip()
+    audience = os.getenv("OIDC_AUDIENCE", "").strip()
+    jwks_url = os.getenv("OIDC_JWKS_URL", "").strip()
+
+    if not issuer or not audience or not jwks_url:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Authentication is not configured.",
+        )
+
+    issuer_parts = urlparse(issuer)
+    jwks_parts = urlparse(jwks_url)
+    if (
+        issuer_parts.scheme != "https"
+        or not issuer_parts.netloc
+        or issuer_parts.username
+        or issuer_parts.password
+        or issuer_parts.query
+        or issuer_parts.fragment
+        or jwks_parts.scheme != "https"
+        or not jwks_parts.netloc
+        or jwks_parts.username
+        or jwks_parts.password
+        or jwks_parts.query
+        or jwks_parts.fragment
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Authentication is not configured.",
+        )
+
+    return issuer, audience, jwks_url
+
+
+def require_authenticated_operator(
+    credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
+) -> dict:
+    if credentials is None or credentials.scheme.lower() != "bearer":
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Authentication required.",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+
+    issuer, audience, jwks_url = _oidc_settings()
+    token = credentials.credentials
+
+    try:
+        signing_key = _jwks_client(jwks_url).get_signing_key_from_jwt(token)
+        claims = jwt.decode(
+            token,
+            signing_key.key,
+            algorithms=_ALLOWED_ALGORITHMS,
+            issuer=issuer,
+            audience=audience,
+            leeway=30,
+            options={"require": _REQUIRED_CLAIMS},
+        )
+    except PyJWKClientConnectionError:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Identity provider is temporarily unavailable.",
+        ) from None
+    except (PyJWKClientError, PyJWTError, ValueError, TypeError):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid access token.",
+            headers={"WWW-Authenticate": "Bearer"},
+        ) from None
+
+    return claims
