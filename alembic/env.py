@@ -11,13 +11,13 @@ config = context.config
 if config.config_file_name is not None:
     fileConfig(config.config_file_name)
 
-database_url = os.getenv("DATABASE_URL", "").strip()
+database_url = os.getenv("MIGRATION_DATABASE_URL", "").strip()
 if not database_url:
-    raise RuntimeError("DATABASE_URL is required to run database migrations.")
+    raise RuntimeError("MIGRATION_DATABASE_URL is required to run database migrations; never use the runtime DATABASE_URL.")
 try:
     validated_database_url = validate_database_transport(database_url)
 except (ValueError, TypeError) as exc:
-    raise RuntimeError("DATABASE_URL does not meet the configured transport-security policy.") from exc
+    raise RuntimeError("MIGRATION_DATABASE_URL does not meet the configured transport-security policy.") from exc
 config.set_main_option(
     "sqlalchemy.url",
     validated_database_url.render_as_string(hide_password=False).replace("%", "%%"),
