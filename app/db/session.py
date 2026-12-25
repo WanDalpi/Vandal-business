@@ -4,7 +4,6 @@ from collections.abc import Generator
 
 from fastapi import HTTPException, status
 from sqlalchemy import create_engine
-from sqlalchemy.engine import make_url
 from sqlalchemy.exc import ArgumentError
 from sqlalchemy.orm import Session, sessionmaker
 
