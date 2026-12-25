@@ -330,9 +330,6 @@ def propose_business_memory_fact(
     effective_valid_from = payload.valid_from or now
     if payload.valid_until is not None and payload.valid_until <= effective_valid_from:
         raise HTTPException(status_code=422, detail="valid_until must be later than valid_from.")
-    if effective_valid_from >= expires_at:
-        raise HTTPException(status_code=422, detail="valid_from must be earlier than the memory retention expiry.")
-
     if payload.supersedes_fact_id is not None:
         old_fact = db.scalar(
             select(BusinessMemoryFact).where(
@@ -343,6 +340,10 @@ def propose_business_memory_fact(
         )
         if old_fact is None:
             raise HTTPException(status_code=404, detail="Approved fact to supersede was not found.")
+        expires_at = min(expires_at, _as_utc(old_fact.expires_at))
+
+    if effective_valid_from >= expires_at:
+        raise HTTPException(status_code=422, detail="valid_from must be earlier than the memory retention expiry.")
 
     fact = BusinessMemoryFact(
         id=uuid4(),
