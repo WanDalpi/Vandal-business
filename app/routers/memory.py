@@ -197,12 +197,15 @@ def list_conversation_summaries(
         user=current_user, role=membership.role,
     ) is None:
         raise HTTPException(status_code=404, detail="Conversation not found.")
+    summary_filters = [
+        ConversationSummary.company_id == company.id,
+        ConversationSummary.conversation_id == conversation_id,
+    ]
+    if membership.role == "employee":
+        summary_filters.append(ConversationSummary.status == "approved")
     summaries = db.scalars(
         select(ConversationSummary)
-        .where(
-            ConversationSummary.company_id == company.id,
-            ConversationSummary.conversation_id == conversation_id,
-        )
+        .where(*summary_filters)
         .order_by(ConversationSummary.created_at.desc())
     ).all()
     return [_summary_response(item) for item in summaries]
@@ -364,18 +367,21 @@ def list_business_memory_facts(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    company, _membership = require_company_permission(
+    company, membership = require_company_permission(
         db=db, user=current_user, company_id=company_id, permission="conversation:read"
     )
     now = datetime.now(timezone.utc)
-    facts = db.scalars(
-        select(BusinessMemoryFact)
-        .where(
-            BusinessMemoryFact.company_id == company.id,
+    fact_filters = [
+        BusinessMemoryFact.company_id == company.id,
             BusinessMemoryFact.expires_at > now,
             BusinessMemoryFact.valid_from <= now,
             (BusinessMemoryFact.valid_until.is_(None) | (BusinessMemoryFact.valid_until > now)),
-        )
+    ]
+    if membership.role == "employee":
+        fact_filters.append(BusinessMemoryFact.status == "approved")
+    facts = db.scalars(
+        select(BusinessMemoryFact)
+        .where(*fact_filters)
         .order_by(BusinessMemoryFact.created_at.desc())
         .limit(limit)
     ).all()
