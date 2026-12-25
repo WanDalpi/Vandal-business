@@ -1,0 +1,73 @@
+"""Authenticated, read-only remote MCP surface for the Auth0 bridge."""
+from __future__ import annotations
+import os
+from urllib.parse import urlparse
+from pydantic import AnyHttpUrl
+from mcp.server.auth.settings import AuthSettings
+from mcp.server.fastmcp import FastMCP
+from auth0_bridge.auth import Auth0JWTVerifier
+from auth0_bridge.client import Auth0ReadOnlyClient
+
+
+def _required(name: str) -> str:
+    value = os.getenv(name, "").strip()
+    if not value:
+        raise RuntimeError(f"Required bridge setting is missing: {name}")
+    return value
+
+
+def create_server() -> FastMCP:
+    issuer = _required("AUTH0_BRIDGE_ISSUER")
+    audience = _required("AUTH0_BRIDGE_API_AUDIENCE")
+    public_url = _required("AUTH0_BRIDGE_PUBLIC_URL")
+    allowed_ids = {v.strip() for v in _required("AUTH0_BRIDGE_ALLOWED_CLIENT_IDS").split(",") if v.strip()}
+    parsed_issuer, parsed_public = urlparse(issuer), urlparse(public_url)
+    if parsed_issuer.scheme != "https" or not parsed_issuer.hostname:
+        raise RuntimeError("AUTH0_BRIDGE_ISSUER must be an HTTPS Auth0 issuer URL.")
+    if parsed_public.scheme != "https" or not parsed_public.hostname or parsed_public.path != "/mcp":
+        raise RuntimeError("AUTH0_BRIDGE_PUBLIC_URL must be the canonical HTTPS /mcp URL.")
+
+    verifier = Auth0JWTVerifier(issuer=issuer, audience=audience, allowed_client_ids=allowed_ids)
+    auth_settings = AuthSettings(
+        issuer_url=AnyHttpUrl(issuer),
+        resource_server_url=AnyHttpUrl(public_url),
+        required_scopes=["auth0:read"],
+    )
+    mcp = FastMCP(
+        "VANDAL Auth0 Read-only Bridge",
+        instructions="Read-only diagnostics for the dedicated Auth0 non-production tenant. Never reveal or modify credentials, keys, or tenant settings.",
+        token_verifier=verifier, auth=auth_settings,
+        stateless_http=True, json_response=True,
+    )
+    management = Auth0ReadOnlyClient(
+        domain=parsed_issuer.hostname,
+        client_id=_required("AUTH0_BRIDGE_MGMT_CLIENT_ID"),
+        client_secret=_required("AUTH0_BRIDGE_MGMT_CLIENT_SECRET"),
+        token_auth_method=os.getenv("AUTH0_BRIDGE_MGMT_TOKEN_AUTH_METHOD", "client_secret_basic"),
+    )
+
+    @mcp.tool()
+    def auth0_get_application_summary(client_id: str) -> dict:
+        """Read safe, non-secret settings for one Auth0 application by client ID."""
+        return management.get_application_summary(client_id)
+
+    @mcp.tool()
+    def auth0_list_resource_servers() -> list[dict]:
+        """List safe metadata for Auth0 APIs/resource servers in the dev tenant."""
+        return management.list_resource_servers()
+
+    @mcp.tool()
+    def auth0_list_client_grants(client_id: str) -> list[dict]:
+        """Read API audiences and scopes granted to one Auth0 application."""
+        return management.list_client_grants(client_id)
+
+    @mcp.tool()
+    def auth0_list_recent_auth_events(client_id: str, since: str, limit: int = 20) -> list[dict]:
+        """Read redacted authentication event metadata from the last seven days."""
+        return management.list_recent_auth_events(client_id, since, limit=limit)
+
+    return mcp
+
+
+# Importing the ASGI app without deployment configuration fails closed.
+app = create_server().streamable_http_app()
