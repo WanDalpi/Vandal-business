@@ -95,7 +95,7 @@ def retrieve_knowledge(
 ) -> list[KnowledgeSearchHit]:
     """Retrieve sufficiently relevant passages only from the authorized company.
 
-    The default relevance cutoff is a conservative starting point, not a
+    The default relevance cutoff is a provisional, uncalibrated starting point, not a
     production calibration claim. Tune it against a representative evaluation
     set before enabling customer-facing use.
     """
