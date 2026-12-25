@@ -30,7 +30,6 @@ class User(Base):
     email: Mapped[str | None] = mapped_column(String(320), nullable=True)
     display_name: Mapped[str | None] = mapped_column(String(160), nullable=True)
     status: Mapped[str] = mapped_column(String(16), nullable=False, default="active")
-    current_version_number: Mapped[int] = mapped_column(nullable=False, default=1)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utc_now)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utc_now, onupdate=utc_now)
     token_valid_after: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
@@ -167,6 +166,7 @@ class KnowledgeDocument(Base):
     title: Mapped[str] = mapped_column(String(200), nullable=False)
     source_type: Mapped[str] = mapped_column(String(32), nullable=False, default="manual_text")
     status: Mapped[str] = mapped_column(String(16), nullable=False, default="active")
+    current_version_number: Mapped[int] = mapped_column(nullable=False, default=1)
     current_version_number: Mapped[int] = mapped_column(nullable=False, default=1)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utc_now)
     updated_at: Mapped[datetime] = mapped_column(
