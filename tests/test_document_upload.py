@@ -150,6 +150,6 @@ def test_clamav_fragmented_response_is_read_until_terminator(monkeypatch):
 
 
 def test_clamav_malformed_not_ok_status_fails_closed(monkeypatch):
-    _fake_clamd(monkeypatch, b"stream: NOT OK\\0")
+    _fake_clamd(monkeypatch, b"stream: NOT OK\0")
     with pytest.raises(MalwareScannerUnavailable):
         scan_with_clamav(b"scanner returned an invalid status")
