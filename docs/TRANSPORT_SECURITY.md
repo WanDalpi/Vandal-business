@@ -10,7 +10,7 @@ Set `APP_ENV` explicitly to one of `development`, `test`, `staging`, or
 `production`. Unknown values fail closed.
 
 - `development` and `test`: local service URLs may use plaintext where needed.
-- The same PostgreSQL policy is enforced by Alembic before schema migrations.
+- The same PostgreSQL policy is enforced by Alembic before schema migrations and by the one-time bootstrap-owner command through its shared database session factory.
 - `staging` and `production`: PostgreSQL must use
   `postgresql+psycopg://...?...sslmode=verify-full`; Redis must use
   `rediss://...`.
