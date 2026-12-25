@@ -39,6 +39,8 @@ jobs:
             --file Dockerfile.auth0-bridge \
             --tag vandal-auth0-bridge:${{ github.sha }} \
             .
+          image_user=$(docker image inspect --format '{{.Config.User}}' vandal-auth0-bridge:${{ github.sha }})
+          test "$image_user" = "10001:10001"
       - name: Smoke-test startup and unauthenticated denial
         run: |
           docker run --detach --rm \
