@@ -59,10 +59,12 @@ def scan_with_clamav(data: bytes) -> None:
             response = bytes(response_bytes).split(b"\0", 1)[0].decode("utf-8", "replace")
     except Exception as exc:
         raise MalwareScannerUnavailable("Malware scanner is unavailable; upload is blocked.") from exc
-    if "FOUND" in response:
+    response = response.strip()
+    if response == "stream: OK":
+        return
+    if response.startswith("stream: ") and response.endswith(" FOUND"):
         raise MalwareDetected("Malware was detected; upload rejected.")
-    if "OK" not in response:
-        raise MalwareScannerUnavailable("Malware scanner returned an invalid response; upload is blocked.")
+    raise MalwareScannerUnavailable("Malware scanner returned an invalid response; upload is blocked.")
 
 
 def _safe_filename(filename: str | None) -> str:
