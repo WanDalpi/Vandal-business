@@ -213,3 +213,16 @@ Before deploying, the owner must confirm access to a Google Cloud project with b
 5. Deploy one staging revision with no production credentials and no Auth0 write scopes.
 6. Verify unauthenticated requests receive an OAuth challenge and cannot invoke tools; verify an approved test client can invoke only the four read tools.
 7. Only after these checks, proceed to the separate ChatGPT OAuth application and connector setup.
+
+
+## Auth0-native MCP options reviewed
+
+On 25 December 2026, the official Auth0 Python MCP helper package `auth0-ai-mcp` is published as pre-release `1.0.0b0`; its PyPI page explicitly warns that the pre-release may not be stable for production. It is therefore not added to this staging bridge yet. The bridge uses the stable MCP Python SDK 2.4.1 plus a narrowly scoped, independently tested RS256 verifier. Re-evaluate the Auth0 helper after it reaches a stable release and after reviewing its exact middleware, token and metadata behavior.
+
+Auth0's hosted MCP Management Server entered Early Access in December 2026. Its announced initial supported clients are Claude Code, Claude.ai, VS Code with GitHub Copilot, and Opencode; ChatGPT is not listed. It also exposes a wider management surface than this bridge needs. It is not a replacement for the ChatGPT-targeted, read-only allowlist in this project at this time.
+
+Before the ChatGPT connection is configured, the Auth0 tenant review must include both:
+- Resource Parameter Compatibility Profile, so RFC 8707 `resource` is mapped to the API audience.
+- Include Issuer in Authorization Responses, to support authorization-response issuer validation and reduce OAuth mix-up risk.
+
+The dedicated bridge API must define the `auth0:read` scope. The interactive ChatGPT client must request that scope for the exact bridge API audience. These tenant-level settings remain unchanged until the separate configuration approval gate.
