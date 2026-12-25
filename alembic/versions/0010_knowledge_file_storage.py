@@ -125,20 +125,14 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    op.execute(
-        """
-        DO $
-        BEGIN
-            IF EXISTS (
-                SELECT 1 FROM public.knowledge_document_versions
-                WHERE source_type = 'file_upload'
-            ) THEN
-                RAISE EXCEPTION 'Cannot downgrade while uploaded document versions exist; export or remove file data first.';
-            END IF;
-        END
-        $
-        """
-    )
+    op.execute("ALTER TABLE knowledge_document_versions NO FORCE ROW LEVEL SECURITY")
+    has_uploaded_versions = op.get_bind().execute(
+        sa.text("SELECT EXISTS (SELECT 1 FROM knowledge_document_versions WHERE source_type = 'file_upload')")
+    ).scalar()
+    if has_uploaded_versions:
+        raise RuntimeError(
+            "Cannot downgrade while uploaded document versions exist; export or remove file data first."
+        )
     op.execute("DROP POLICY IF EXISTS knowledge_document_files_insert_admin ON knowledge_document_files")
     op.execute("DROP POLICY IF EXISTS knowledge_document_files_select_admin ON knowledge_document_files")
     op.drop_table("knowledge_document_files")
