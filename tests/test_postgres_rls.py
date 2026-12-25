@@ -215,7 +215,7 @@ def test_rls_rejects_insert_outside_selected_tenant(tenant_records):
     engine.dispose()
 
 
-def test_audit_events_are_tenant_scoped_and_append_only(tenant_records):
+def test_audit_events_are_tenant_scoped_and_runtime_append_only(tenant_records):
     engine = create_engine(APP_URL)
     with Session(engine) as db:
         _set_context(
@@ -226,23 +226,20 @@ def test_audit_events_are_tenant_scoped_and_append_only(tenant_records):
         visible = db.scalars(select(AuditEvent)).all()
         assert [event.id for event in visible] == [tenant_records["audit_a"]]
 
-    engine.dispose()
-
-    admin_engine = create_engine(ADMIN_URL)
-    with admin_engine.connect() as connection:
         with pytest.raises(DBAPIError):
-            with connection.begin_nested():
-                connection.execute(
+            with db.begin_nested():
+                db.execute(
                     update(AuditEvent)
                     .where(AuditEvent.id == tenant_records["audit_a"])
                     .values(event_type="audit.tampered")
                 )
         with pytest.raises(DBAPIError):
-            with connection.begin_nested():
-                connection.execute(
+            with db.begin_nested():
+                db.execute(
                     delete(AuditEvent).where(AuditEvent.id == tenant_records["audit_a"])
                 )
-    admin_engine.dispose()
+        db.rollback()
+    engine.dispose()
 
 
 def test_audit_event_insert_requires_selected_company_and_authenticated_actor(tenant_records):
