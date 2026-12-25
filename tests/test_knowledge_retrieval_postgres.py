@@ -51,6 +51,10 @@ def test_retrieve_knowledge_never_returns_a_closer_foreign_tenant_chunk(monkeypa
                     id=document_b_id, company_id=company_b_id, created_by_user_id=user_b_id,
                     title="Tenant B active knowledge", status="active",
                 ),
+                KnowledgeDocument(
+                    id=document_archived_id, company_id=company_a_id, created_by_user_id=user_a_id,
+                    title="Tenant A archived knowledge", status="archived",
+                ),
             ])
             admin.flush()
             admin.add_all([
@@ -61,6 +65,10 @@ def test_retrieve_knowledge_never_returns_a_closer_foreign_tenant_chunk(monkeypa
                 KnowledgeChunk(
                     company_id=company_b_id, document_id=document_b_id, chunk_index=0,
                     content="Tenant B secret excerpt.", language="en", embedding=vector_b,
+                ),
+                KnowledgeChunk(
+                    company_id=company_a_id, document_id=document_archived_id, chunk_index=0,
+                    content="Archived Tenant A excerpt.", language="en", embedding=query_vector,
                 ),
             ])
             admin.commit()
