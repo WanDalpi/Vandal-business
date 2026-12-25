@@ -226,3 +226,16 @@ Before the ChatGPT connection is configured, the Auth0 tenant review must includ
 - Include Issuer in Authorization Responses, to support authorization-response issuer validation and reduce OAuth mix-up risk.
 
 The dedicated bridge API must define the `auth0:read` scope. The interactive ChatGPT client must request that scope for the exact bridge API audience. These tenant-level settings remain unchanged until the separate configuration approval gate.
+
+
+## ChatGPT connection eligibility gate
+
+OpenAI's current custom MCP server connection documentation (checked 25 December 2026) states that custom MCP connections are available on ChatGPT Business and Enterprise/Edu workspaces and are configured from ChatGPT on the web; custom MCP connections are not available in the mobile app. The workspace role and policy must also permit creating custom MCP connections.
+
+Before creating the dedicated interactive Auth0 OAuth application, confirm that the target ChatGPT account/workspace has this capability and that the person connecting has permission. If the account is on a plan without custom MCP access, stop here; do not create Auth0 OAuth resources or assume an upgrade is already authorized.
+
+For the eventual OAuth setup:
+- Use Authorization Code with PKCE and the exact callback URI displayed by ChatGPT's own custom MCP connection dialog. Never guess or reuse a generic callback.
+- Ensure Auth0 issues refresh tokens and advertises the `offline_access` scope in discovery. OpenAI warns that without offline/refresh access, the connection may stop working when the initial access token expires.
+- Keep the ChatGPT OAuth application separate from both the existing VANDAL BUSINESS Web app and the server-side Management API M2M app.
+- Do not configure or enable any tenant-level OAuth settings until the ChatGPT eligibility and exact connection metadata have been confirmed.
