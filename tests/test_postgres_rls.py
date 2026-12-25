@@ -7,7 +7,7 @@ from sqlalchemy import create_engine, func, select, text, update, delete
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 
-from app.db.models import AuditEvent, Company, Invitation, KnowledgeChunk, KnowledgeDocument, Membership, OperatorAuditEvent, User
+from app.db.models import AuditEvent, Company, Invitation, KnowledgeChunk, KnowledgeDocument, KnowledgeDocumentVersion, Membership, OperatorAuditEvent, User
 
 
 ADMIN_URL = os.getenv("PG_ADMIN_URL", "").strip()
@@ -103,13 +103,26 @@ def tenant_records():
         ])
         db.flush()
         db.add_all([
+            KnowledgeDocumentVersion(
+                company_id=company_a_id, document_id=knowledge_doc_a_id, version_number=1,
+                title="Tenant A knowledge", source_type="manual_text", language="en",
+                created_by_user_id=user_a_id, change_note="RLS test fixture",
+            ),
+            KnowledgeDocumentVersion(
+                company_id=company_b_id, document_id=knowledge_doc_b_id, version_number=1,
+                title="Tenant B knowledge", source_type="manual_text", language="en",
+                created_by_user_id=user_b_id, change_note="RLS test fixture",
+            ),
+        ])
+        db.flush()
+        db.add_all([
             KnowledgeChunk(
-                company_id=company_a_id, document_id=knowledge_doc_a_id,
+                company_id=company_a_id, document_id=knowledge_doc_a_id, version_number=1,
                 chunk_index=0, content="Private A facts", language="en",
                 embedding=[0.01] * 1536,
             ),
             KnowledgeChunk(
-                company_id=company_b_id, document_id=knowledge_doc_b_id,
+                company_id=company_b_id, document_id=knowledge_doc_b_id, version_number=1,
                 chunk_index=0, content="Private B facts", language="en",
                 embedding=[0.02] * 1536,
             ),
@@ -137,6 +150,7 @@ def tenant_records():
         db.execute(OperatorAuditEvent.__table__.delete().where(OperatorAuditEvent.target_user_id.in_([user_a_id, user_b_id, coworker_id, admin_id])))
         db.execute(text("ALTER TABLE operator_audit_events ENABLE TRIGGER operator_audit_events_append_only"))
         db.execute(KnowledgeChunk.__table__.delete().where(KnowledgeChunk.company_id.in_([company_a_id, company_b_id])))
+        db.execute(KnowledgeDocumentVersion.__table__.delete().where(KnowledgeDocumentVersion.company_id.in_([company_a_id, company_b_id])))
         db.execute(KnowledgeDocument.__table__.delete().where(KnowledgeDocument.company_id.in_([company_a_id, company_b_id])))
         db.execute(Invitation.__table__.delete().where(Invitation.company_id.in_([company_a_id, company_b_id])))
         db.execute(AuditEvent.__table__.delete().where(AuditEvent.company_id.in_([company_a_id, company_b_id])))
@@ -1170,6 +1184,104 @@ def test_employee_cannot_update_knowledge_document_lifecycle(tenant_records):
     engine.dispose()
 
 
+
+def test_version_history_and_chunks_are_current_only_for_employees(tenant_records):
+    admin_engine = create_engine(ADMIN_URL)
+    app_engine = create_engine(APP_URL)
+    with Session(admin_engine) as db:
+        db.execute(
+            text("SELECT set_config('app.user_id', :user_id, true)"),
+            {"user_id": str(tenant_records["user_a"])},
+        )
+        db.add(
+            KnowledgeDocumentVersion(
+                company_id=tenant_records["company_a"],
+                document_id=tenant_records["knowledge_doc_a"],
+                version_number=2,
+                title="Tenant A version 2",
+                source_type="manual_text",
+                language="en",
+                content_text="Version two private content.",
+                content_sha256="b" * 64,
+                created_by_user_id=tenant_records["user_a"],
+                change_note="Second version",
+            )
+        )
+        db.flush()
+        document = db.get(KnowledgeDocument, tenant_records["knowledge_doc_a"])
+        document.current_version_number = 2
+        db.flush()
+        db.add(
+            KnowledgeChunk(
+                company_id=tenant_records["company_a"],
+                document_id=tenant_records["knowledge_doc_a"],
+                version_number=2,
+                chunk_index=0,
+                content="Version two private content.",
+                language="en",
+                embedding=[0.03] * 1536,
+            )
+        )
+        db.commit()
+
+    with Session(app_engine) as db:
+        _set_context(db, user_id=tenant_records["coworker"], company_id=tenant_records["company_a"])
+        visible_versions = db.scalars(
+            select(KnowledgeDocumentVersion).where(
+                KnowledgeDocumentVersion.document_id == tenant_records["knowledge_doc_a"]
+            )
+        ).all()
+        visible_chunks = db.scalars(
+            select(KnowledgeChunk).where(KnowledgeChunk.document_id == tenant_records["knowledge_doc_a"])
+        ).all()
+        assert [version.version_number for version in visible_versions] == [2]
+        assert [chunk.version_number for chunk in visible_chunks] == [2]
+        db.rollback()
+
+    with Session(app_engine) as db:
+        _set_context(db, user_id=tenant_records["user_a"], company_id=tenant_records["company_a"])
+        visible_versions = db.scalars(
+            select(KnowledgeDocumentVersion).where(
+                KnowledgeDocumentVersion.document_id == tenant_records["knowledge_doc_a"]
+            ).order_by(KnowledgeDocumentVersion.version_number)
+        ).all()
+        visible_chunks = db.scalars(
+            select(KnowledgeChunk).where(KnowledgeChunk.document_id == tenant_records["knowledge_doc_a"])
+        ).all()
+        assert [version.version_number for version in visible_versions] == [1, 2]
+        assert sorted(chunk.version_number for chunk in visible_chunks) == [1, 2]
+        with pytest.raises(DBAPIError):
+            db.execute(
+                update(KnowledgeDocumentVersion)
+                .where(KnowledgeDocumentVersion.document_id == tenant_records["knowledge_doc_a"])
+                .values(title="Tampered history")
+            )
+        db.rollback()
+
+    admin_engine.dispose()
+    app_engine.dispose()
+
+
+def test_employee_cannot_insert_knowledge_document_version(tenant_records):
+    engine = create_engine(APP_URL)
+    with Session(engine) as db:
+        _set_context(db, user_id=tenant_records["coworker"], company_id=tenant_records["company_a"])
+        db.add(
+            KnowledgeDocumentVersion(
+                company_id=tenant_records["company_a"],
+                document_id=tenant_records["knowledge_doc_a"],
+                version_number=2,
+                title="Unauthorized version",
+                source_type="manual_text",
+                language="en",
+                created_by_user_id=tenant_records["coworker"],
+                change_note="should be denied",
+            )
+        )
+        with pytest.raises(DBAPIError):
+            db.flush()
+        db.rollback()
+    engine.dispose()
 def test_knowledge_document_insert_requires_admin_membership_and_selected_tenant(tenant_records):
     engine = create_engine(APP_URL)
     with Session(engine) as db:
