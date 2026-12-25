@@ -452,8 +452,10 @@ def _store_knowledge_document_version(
     try:
         chunks = split_text(content)
     except ValueError:
+        db.rollback()
         raise HTTPException(status_code=413, detail="Knowledge document is too large to process.") from None
     if not chunks:
+        db.rollback()
         raise HTTPException(status_code=422, detail="Knowledge document contains no usable text.")
     try:
         vectors = embed_texts(chunks)
