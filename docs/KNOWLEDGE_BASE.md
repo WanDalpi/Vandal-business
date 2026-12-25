@@ -54,3 +54,12 @@ A DBA must provision the vector extension before applying the migration. The app
 - Restoring an older version creates a new version rather than rewriting or deleting history.
 - Legacy version-1 records retain their original chunks; where no full text snapshot exists, restore reconstructs the text from ordered chunks.
 - PostgreSQL RLS and grants make version records append-only for the application role and isolate version history by tenant.
+
+
+## Secure file upload (PR #45)
+- Accepts only PDF, DOCX, and UTF-8 TXT, with a 10 MB upload cap and 100,000-character extraction cap.
+- MIME declaration is checked against file signatures; PDF encryption, DOCX macros, external relationships, unsafe ZIP entries, and high compression ratios are rejected.
+- Uploads are scanned by ClamAV before parsing. If the scanner is unavailable or unconfigured, upload fails closed.
+- Original file bytes are stored in a private PostgreSQL table protected by RLS; only Owner/Admin can download them. Downloads are attachment-only, no-store, and nosniff.
+- File versions retain the extracted text for RAG, plus the original filename, media type, size, and SHA-256. The database enforces append-only file records.
+- Initial storage is database-backed with a strict 10 MB cap; there are no public file URLs or filesystem paths.

@@ -1849,6 +1849,40 @@ def test_upload_rejects_mime_mismatch_and_zip_bombs():
             "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
             buffer.getvalue(),
         )
+
+def test_docx_extraction_rejects_external_relationships_and_extracts_text():
+    import io
+    import zipfile
+    from app.services.document_upload import UploadValidationError, validate_and_extract
+
+    safe_buffer = io.BytesIO()
+    with zipfile.ZipFile(safe_buffer, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+        archive.writestr(
+            "word/document.xml",
+            b'<w:document xmlns:w="urn:test"><w:p><w:r><w:t>Internal policy</w:t></w:r></w:p></w:document>',
+        )
+    filename, media_type, extracted = validate_and_extract(
+        "policy.docx",
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        safe_buffer.getvalue(),
+    )
+    assert filename == "policy.docx"
+    assert media_type == "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+    assert extracted == "Internal policy"
+
+    unsafe_buffer = io.BytesIO()
+    with zipfile.ZipFile(unsafe_buffer, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+        archive.writestr("word/document.xml", b"<w:document/>")
+        archive.writestr(
+            "word/_rels/document.xml.rels",
+            b'<Relationships><Relationship TargetMode="External" Target="https://example.invalid"/></Relationships>',
+        )
+    with pytest.raises(UploadValidationError):
+        validate_and_extract(
+            "external.docx",
+            "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            unsafe_buffer.getvalue(),
+        )
 def test_draft_reply_uses_retrieved_company_knowledge(monkeypatch):
     monkeypatch.setenv("OPENAI_API_KEY", "test-key")
     from app.schemas.knowledge import KnowledgeSearchHit
