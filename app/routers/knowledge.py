@@ -47,6 +47,8 @@ def create_knowledge_document(
 
     try:
         vectors = embed_texts(chunks)
+    except KnowledgeProviderNotConfigured:
+        raise HTTPException(status_code=503, detail="Knowledge embedding is not configured.") from None
     except KnowledgeProviderError:
         raise HTTPException(
             status_code=502,
@@ -121,6 +123,8 @@ def search_company_knowledge(
     )
     try:
         query_vector = embed_texts([payload.query])[0]
+    except KnowledgeProviderNotConfigured:
+        raise HTTPException(status_code=503, detail="Knowledge search is not configured.") from None
     except (KnowledgeProviderError, IndexError):
         raise HTTPException(
             status_code=502,
