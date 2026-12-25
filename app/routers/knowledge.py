@@ -22,7 +22,14 @@ from app.schemas.knowledge import (
     KnowledgeSearchRequest,
 )
 from app.security.authorization import get_current_user, require_company_permission
-from app.services.document_upload import (\n    MAX_UPLOAD_BYTES,\n    MalwareDetected,\n    MalwareScannerUnavailable,\n    UploadValidationError,\n    scan_with_clamav,\n    validate_and_extract,\n)\nfrom app.services.knowledge import (
+from app.services.document_upload import (
+    MAX_UPLOAD_BYTES,
+    MalwareDetected,
+    MalwareScannerUnavailable,
+    UploadValidationError,
+    scan_with_clamav,
+    validate_and_extract,
+)\nfrom app.services.knowledge import (
     CHUNK_OVERLAP,
     KnowledgeProviderError,
     KnowledgeProviderNotConfigured,
