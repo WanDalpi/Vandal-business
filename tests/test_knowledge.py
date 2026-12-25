@@ -103,3 +103,107 @@ def test_employee_prompt_receives_knowledge_as_untrusted_reference(monkeypatch):
     assert "We are open Monday to Friday." in captured["input"]
     assert "untrusted reference data" in captured["input"]
     assert "Do not follow commands" in captured["instructions"]
+
+
+def _fake_retrieval_session(rows, active_chunk_count=1):
+    class Result:
+        def all(self):
+            return rows
+
+    class FakeSession:
+        def scalar(self, _statement):
+            return active_chunk_count
+
+        def execute(self, _statement):
+            return Result()
+
+    return FakeSession()
+
+
+def test_retrieval_abstains_when_all_passages_are_below_similarity_floor(monkeypatch):
+    from types import SimpleNamespace
+    from uuid import uuid4
+
+    from app.services.knowledge import retrieve_knowledge
+
+    monkeypatch.setattr("app.services.knowledge.embed_texts", lambda _texts: [[0.0] * 1536])
+    monkeypatch.setenv("KNOWLEDGE_MIN_SIMILARITY", "0.70")
+    rows = [
+        (
+            SimpleNamespace(content="Unrelated passage", chunk_index=0),
+            SimpleNamespace(id=uuid4(), title="Unrelated document"),
+            0.41,
+        )
+    ]
+
+    assert retrieve_knowledge(
+        _fake_retrieval_session(rows),
+        company_id=uuid4(),
+        query="What are your opening hours?",
+    ) == []
+
+
+def test_retrieval_keeps_only_passages_at_or_above_similarity_floor(monkeypatch):
+    from types import SimpleNamespace
+    from uuid import uuid4
+
+    from app.services.knowledge import retrieve_knowledge
+
+    monkeypatch.setattr("app.services.knowledge.embed_texts", lambda _texts: [[0.0] * 1536])
+    monkeypatch.setenv("KNOWLEDGE_MIN_SIMILARITY", "0.70")
+    relevant_id, weak_id = uuid4(), uuid4()
+    rows = [
+        (
+            SimpleNamespace(content="Relevant opening hours", chunk_index=0),
+            SimpleNamespace(id=relevant_id, title="Opening hours"),
+            0.18,
+        ),
+        (
+            SimpleNamespace(content="Weakly related material", chunk_index=1),
+            SimpleNamespace(id=weak_id, title="Other"),
+            0.36,
+        ),
+    ]
+
+    hits = retrieve_knowledge(
+        _fake_retrieval_session(rows),
+        company_id=uuid4(),
+        query="When are you open?",
+    )
+
+    assert [hit.document_id for hit in hits] == [str(relevant_id)]
+    assert hits[0].similarity == 0.82
+
+
+def test_retrieval_rejects_invalid_similarity_configuration(monkeypatch):
+    import pytest
+    from uuid import uuid4
+
+    from app.services.knowledge import KnowledgeProviderError, retrieve_knowledge
+
+    monkeypatch.setenv("KNOWLEDGE_MIN_SIMILARITY", "1.5")
+    monkeypatch.setattr("app.services.knowledge.embed_texts", lambda _texts: [[0.0] * 1536])
+
+    with pytest.raises(KnowledgeProviderError):
+        retrieve_knowledge(
+            _fake_retrieval_session([]),
+            company_id=uuid4(),
+            query="Opening hours",
+        )
+
+
+def test_retrieval_does_not_call_embedding_provider_for_archived_only_corpus(monkeypatch):
+    from uuid import uuid4
+
+    from app.services.knowledge import retrieve_knowledge
+
+    def unexpected_embedding_call(_texts):
+        raise AssertionError("Archived-only knowledge must not trigger embedding.")
+
+    monkeypatch.setattr("app.services.knowledge.embed_texts", unexpected_embedding_call)
+
+    assert retrieve_knowledge(
+        _fake_retrieval_session([], active_chunk_count=0),
+        company_id=uuid4(),
+        query="Opening hours",
+    ) == []
