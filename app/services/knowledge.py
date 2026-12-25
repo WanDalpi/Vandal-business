@@ -52,7 +52,7 @@ def embed_texts(texts: Sequence[str]) -> list[list[float]]:
             input=list(texts),
             dimensions=EMBEDDING_DIMENSIONS,
         )
-        vectors = [item.embedding for item in response.data]
+        vectors = [item.embedding for item in sorted(response.data, key=lambda item: item.index)]
     except Exception as exc:
         raise KnowledgeProviderError("Embedding provider could not process the knowledge content.") from exc
     if len(vectors) != len(texts) or any(len(vector) != EMBEDDING_DIMENSIONS for vector in vectors):
