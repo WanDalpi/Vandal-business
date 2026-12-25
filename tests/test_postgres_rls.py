@@ -150,6 +150,7 @@ def tenant_records():
         db.execute(OperatorAuditEvent.__table__.delete().where(OperatorAuditEvent.target_user_id.in_([user_a_id, user_b_id, coworker_id, admin_id])))
         db.execute(text("ALTER TABLE operator_audit_events ENABLE TRIGGER operator_audit_events_append_only"))
         db.execute(KnowledgeChunk.__table__.delete().where(KnowledgeChunk.company_id.in_([company_a_id, company_b_id])))
+        db.execute(KnowledgeDocumentFile.__table__.delete().where(KnowledgeDocumentFile.company_id.in_([company_a_id, company_b_id])))
         db.execute(KnowledgeDocumentVersion.__table__.delete().where(KnowledgeDocumentVersion.company_id.in_([company_a_id, company_b_id])))
         db.execute(KnowledgeDocument.__table__.delete().where(KnowledgeDocument.company_id.in_([company_a_id, company_b_id])))
         db.execute(Invitation.__table__.delete().where(Invitation.company_id.in_([company_a_id, company_b_id])))
@@ -1287,7 +1288,7 @@ def test_uploaded_file_bytes_are_private_to_owner_and_admin(tenant_records):
     admin_engine = create_engine(ADMIN_URL)
     app_engine = create_engine(APP_URL)
     file_bytes = b"private fixture file"
-    file_hash = hashlib.sha256(file_bytes).hexdigest()
+    file_hash = "d" * 64
     with Session(admin_engine) as db:
         db.execute(
             text("SELECT set_config('app.user_id', :user_id, true)"),
