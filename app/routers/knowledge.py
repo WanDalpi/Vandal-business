@@ -36,6 +36,8 @@ def create_knowledge_document(
         company_id=company_id,
         permission="knowledge:manage",
     )
+    if not payload.title.strip():
+        raise HTTPException(status_code=422, detail="A document title is required.")
     try:
         chunks = split_text(payload.content)
     except ValueError:
@@ -59,8 +61,6 @@ def create_knowledge_document(
         source_type="manual_text",
         status="active",
     )
-    if not document.title:
-        raise HTTPException(status_code=422, detail="A document title is required.")
     db.add(document)
     try:
         db.flush()
