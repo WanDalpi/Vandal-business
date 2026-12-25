@@ -114,6 +114,8 @@ def two_tenants(monkeypatch):
     yield {
         "company_a": company_a_id,
         "company_b": company_b_id,
+        "user_a": user_a_id,
+        "user_b": user_b_id,
         "token_a": make_token(subject_a),
         "token_b": make_token(subject_b),
     }
