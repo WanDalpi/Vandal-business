@@ -217,6 +217,11 @@ def add_company_member(
         is_active=True,
     )
     db.add(membership)
+    response = MemberResponse(
+        user_id=membership.user_id,
+        role=membership.role,
+        active=membership.is_active,
+    )
     _commit_membership_and_audit(
         db,
         AuditEvent(
@@ -228,7 +233,7 @@ def add_company_member(
             details={"role": payload.role, "active": True},
         ),
     )
-    return MemberResponse(user_id=membership.user_id, role=membership.role, active=membership.is_active)
+    return response
 
 
 @app.patch(
@@ -287,6 +292,11 @@ def update_company_member(
 
     target.role = new_role
     target.is_active = new_active
+    response = MemberResponse(
+        user_id=target.user_id,
+        role=target.role,
+        active=target.is_active,
+    )
     _commit_membership_and_audit(
         db,
         AuditEvent(
@@ -303,7 +313,7 @@ def update_company_member(
             },
         ),
     )
-    return MemberResponse(user_id=target.user_id, role=target.role, active=target.is_active)
+    return response
 
 
 
@@ -386,6 +396,13 @@ def create_company_invitation(
     if actor_membership.role != "owner" and payload.role != "employee":
         raise HTTPException(status_code=403, detail="Only an owner can invite an admin.")
 
+    # Serialize invitation creation per company so concurrent requests cannot
+    # both pass the pending-invitation check for the same email.
+    db.scalar(
+        select(Company.id)
+        .where(Company.id == company.id)
+        .with_for_update()
+    )
     now = datetime.now(timezone.utc)
     pending = db.scalar(
         select(Invitation).where(
@@ -413,6 +430,13 @@ def create_company_invitation(
         expires_at=expires_at,
     )
     db.add(invitation)
+    response = InvitationCreatedResponse(
+        invitation_id=invitation_id,
+        email=payload.email,
+        role=payload.role,
+        invitation_token=raw_token,
+        expires_at=expires_at.isoformat(),
+    )
     _commit_invitation_and_audit(
         db,
         AuditEvent(
@@ -425,13 +449,7 @@ def create_company_invitation(
         ),
         conflict_detail="An invitation could not be created because the state changed.",
     )
-    return InvitationCreatedResponse(
-        invitation_id=invitation.id,
-        email=invitation.invited_email,
-        role=invitation.role,
-        invitation_token=raw_token,
-        expires_at=_as_utc(invitation.expires_at).isoformat(),
-    )
+    return response
 
 
 @app.get(
@@ -511,6 +529,8 @@ def revoke_company_invitation(
     if _as_utc(invitation.expires_at) <= datetime.now(timezone.utc):
         raise HTTPException(status_code=409, detail="Invitation has expired.")
 
+    invitation_id_value = invitation.id
+    invitation_role = invitation.role
     invitation.revoked_at = datetime.now(timezone.utc)
     _commit_invitation_and_audit(
         db,
@@ -519,12 +539,12 @@ def revoke_company_invitation(
             actor_user_id=current_user.id,
             event_type="invitation.revoked",
             target_type="invitation",
-            target_id=str(invitation.id),
-            details={"role": invitation.role},
+            target_id=str(invitation_id_value),
+            details={"role": invitation_role},
         ),
         conflict_detail="Invitation state changed before it could be revoked.",
     )
-    return {"invitation_id": str(invitation.id), "revoked": True}
+    return {"invitation_id": str(invitation_id_value), "revoked": True}
 
 
 @app.post(
@@ -603,6 +623,11 @@ def accept_company_invitation(
         db.add(membership)
         invitation.accepted_at = now
         invitation.accepted_by_user_id = user.id
+        response = InvitationAcceptedResponse(
+            company_id=invitation.company_id,
+            role=membership.role,
+            active=membership.is_active,
+        )
         db.add(
             AuditEvent(
                 company_id=invitation.company_id,
@@ -624,8 +649,4 @@ def accept_company_invitation(
         db.rollback()
         raise HTTPException(status_code=503, detail="Invitation acceptance is temporarily unavailable.") from None
 
-    return InvitationAcceptedResponse(
-        company_id=invitation.company_id,
-        role=membership.role,
-        active=membership.is_active,
-    )
+    return response
