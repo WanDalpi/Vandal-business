@@ -1,7 +1,7 @@
 # Identity provider and session revocation audit
 
-**Assessment date:** 2026-12-22  
-**Scope:** public vendor documentation and the repository branch `security/idp-session-revocation-audit`. No identity-provider tenant, application, credentials, or live token has been provisioned or tested.  
+**Assessment date:** 2026-12-25  
+**Scope:** public vendor documentation and repository code in the rebased Draft security chain. This is not a certification of a live provider tenant or token flow. No production identity-provider configuration has been selected or approved.  
 **Decision:** no provider is selected. Auth0 is a viable candidate for a controlled proof of compatibility, not an approved production choice.
 
 ## Executive findings
@@ -11,7 +11,7 @@
 3. A self-contained JWT access token is not immediately invalidated by an IdP logout or refresh-token revocation. Auth0 explicitly documents that JWT access tokens remain valid until expiry. Therefore IdP logout/revocation alone cannot provide immediate API-side session termination for VANDAL's local JWT verification model.
 4. Auth0's December 16, 2026 PQC roadmap targets general availability of ML-DSA token signing in Q2 2027, with verifier/SDK updates targeted for H1 2027. These are roadmap targets, not a feature currently verified in a VANDAL tenant. The same roadmap describes hybrid X25519MLKEM768 transport support for supported Auth0 cloud connections; this does not make JWT signatures post-quantum.
 5. The OpenID Foundation's October 2026 library snapshot lists PyJWT as having no ML-DSA adoption plan at that time. The current VANDAL verifier uses PyJWT. An IdP signing milestone alone is therefore insufficient: Python verification, JWKS representation, JOSE algorithm registration, proxies/header limits, and end-to-end client compatibility must all be ready.
-6. VANDAL already has account-wide local invalidation: disabling/re-enabling an account advances `users.token_valid_after`, and the API rejects tokens issued at or before that cutoff. The operator CLI explicitly tells operators to separately revoke IdP sessions and refresh tokens. There is no per-token or per-device session revocation registry in the inspected code.
+6. VANDAL now has both account-wide local invalidation (`users.token_valid_after`) and a per-token Redis denylist keyed by hashed `(iss, jti)`. Selective per-device/session revocation and automated provider-side session/refresh-token revocation remain unimplemented.
 
 ## Provider evidence
 
@@ -46,7 +46,6 @@
 
 ### Missing
 
-- A VANDAL-owned per-token revocation check keyed by trusted `iss` and `jti`.
 - A stable session identifier contract for selective per-device/session revocation. RFC 9068 does not itself guarantee a provider-specific `sid` claim.
 - A tested automated administrative integration for ending IdP sessions and revoking refresh-token grants.
 - A tested logout workflow that covers browser/app session, IdP session, refresh token, and already-issued access token.
@@ -57,7 +56,7 @@
 Do not rely on provider logout as the sole kill switch. Preserve the current account-wide cutoff and add a VANDAL-controlled revocation layer before any production rollout.
 
 1. **Short-lived access tokens:** configure a short, documented access-token lifetime (initial target 5–10 minutes, subject to provider capabilities and user experience). Never use a long-lived JWT as a session.
-2. **Per-token revocation:** on every authenticated API request, check a shared revocation store for the tuple `(iss, jti)`. Store revoked entries until the token's `exp` plus clock-skew allowance, then expire them. Do not store raw bearer tokens.
+2. **Per-token revocation (implemented):** every authenticated API request checks a shared revocation store for the tuple `(iss, jti)`. Revoked entries expire at the token's `exp` plus clock-skew allowance. The implementation stores only SHA-256 digests, never raw bearer tokens.
 3. **Per-session revocation:** only enable selective device/session logout if the provider emits a stable, documented session identifier in access tokens and guarantees its semantics. Otherwise provide account-wide invalidation using `token_valid_after`; do not invent a `sid` claim.
 4. **Shared, fail-closed storage:** use a shared store across all API workers. If the revocation check cannot be completed, protected routes must fail closed rather than silently accepting a token. Do not use process-local memory as the source of truth.
 5. **IdP actions:** separately end the IdP browser session and revoke the refresh-token grant using the provider's supported administrative/API workflow. Keep provider credentials in a dedicated secret store with least privilege; never put them in the browser or repository.
