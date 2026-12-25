@@ -29,7 +29,7 @@ def list_company_conversations(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    company, _membership = require_company_permission(
+    company, membership = require_company_permission(
         db=db, user=current_user, company_id=company_id, permission="conversation:read"
     )
     now = datetime.now(timezone.utc)
@@ -48,6 +48,10 @@ def list_company_conversations(
         .where(
             ConversationThread.company_id == company.id,
             ConversationThread.expires_at > now,
+            *(
+                [ConversationThread.created_by_user_id == current_user.id]
+                if membership.role == "employee" else []
+            ),
         )
         .group_by(ConversationThread.id)
         .order_by(func.coalesce(last_message, ConversationThread.created_at).desc())
@@ -81,7 +85,7 @@ def read_company_conversation(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    company, _membership = require_company_permission(
+    company, membership = require_company_permission(
         db=db, user=current_user, company_id=company_id, permission="conversation:read"
     )
     now = datetime.now(timezone.utc)
@@ -91,6 +95,10 @@ def read_company_conversation(
                 ConversationThread.id == conversation_id,
                 ConversationThread.company_id == company.id,
                 ConversationThread.expires_at > now,
+                *(
+                    [ConversationThread.created_by_user_id == current_user.id]
+                    if membership.role == "employee" else []
+                ),
             )
         )
         if thread is None:
