@@ -29,7 +29,8 @@ from app.services.document_upload import (
     UploadValidationError,
     scan_with_clamav,
     validate_and_extract,
-)\nfrom app.services.knowledge import (
+)
+from app.services.knowledge import (
     CHUNK_OVERLAP,
     KnowledgeProviderError,
     KnowledgeProviderNotConfigured,
