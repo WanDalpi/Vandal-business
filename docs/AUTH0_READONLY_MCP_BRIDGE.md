@@ -108,3 +108,43 @@ Auth0 publishes a self-hosted MCP server with a read-only mode. Its upstream rep
 - No creation, update, deletion, or deployment of Auth0 resources.
 - No production access.
 - No automatic remediation of tenant settings.
+
+
+## Implemented service boundary
+
+The feature branch now contains an initial Python service implementation:
+
+- `auth0_bridge/client.py`: fixed-tenant Auth0 Management API client. Its only Management API operation is GET; token acquisition is limited to the fixed tenant Management API audience. Response fields are allowlisted before return.
+- `auth0_bridge/auth.py`: Auth0 RS256 JWT resource-server verifier. It checks issuer, API audience, expiry, issued-at, subject, allowed OAuth client ID, and the `auth0:read` scope. Unknown clients and invalid tokens fail closed.
+- `auth0_bridge/server.py`: Streamable HTTP MCP server exposing only the four documented read tools. It has no generic request, shell, file, or write tool.
+- Automated tests cover the Management API response filtering and OAuth token restrictions.
+
+The service is intentionally not deployable until all required environment values are supplied. Importing the ASGI app without them fails closed.
+
+## Runtime configuration (secret manager only)
+
+Non-secret configuration:
+
+- `AUTH0_BRIDGE_ISSUER`: exact Auth0 issuer, for example `https://YOUR_TENANT.eu.auth0.com/` (keep the trailing slash).
+- `AUTH0_BRIDGE_API_AUDIENCE`: identifier of a dedicated Auth0 API created for this bridge, not the Auth0 Management API audience.
+- `AUTH0_BRIDGE_PUBLIC_URL`: canonical public HTTPS MCP endpoint ending in `/mcp`.
+- `AUTH0_BRIDGE_ALLOWED_CLIENT_IDS`: comma-separated allowlist containing only the dedicated ChatGPT OAuth application client ID(s).
+- `AUTH0_BRIDGE_MGMT_TOKEN_AUTH_METHOD`: `client_secret_basic` or `client_secret_post`, matching the dedicated Management API M2M application's configured token endpoint method.
+
+Secrets (never commit these):
+
+- `AUTH0_BRIDGE_MGMT_CLIENT_ID`
+- `AUTH0_BRIDGE_MGMT_CLIENT_SECRET`
+
+The Management API M2M application and the ChatGPT OAuth application are two different identities:
+
+1. The Management API M2M identity is server-side only and receives only `read:clients`, `read:resource_servers`, `read:client_grants`, and optionally `read:logs`. It must not receive client key/credential read scopes or any write scope.
+2. The ChatGPT OAuth application is a dedicated interactive application. Its access token must target the dedicated bridge API audience and contain `auth0:read`. Configure Authorization Code with PKCE and allow only the exact redirect URI shown by the ChatGPT custom MCP connection UI. Do not reuse the existing VANDAL BUSINESS login app for this bridge.
+
+## OAuth and ChatGPT compatibility gate
+
+ChatGPT custom MCP connections use the MCP OAuth authorization-code + PKCE flow and require protected-resource metadata, authorization-server discovery, a matching resource/audience, and a token that the MCP server verifies on every request. The SDK supplies the resource-server metadata/challenge plumbing; Auth0 remains the authorization server.
+
+Before creating or changing any Auth0 application, verify the current ChatGPT connection's client-registration mode (pre-registered client, CIMD, or DCR) and confirm that the selected Auth0 tenant/application supports it. Do not guess callback URLs or enable broad redirects. The exact ChatGPT callback must be copied from its connection setup screen.
+
+No deployment, Auth0 application creation, or Auth0 configuration change is authorized by this implementation PR.
