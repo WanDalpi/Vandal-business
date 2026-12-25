@@ -14,16 +14,146 @@ from app.security.oidc import require_authenticated_operator
 
 ROLE_PERMISSIONS: dict[str, frozenset[str]] = {
     "owner": frozenset({
-        "draft:generate", "company:read", "company:update",
-        "company:members:read", "company:members:manage",
-        "company:audit:read", "knowledge:read", "knowledge:manage",
+        "draft:generate",
+        "company:read",
+        "company:update",
+        "company:members:read",
+        "company:members:manage",
+        "company:audit:read",
+        "knowledge:read",
+        "knowledge:manage",
     }),
     "admin": frozenset({
-        "draft:generate", "company:read", "company:update",
-        "company:members:read", "company:members:manage",
-        "company:audit:read", "knowledge:read", "knowledge:manage",
+        "draft:generate",
+        "company:read",
+        "company:update",
+        "company:members:read",
+        "company:members:manage",
+        "company:audit:read",
     }),
     "employee": frozenset({
-        "draft:generate", "company:read", "knowledge:read",
+        "draft:generate",
+        "company:read",
+        "knowledge:read",
     }),
 }
+
+
+def _set_rls_context(db: Session, *, setting: str, value: str) -> None:
+    """Set transaction-local PostgreSQL context; never persists across pooled requests."""
+    if db.get_bind().dialect.name != "postgresql":
+        return
+    db.execute(select(func.set_config(setting, value, True)))
+
+
+def get_current_user(
+    claims: dict = Depends(require_authenticated_operator),
+    db: Session = Depends(get_db),
+) -> User:
+    issuer = claims.get("iss")
+    subject = claims.get("sub")
+    if not isinstance(issuer, str) or not isinstance(subject, str) or not issuer or not subject:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid access token.")
+    try:
+        _set_rls_context(db, setting="app.oidc_issuer", value=issuer)
+        _set_rls_context(db, setting="app.oidc_subject", value=subject)
+        user = db.scalar(select(User).where(User.issuer == issuer, User.subject == subject))
+        if user is None:
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Account is not provisioned.")
+        if user.status != "active":
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Account is disabled.")
+        issued_at = claims.get("iat")
+        if not isinstance(issued_at, (int, float)) or isinstance(issued_at, bool):
+            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid access token.")
+        if user.token_valid_after is not None:
+            cutoff = user.token_valid_after
+            if cutoff.tzinfo is None:
+                cutoff = cutoff.replace(tzinfo=timezone.utc)
+            if float(issued_at) <= cutoff.timestamp():
+                raise HTTPException(
+                    status_code=status.HTTP_401_UNAUTHORIZED,
+                    detail="Access token predates the latest account status change.",
+                    headers={"WWW-Authenticate": "Bearer"},
+                )
+        _set_rls_context(db, setting="app.user_id", value=str(user.id))
+    except SQLAlchemyError:
+        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="Account authorization is temporarily unavailable.") from None
+    return user
+
+
+def resolve_company_membership(
+    *,
+    db: Session,
+    user: User,
+    company_id: UUID | None,
+) -> tuple[Company, Membership]:
+    try:
+        memberships = db.execute(
+            select(Membership, Company)
+            .join(Company, Company.id == Membership.company_id)
+            .where(
+                Membership.user_id == user.id,
+                Membership.is_active.is_(True),
+            )
+            .order_by(Membership.company_id)
+        ).all()
+    except SQLAlchemyError:
+        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="Company authorization is temporarily unavailable.") from None
+
+    selected: tuple[Company, Membership] | None = None
+    if company_id is None:
+        if not memberships:
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="No active company membership.")
+        if len(memberships) != 1:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Select a company when the account has multiple active memberships.",
+            )
+        membership, company = memberships[0]
+        selected = (company, membership)
+    else:
+        for membership, company in memberships:
+            if membership.company_id == company_id:
+                selected = (company, membership)
+                break
+
+    if selected is None:
+        # Do not reveal whether a foreign company exists.
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Company not found.")
+
+    company, membership = selected
+    try:
+        _set_rls_context(db, setting="app.company_id", value=str(company.id))
+    except SQLAlchemyError:
+        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="Company authorization is temporarily unavailable.") from None
+    return company, membership
+
+
+def require_company_permission(
+    *,
+    db: Session,
+    user: User,
+    company_id: UUID | None,
+    permission: str,
+) -> tuple[Company, Membership]:
+    company, membership = resolve_company_membership(
+        db=db,
+        user=user,
+        company_id=company_id,
+    )
+    if permission not in ROLE_PERMISSIONS.get(membership.role, frozenset()):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Permission denied.")
+    return company, membership
+
+
+def company_context_from_model(company: Company) -> CompanyContext:
+    return CompanyContext(
+        company_name=company.company_name,
+        industry=company.industry,
+        description=company.description,
+        services=company.services,
+        service_area=company.service_area,
+        business_hours=company.business_hours,
+        policies=company.policies,
+        confirmed_facts=company.confirmed_facts,
+    )
