@@ -42,7 +42,7 @@ def split_text(text: str) -> list[str]:
 def embed_texts(texts: Sequence[str]) -> list[list[float]]:
     api_key = os.getenv("OPENAI_API_KEY")
     if not api_key:
-        raise KnowledgeProviderError("Embedding provider is not configured.")
+        raise KnowledgeProviderNotConfigured
     if not texts:
         return []
     try:
