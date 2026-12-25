@@ -167,7 +167,6 @@ class KnowledgeDocument(Base):
     source_type: Mapped[str] = mapped_column(String(32), nullable=False, default="manual_text")
     status: Mapped[str] = mapped_column(String(16), nullable=False, default="active")
     current_version_number: Mapped[int] = mapped_column(nullable=False, default=1)
-    current_version_number: Mapped[int] = mapped_column(nullable=False, default=1)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utc_now)
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, default=utc_now, onupdate=utc_now
