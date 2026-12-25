@@ -1120,32 +1120,36 @@ def test_knowledge_documents_and_chunks_are_isolated_by_company_rls(tenant_recor
 
 
 def test_archived_knowledge_documents_and_chunks_are_hidden_from_employees(tenant_records):
-    admin_engine = create_engine(ADMIN_URL)
-    app_engine = create_engine(APP_URL)
-    archived_at = datetime.now(timezone.utc)
-    with Session(admin_engine) as db:
-        document = db.get(KnowledgeDocument, tenant_records["knowledge_doc_a"])
+    engine = create_engine(APP_URL)
+    with Session(engine) as db:
+        _set_context(db, user_id=tenant_records["user_a"], company_id=tenant_records["company_a"])
+        document = db.scalar(
+            select(KnowledgeDocument).where(KnowledgeDocument.id == tenant_records["knowledge_doc_a"])
+        )
+        assert document is not None
         document.status = "archived"
-        document.archived_at = archived_at
+        document.archived_at = datetime.now(timezone.utc)
         document.archived_by_user_id = tenant_records["user_a"]
         db.commit()
 
-    with Session(app_engine) as db:
+    with Session(engine) as db:
         _set_context(db, user_id=tenant_records["coworker"], company_id=tenant_records["company_a"])
         assert db.scalars(select(KnowledgeDocument)).all() == []
         assert db.scalars(select(KnowledgeChunk)).all() == []
         db.rollback()
 
-    with Session(app_engine) as db:
+    with Session(engine) as db:
         _set_context(db, user_id=tenant_records["user_a"], company_id=tenant_records["company_a"])
         documents = db.scalars(select(KnowledgeDocument)).all()
         chunks = db.scalars(select(KnowledgeChunk)).all()
         assert [item.id for item in documents] == [tenant_records["knowledge_doc_a"]]
         assert [item.document_id for item in chunks] == [tenant_records["knowledge_doc_a"]]
-        db.rollback()
-
-    admin_engine.dispose()
-    app_engine.dispose()
+        document = documents[0]
+        document.status = "active"
+        document.archived_at = None
+        document.archived_by_user_id = None
+        db.commit()
+    engine.dispose()
 
 
 def test_employee_cannot_update_knowledge_document_lifecycle(tenant_records):
