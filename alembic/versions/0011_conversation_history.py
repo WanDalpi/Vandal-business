@@ -22,7 +22,10 @@ def upgrade() -> None:
         sa.Column("expires_at", sa.DateTime(timezone=True), nullable=False),
         sa.UniqueConstraint("id", "company_id", name="uq_conversation_threads_id_company"),
         sa.CheckConstraint("length(title) BETWEEN 1 AND 120", name="ck_conversation_threads_title"),
-        sa.CheckConstraint("expires_at > created_at", name="ck_conversation_threads_expiry"),
+        sa.CheckConstraint(
+            "expires_at > created_at AND expires_at <= created_at + interval '365 days'",
+            name="ck_conversation_threads_expiry",
+        ),
     )
     op.create_index("ix_conversation_threads_company_expiry", "conversation_threads", ["company_id", "expires_at"])
     op.create_index("ix_conversation_threads_creator_created", "conversation_threads", ["created_by_user_id", "created_at"])

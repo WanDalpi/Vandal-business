@@ -283,7 +283,10 @@ class ConversationThread(Base):
     __table_args__ = (
         UniqueConstraint("id", "company_id", name="uq_conversation_threads_id_company"),
         CheckConstraint("length(title) BETWEEN 1 AND 120", name="ck_conversation_threads_title"),
-        CheckConstraint("expires_at > created_at", name="ck_conversation_threads_expiry"),
+        CheckConstraint(
+            "expires_at > created_at AND expires_at <= created_at + interval '365 days'",
+            name="ck_conversation_threads_expiry",
+        ),
         Index("ix_conversation_threads_company_expiry", "company_id", "expires_at"),
         Index("ix_conversation_threads_creator_created", "created_by_user_id", "created_at"),
     )
