@@ -76,8 +76,9 @@ def _extract_docx(data: bytes) -> str:
         with zipfile.ZipFile(io.BytesIO(data)) as archive:
             entries = archive.infolist()
             names = [item.filename for item in entries]
-            if len(set(names)) != len(names):
-                raise UploadValidationError("DOCX archive contains duplicate entry names.")
+            normalized_names = [name.replace("\\\\", "/").casefold() for name in names]
+            if len(set(normalized_names)) != len(normalized_names):
+                raise UploadValidationError("DOCX archive contains duplicate or ambiguous entry names.")
             if "[Content_Types].xml" not in names or "word/document.xml" not in names:
                 raise UploadValidationError("DOCX archive is missing required Office document parts.")
             if len(entries) > MAX_ZIP_ENTRIES:
@@ -87,7 +88,12 @@ def _extract_docx(data: bytes) -> str:
                 raise UploadValidationError("DOCX archive expands beyond the permitted size.")
             for item in entries:
                 path = PurePosixPath(item.filename)
-                if path.is_absolute() or ".." in path.parts or item.file_size > MAX_ZIP_UNCOMPRESSED:
+                if (
+                    path.is_absolute()
+                    or "\\\\" in item.filename
+                    or ".." in path.parts
+                    or item.file_size > MAX_ZIP_UNCOMPRESSED
+                ):
                     raise UploadValidationError("DOCX archive contains an unsafe entry.")
                 if item.compress_size and item.file_size / item.compress_size > 100:
                     raise UploadValidationError("DOCX archive compression ratio is unsafe.")
@@ -95,8 +101,16 @@ def _extract_docx(data: bytes) -> str:
                     raise UploadValidationError("Macro-enabled documents are not accepted.")
                 if item.filename.endswith(".rels"):
                     rels = archive.read(item)
-                    if b'TargetMode="External"' in rels or b"TargetMode='External'" in rels:
-                        raise UploadValidationError("External DOCX relationships are not accepted.")
+                    if b"<!DOCTYPE" in rels.upper() or b"<!ENTITY" in rels.upper():
+                        raise UploadValidationError("DOCX XML declarations are not accepted.")
+                    try:
+                        rels_root = ET.fromstring(rels)
+                    except ET.ParseError as exc:
+                        raise UploadValidationError("Invalid DOCX relationships XML.") from exc
+                    for relationship in rels_root.iter():
+                        for attribute, value in relationship.attrib.items():
+                            if attribute.rsplit("}", 1)[-1].lower() == "targetmode" and value.strip().lower() == "external":
+                                raise UploadValidationError("External DOCX relationships are not accepted.")
             if archive.testzip() is not None:
                 raise UploadValidationError("DOCX archive failed integrity validation.")
             xml = archive.read("word/document.xml")

@@ -78,3 +78,59 @@ def test_clamav_missing_configuration_fails_closed(monkeypatch):
     monkeypatch.setenv("CLAMAV_HOST", "")
     with pytest.raises(MalwareScannerUnavailable):
         scan_with_clamav(b"unscanned file")
+
+
+def _minimal_docx(*, relationships: bytes = b"") -> bytes:
+    import io
+    import zipfile
+
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
+        archive.writestr(
+            "[Content_Types].xml",
+            b'<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"/>',
+        )
+        archive.writestr(
+            "word/document.xml",
+            b'<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">'
+            b'<w:body><w:p><w:r><w:t>Safe text</w:t></w:r></w:p></w:body></w:document>',
+        )
+        if relationships:
+            archive.writestr("word/_rels/document.xml.rels", relationships)
+    return buffer.getvalue()
+
+
+def test_docx_rejects_external_relationship_even_with_xml_whitespace():
+    from app.services.document_upload import UploadValidationError, validate_and_extract
+
+    relationships = (
+        b'<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+        b'<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/oleObject" '
+        b'Target = "https://example.invalid/payload" TargetMode = "External"/>'
+        b'</Relationships>'
+    )
+    with pytest.raises(UploadValidationError, match="External DOCX relationships"):
+        validate_and_extract(
+            "external.docx",
+            "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            _minimal_docx(relationships=relationships),
+        )
+
+
+def test_docx_accepts_internal_relationships():
+    from app.services.document_upload import validate_and_extract
+
+    relationships = (
+        b'<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+        b'<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" '
+        b'Target="styles.xml"/>'
+        b'</Relationships>'
+    )
+    filename, media_type, extracted = validate_and_extract(
+        "internal.docx",
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        _minimal_docx(relationships=relationships),
+    )
+    assert filename == "internal.docx"
+    assert media_type == "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+    assert extracted == "Safe text"
