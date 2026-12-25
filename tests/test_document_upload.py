@@ -75,6 +75,6 @@ def test_clamav_instream_protocol_rejects_detected_malware(monkeypatch):
 
 
 def test_clamav_missing_configuration_fails_closed(monkeypatch):
-    monkeypatch.delenv("CLAMAV_HOST", raising=False)
+    monkeypatch.setenv("CLAMAV_HOST", "")
     with pytest.raises(MalwareScannerUnavailable):
         scan_with_clamav(b"unscanned file")
