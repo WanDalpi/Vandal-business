@@ -635,5 +635,6 @@ def test_retention_purge_bounds_expired_manual_facts_and_summaries(two_tenants):
             db.execute(delete(ConversationSummary).where(ConversationSummary.id.in_(summary_ids)))
             db.execute(delete(ConversationMessage).where(ConversationMessage.id.in_(message_ids)))
             db.execute(delete(ConversationThread).where(ConversationThread.id.in_(thread_ids)))
+            db.execute(delete(AuditEvent).where(AuditEvent.company_id == two_tenants["company_a"]))
             db.commit()
         admin_engine.dispose()
