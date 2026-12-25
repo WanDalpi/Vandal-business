@@ -93,4 +93,4 @@ Before a staging release, record evidence for:
 6. Secret storage, TLS verification, backup restoration and incident response.
 7. Dependency and static-analysis results on the exact release commit.
 
-See [development status](DEVELOPMENT_STATUS.md) for known validation caveats.
+An integrated development snapshot has passed 254 GitHub CI tests and CodeQL analysis, but the changes remain in open stacked pull requests. Live IdP, staging TLS, live scanner, backup/restore and scheduled purge operations remain unverified. See [development status](DEVELOPMENT_STATUS.md) for exact commit and validation references.
