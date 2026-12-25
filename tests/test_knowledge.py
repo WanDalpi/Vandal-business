@@ -129,7 +129,7 @@ def test_retrieval_keeps_relevant_hits_and_discards_low_similarity(monkeypatch):
     assert hits[0].similarity == pytest.approx(0.88)
 
 
-def test_archived_only_corpus_skips_embedding_and_returns_empty():
+def test_archived_only_corpus_skips_embedding_and_returns_empty(monkeypatch):
     class EmptyActiveCorpusSession:
         def scalar(self, _statement):
             return 0
@@ -140,16 +140,10 @@ def test_archived_only_corpus_skips_embedding_and_returns_empty():
     def unexpected_embedding(_texts):
         raise AssertionError("Archived-only corpora must not trigger embeddings.")
 
-    import app.services.knowledge as knowledge_service
-
-    original = knowledge_service.embed_texts
-    knowledge_service.embed_texts = unexpected_embedding
-    try:
-        assert retrieve_knowledge(
-            EmptyActiveCorpusSession(), company_id=uuid.uuid4(), query="Question about old policy?"
-        ) == []
-    finally:
-        knowledge_service.embed_texts = original
+    monkeypatch.setattr("app.services.knowledge.embed_texts", unexpected_embedding)
+    assert retrieve_knowledge(
+        EmptyActiveCorpusSession(), company_id=uuid.uuid4(), query="Question about old policy?"
+    ) == []
 
 
 @pytest.mark.parametrize("invalid", ["not-a-number", "-0.1", "1.1", "nan", "inf"])

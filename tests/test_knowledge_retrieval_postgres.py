@@ -10,6 +10,8 @@ from app.db.models import Company, KnowledgeChunk, KnowledgeDocument, Membership
 from app.services.knowledge import retrieve_knowledge
 
 ADMIN_URL = os.getenv("PG_ADMIN_URL", "").strip()
+if ADMIN_URL.startswith("postgresql://"):
+    ADMIN_URL = ADMIN_URL.replace("postgresql://", "postgresql+psycopg://", 1)
 APP_URL = os.getenv("DATABASE_URL", "").strip()
 pytestmark = pytest.mark.skipif(
     not ADMIN_URL or not APP_URL,
