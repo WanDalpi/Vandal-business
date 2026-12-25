@@ -48,6 +48,7 @@ jobs:
       DATABASE_URL: postgresql+psycopg://postgres:postgres@localhost:5432/vandal_test
       MIGRATION_DATABASE_URL: postgresql+psycopg://vandal_migrator:migrator_test_password@localhost:5432/vandal_test
       PG_ADMIN_URL: postgresql://postgres:postgres@localhost:5432/vandal_test
+      RESTORE_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/vandal_restore_test
       OPERATOR_DATABASE_URL: postgresql+psycopg://vandal_operator:operator_test_password@localhost:5432/vandal_test
       BOOTSTRAP_DATABASE_URL: postgresql+psycopg://vandal_bootstrap:bootstrap_test_password@localhost:5432/vandal_test
       REDIS_URL: redis://localhost:6379/0
@@ -107,3 +108,5 @@ jobs:
         env:
           DATABASE_URL: postgresql+psycopg://vandal_app:vandal_test_password@localhost:5432/vandal_test
         run: python -m pytest -q
+      - name: Verify PostgreSQL backup and isolated restore
+        run: bash tests/verify_postgres_backup_restore.sh
