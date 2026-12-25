@@ -1416,6 +1416,28 @@ def test_employee_cannot_add_company_knowledge(monkeypatch):
     assert response.status_code == 403
 
 
+
+def test_knowledge_search_uses_shared_relevance_filtered_retrieval(monkeypatch):
+    captured = {}
+
+    def fake_retrieve(db, **kwargs):
+        captured.update(kwargs)
+        return []
+
+    monkeypatch.setattr("app.routers.knowledge.retrieve_knowledge", fake_retrieve)
+    response = request(
+        "POST",
+        f"/api/companies/{TEST_COMPANY_ID}/knowledge/search",
+        json={"query": "What is your refund policy?", "limit": 5},
+    )
+
+    assert response.status_code == 200
+    assert response.json() == []
+    assert captured["company_id"] == TEST_COMPANY_ID
+    assert captured["query"] == "What is your refund policy?"
+    assert captured["limit"] == 5
+
+
 def test_draft_reply_uses_retrieved_company_knowledge(monkeypatch):
     monkeypatch.setenv("OPENAI_API_KEY", "test-key")
     from app.schemas.knowledge import KnowledgeSearchHit
