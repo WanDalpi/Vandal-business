@@ -79,9 +79,11 @@ def test_client_grants_are_filtered_to_safe_fields():
 
 
 def test_log_query_is_bounded_and_sensitive_description_is_removed():
+    captured = {}
     def handler(request):
         if request.url.path == "/oauth/token":
             return httpx.Response(200, json={"access_token": "temporary-token"})
+        captured.update(dict(request.url.params))
         return httpx.Response(200, json=[{
             "type": "f",
             "date": "2026-12-25T12:00:00Z",
@@ -93,6 +95,7 @@ def test_log_query_is_bounded_and_sensitive_description_is_removed():
 
     since = (datetime.now(timezone.utc) - timedelta(hours=1)).isoformat()
     result = make_client(handler).list_recent_auth_events("app_123", since)
+    assert captured["sort"] == "date:-1"
     assert result == [{
         "type": "f",
         "date": "2026-12-25T12:00:00Z",
