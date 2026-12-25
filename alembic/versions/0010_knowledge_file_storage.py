@@ -126,8 +126,12 @@ def upgrade() -> None:
 
 def downgrade() -> None:
     op.execute("ALTER TABLE knowledge_document_versions NO FORCE ROW LEVEL SECURITY")
+    op.execute("ALTER TABLE knowledge_document_files NO FORCE ROW LEVEL SECURITY")
     has_uploaded_versions = op.get_bind().execute(
-        sa.text("SELECT EXISTS (SELECT 1 FROM knowledge_document_versions WHERE source_type = 'file_upload')")
+        sa.text(
+            "SELECT EXISTS (SELECT 1 FROM knowledge_document_versions WHERE source_type = 'file_upload') "
+            "OR EXISTS (SELECT 1 FROM knowledge_document_files)"
+        )
     ).scalar()
     if has_uploaded_versions:
         raise RuntimeError(
