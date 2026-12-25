@@ -116,6 +116,7 @@ Automated tests use an isolated in-memory SQLite database and generated RSA keys
 This is an authorization foundation, not a production-ready multi-tenant service. Still required before Staging:
 - Validate Alembic migrations against an actual disposable PostgreSQL instance.
 - Add PostgreSQL Row-Level Security after transaction-scoped tenant context is implemented.
+- Keep the runtime database role separate from the migration/owner role; it must not own tenant tables or have `BYPASSRLS` privileges when RLS is enabled.
 - Add audited administrative workflows for disabling users, changing memberships/roles, and inviting employees.
 - Add rate limiting, audit events, secret rotation, retention/deletion policy, backup/restore drills, and operational monitoring.
 - Verify Auth0 RFC 9068 configuration and all staging controls using synthetic accounts/data.
