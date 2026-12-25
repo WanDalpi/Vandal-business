@@ -47,11 +47,15 @@ set -a
 set +a
 ```
 
-Run migrations using the separate migration credential:
+Run migrations using a separate DDL-capable credential. Supply it only to
+the migration process, not the API process:
 
 ```bash
-alembic upgrade head
+APP_ENV=development MIGRATION_DATABASE_URL='postgresql+psycopg://vandal_migrator:...@localhost:5432/vandal' alembic upgrade head
 ```
+
+For Staging/Production, set `APP_ENV=staging` or `APP_ENV=production` and
+include `?sslmode=verify-full` in the migration URL.
 
 Create the first company owner only from a trusted one-time provisioning process with `APP_ENV=staging` or `APP_ENV=production` and a separate `BOOTSTRAP_DATABASE_URL`. Do not put that credential in the runtime `.env` file. The command requires interactive confirmation, serializes concurrent bootstrap attempts, uses the exact issuer and subject from the IdP admin console, and refuses to run once any user exists:
 
@@ -64,6 +68,19 @@ APP_ENV=staging BOOTSTRAP_DATABASE_URL='postgresql+psycopg://vandal_bootstrap:..
 ```
 
 Do not expose `MIGRATION_DATABASE_URL`, `BOOTSTRAP_DATABASE_URL`, or `OPERATOR_DATABASE_URL` to the running API. Run account lifecycle operations with `APP_ENV=staging` or `APP_ENV=production` and a separate `OPERATOR_DATABASE_URL`. See [database setup](app/db/README.md) and [transport security](docs/TRANSPORT_SECURITY.md).
+
+
+For trusted account lifecycle operations, use a separate operator credential
+only for the CLI (never the API process):
+
+```bash
+APP_ENV=staging OPERATOR_DATABASE_URL='postgresql+psycopg://vandal_operator:...@db-host/vandal?sslmode=verify-full' \
+python -m app.admin.manage_account \
+  --user-id 'EXACT-USER-UUID' \
+  --action disable \
+  --reason-code security_review \
+  --reason 'Access temporarily suspended after security review'
+```
 
 Start the API:
 
