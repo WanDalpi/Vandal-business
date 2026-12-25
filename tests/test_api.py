@@ -2018,7 +2018,20 @@ def test_draft_reply_persists_and_reuses_tenant_scoped_conversation_history(monk
 def test_employee_cannot_read_another_members_conversation(monkeypatch):
     from uuid import uuid4
     from app.db.models import User, Membership
+    from app.schemas.employee import EmployeeDraft
 
+    monkeypatch.setenv("OPENAI_API_KEY", "test-key")
+    monkeypatch.setattr("app.main.retrieve_knowledge", lambda *args, **kwargs: [])
+    monkeypatch.setattr(
+        "app.main.create_employee_draft",
+        lambda **kwargs: EmployeeDraft(
+            understanding="Private inquiry.",
+            suggested_reply="We will follow up.",
+            operator_note="Review privately.",
+            missing_information=[],
+            risk_flags=[],
+        ),
+    )
     employee_id = uuid4()
     with TEST_SESSION_FACTORY() as db:
         db.add(User(issuer=TEST_ISSUER, subject="auth0|conversation-employee", status="active", id=employee_id))
