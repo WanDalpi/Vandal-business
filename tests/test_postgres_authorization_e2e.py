@@ -520,3 +520,120 @@ def test_conversation_delete_and_expiry_purge_remove_all_dependent_memory(two_te
             db.execute(delete(User).where(User.id == employee_id))
             db.commit()
         admin_engine.dispose()
+
+
+def test_retention_purge_bounds_expired_manual_facts_and_summaries(two_tenants):
+    from uuid import uuid4
+
+    admin_engine = create_engine(PG_ADMIN_URL)
+    now = datetime.now(timezone.utc)
+    thread_ids = [uuid4(), uuid4()]
+    message_ids = [uuid4(), uuid4()]
+    summary_ids = [uuid4(), uuid4()]
+    fact_ids = [uuid4(), uuid4()]
+
+    try:
+        with Session(admin_engine) as db:
+            for index in range(2):
+                db.add(
+                    ConversationThread(
+                        id=thread_ids[index],
+                        company_id=two_tenants["company_a"],
+                        created_by_user_id=two_tenants["user_a"],
+                        title=f"Active source thread {index}",
+                        created_at=now - timedelta(days=3),
+                        expires_at=now + timedelta(days=30),
+                    )
+                )
+            db.flush()
+            for index in range(2):
+                db.add(
+                    ConversationMessage(
+                        id=message_ids[index],
+                        company_id=two_tenants["company_a"],
+                        thread_id=thread_ids[index],
+                        actor_user_id=two_tenants["user_a"],
+                        sender_type="customer",
+                        sequence_number=1,
+                        content=f"Expired summary source {index}",
+                        created_at=now - timedelta(days=2),
+                    )
+                )
+            db.flush()
+            for index in range(2):
+                db.add(
+                    ConversationSummary(
+                        id=summary_ids[index],
+                        company_id=two_tenants["company_a"],
+                        conversation_id=thread_ids[index],
+                        summary_text=f"Expired summary {index}.",
+                        source_message_ids=[str(message_ids[index])],
+                        source_through_sequence=1,
+                        status="pending_review",
+                        created_by_user_id=two_tenants["user_a"],
+                        created_at=now - timedelta(days=2),
+                        expires_at=now - timedelta(days=1),
+                    )
+                )
+                db.add(
+                    BusinessMemoryFact(
+                        id=fact_ids[index],
+                        company_id=two_tenants["company_a"],
+                        fact_text=f"Expired manual fact {index}.",
+                        category="service",
+                        scope="company",
+                        status="pending_review",
+                        source_type="manual",
+                        source_conversation_id=None,
+                        source_message_ids=[],
+                        confidence=0.8,
+                        created_by_user_id=two_tenants["user_a"],
+                        valid_from=now - timedelta(days=3),
+                        created_at=now - timedelta(days=3),
+                        expires_at=now - timedelta(days=1),
+                    )
+                )
+            db.commit()
+
+        async def run():
+            try:
+                first = await send(
+                    "POST",
+                    f"/api/companies/{two_tenants['company_a']}/conversations/purge-expired",
+                    two_tenants["token_a"],
+                    json={"batch_size": 1},
+                )
+                assert first.status_code == 200, first.text
+                assert first.json()["facts_deleted"] == 1
+                assert first.json()["summaries_deleted"] == 1
+                assert first.json()["has_more"] is True
+
+                second = await send(
+                    "POST",
+                    f"/api/companies/{two_tenants['company_a']}/conversations/purge-expired",
+                    two_tenants["token_a"],
+                    json={"batch_size": 1},
+                )
+                assert second.status_code == 200, second.text
+                assert second.json()["facts_deleted"] == 1
+                assert second.json()["summaries_deleted"] == 1
+                assert second.json()["has_more"] is False
+            finally:
+                await close_rate_limit_client()
+
+        asyncio.run(run())
+        with Session(admin_engine) as db:
+            assert db.scalar(
+                select(func.count()).select_from(BusinessMemoryFact).where(BusinessMemoryFact.id.in_(fact_ids))
+            ) == 0
+            assert db.scalar(
+                select(func.count()).select_from(ConversationSummary).where(ConversationSummary.id.in_(summary_ids))
+            ) == 0
+    finally:
+        with Session(admin_engine) as db:
+            db.execute(delete(BusinessMemoryFact).where(BusinessMemoryFact.id.in_(fact_ids)))
+            db.execute(delete(ConversationSummary).where(ConversationSummary.id.in_(summary_ids)))
+            db.execute(delete(ConversationMessage).where(ConversationMessage.id.in_(message_ids)))
+            db.execute(delete(ConversationThread).where(ConversationThread.id.in_(thread_ids)))
+            db.commit()
+        admin_engine.dispose()
