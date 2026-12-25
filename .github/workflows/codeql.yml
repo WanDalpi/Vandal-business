@@ -36,3 +36,37 @@ jobs:
         uses: github/codeql-action/analyze@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
         with:
           category: "/language:python"
+          output: results
+          upload: false
+
+      - name: Print CodeQL SARIF findings for security triage
+        if: always()
+        run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path
+
+          sarif_files = list(Path("results").rglob("*.sarif"))
+          if not sarif_files:
+              print("No SARIF files found in results/.")
+          for sarif_file in sarif_files:
+              data = json.loads(sarif_file.read_text(encoding="utf-8"))
+              for run in data.get("runs", []):
+                  rules = {
+                      rule.get("id"): rule.get("shortDescription", {}).get("text", "")
+                      for rule in run.get("tool", {}).get("driver", {}).get("rules", [])
+                  }
+                  for result in run.get("results", []):
+                      location = (result.get("locations") or [{}])[0].get("physicalLocation", {})
+                      artifact = location.get("artifactLocation", {}).get("uri", "<unknown>")
+                      line = location.get("region", {}).get("startLine", "?")
+                      rule_id = result.get("ruleId", "<unknown>")
+                      message = result.get("message", {}).get("text", "")
+                      print(f"CODEQL {result.get('level', 'note')} {rule_id} {rules.get(rule_id, '')} {artifact}:{line} {message}")
+          PY
+
+      - name: Upload CodeQL results after diagnostic summary
+        uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
+        with:
+          sarif_file: results/python.sarif
+          category: "/language:python"

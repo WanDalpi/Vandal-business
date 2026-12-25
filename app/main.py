@@ -61,6 +61,7 @@ async def lifespan(_app: FastAPI):
 
 
 app = FastAPI(
+app.add_middleware(UploadRequestBodyLimitMiddleware)
     title="VANDAL BUSINESS API",
     description="API foundation for a multilingual digital business employee.",
     version="0.4.0",
