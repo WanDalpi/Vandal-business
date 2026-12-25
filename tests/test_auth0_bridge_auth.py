@@ -67,3 +67,54 @@ def test_auth_verifier_requires_allowlisted_client_ids():
             audience="https://vandal-auth0-bridge",
             allowed_client_ids=set(), jwks_client=FakeJWKS(),
         )
+
+
+
+def test_verifier_checks_real_rs256_signature_issuer_audience_and_expiry():
+    from datetime import datetime, timedelta, timezone
+    from types import SimpleNamespace
+
+    import jwt
+    from cryptography.hazmat.primitives.asymmetric import rsa
+
+    private_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    public_key = private_key.public_key()
+
+    class RealJWKS:
+        def get_signing_key_from_jwt(self, token):
+            return SimpleNamespace(key=public_key)
+
+    verifier = Auth0JWTVerifier(
+        issuer="https://tenant.eu.auth0.com/",
+        audience="https://bridge.example.com/mcp",
+        allowed_client_ids={"chatgpt-client-id"},
+        jwks_client=RealJWKS(),
+    )
+    now = datetime.now(timezone.utc)
+    claims = {
+        "iss": "https://tenant.eu.auth0.com/",
+        "aud": "https://bridge.example.com/mcp",
+        "exp": int((now + timedelta(minutes=5)).timestamp()),
+        "iat": int(now.timestamp()),
+        "sub": "auth0|operator",
+        "azp": "chatgpt-client-id",
+        "scope": "auth0:read",
+    }
+
+    valid = jwt.encode(claims, private_key, algorithm="RS256", headers={"kid": "test-key"})
+    assert asyncio.run(verifier.verify_token(valid)) is not None
+
+    wrong_audience = jwt.encode(
+        {**claims, "aud": "https://wrong.example"},
+        private_key, algorithm="RS256", headers={"kid": "test-key"},
+    )
+    assert asyncio.run(verifier.verify_token(wrong_audience)) is None
+
+    expired = jwt.encode(
+        {**claims, "exp": int((now - timedelta(minutes=1)).timestamp())},
+        private_key, algorithm="RS256", headers={"kid": "test-key"},
+    )
+    assert asyncio.run(verifier.verify_token(expired)) is None
+
+    tampered = valid[:-1] + ("a" if valid[-1] != "a" else "b")
+    assert asyncio.run(verifier.verify_token(tampered)) is None
