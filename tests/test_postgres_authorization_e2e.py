@@ -415,6 +415,9 @@ def test_conversation_delete_and_expiry_purge_remove_all_dependent_memory(two_te
                     id=employee_id,
                 )
             )
+            # Persist the referenced user before inserting its membership.
+            # This makes the FK dependency explicit and deterministic.
+            db.flush()
             db.add(
                 Membership(
                     user_id=employee_id,
