@@ -142,6 +142,10 @@ def upgrade() -> None:
                     RAISE EXCEPTION 'Restored documents cannot retain archive metadata'
                         USING ERRCODE = 'check_violation';
                 END IF;
+            ELSIF ROW(NEW.archived_at, NEW.archived_by_user_id)
+                  IS DISTINCT FROM ROW(OLD.archived_at, OLD.archived_by_user_id) THEN
+                RAISE EXCEPTION 'Archive metadata can change only with a lifecycle transition'
+                    USING ERRCODE = 'check_violation';
             END IF;
             RETURN NEW;
         END;
