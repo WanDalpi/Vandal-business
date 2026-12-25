@@ -130,6 +130,7 @@ Non-secret configuration:
 - `AUTH0_BRIDGE_PUBLIC_URL`: canonical public HTTPS MCP endpoint ending in `/mcp`.
 - `AUTH0_BRIDGE_ALLOWED_CLIENT_IDS`: comma-separated allowlist containing only the dedicated ChatGPT OAuth application client ID(s).
 - `AUTH0_BRIDGE_MGMT_TOKEN_AUTH_METHOD`: `client_secret_basic` or `client_secret_post`, matching the dedicated Management API M2M application's configured token endpoint method.
+- `AUTH0_BRIDGE_MGMT_SCOPES`: optional space-separated allowlist; defaults to `read:clients read:resource_servers read:client_grants`. Add `read:logs` only if event diagnostics are explicitly needed. The client rejects every non-read scope and requests this exact scope set from Auth0.
 
 Secrets (never commit these):
 
