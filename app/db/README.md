@@ -49,6 +49,11 @@ append-only, tenant-scoped `audit_events` table with forced RLS.
   a superuser, table owner, or have `BYPASSRLS`; PostgreSQL superusers and
   bypass roles are not constrained by RLS.
 
+**Scope at this milestone:** forced RLS and PostgreSQL integration tests cover
+`companies`, `memberships`, and `audit_events`. The `users` table and
+later invitation records still require their own policies and tests; do not
+describe this as complete database-wide RLS.
+
 ## First owner bootstrap
 
 Run from a trusted operator environment with `BOOTSTRAP_DATABASE_URL` set:
