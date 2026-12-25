@@ -213,7 +213,11 @@ def list_company_knowledge_documents(
 
     statement = (
         select(KnowledgeDocument, func.count(KnowledgeChunk.id).label("chunk_count"))
-        .outerjoin(KnowledgeChunk, KnowledgeChunk.document_id == KnowledgeDocument.id)
+        .outerjoin(
+            KnowledgeChunk,
+            (KnowledgeChunk.document_id == KnowledgeDocument.id)
+            & (KnowledgeChunk.version_number == KnowledgeDocument.current_version_number),
+        )
         .where(KnowledgeDocument.company_id == company.id)
     )
     if status_filter != "all":
@@ -256,6 +260,7 @@ def read_company_knowledge_document(
             select(func.count()).select_from(KnowledgeChunk).where(
                 KnowledgeChunk.document_id == document.id,
                 KnowledgeChunk.company_id == company.id,
+                KnowledgeChunk.version_number == document.current_version_number,
             )
         ) or 0
         return _knowledge_document_summary(document, chunk_count)
@@ -305,6 +310,7 @@ def update_company_knowledge_document(
             select(func.count()).select_from(KnowledgeChunk).where(
                 KnowledgeChunk.document_id == document.id,
                 KnowledgeChunk.company_id == company.id,
+                KnowledgeChunk.version_number == document.current_version_number,
             )
         ) or 0
         db.commit()
@@ -355,6 +361,7 @@ def _transition_knowledge_document(
             select(func.count()).select_from(KnowledgeChunk).where(
                 KnowledgeChunk.document_id == document.id,
                 KnowledgeChunk.company_id == company.id,
+                KnowledgeChunk.version_number == document.current_version_number,
             )
         ) or 0
         db.commit()

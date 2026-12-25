@@ -192,10 +192,10 @@ class KnowledgeDocumentVersion(Base):
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
     company_id: Mapped[uuid.UUID] = mapped_column(
-        Uuid(as_uuid=True), ForeignKey("companies.id", ondelete="RESTRICT"), nullable=False, index=True
+        Uuid(as_uuid=True), ForeignKey("companies.id", ondelete="RESTRICT"), nullable=False
     )
     document_id: Mapped[uuid.UUID] = mapped_column(
-        Uuid(as_uuid=True), ForeignKey("knowledge_documents.id", ondelete="RESTRICT"), nullable=False, index=True
+        Uuid(as_uuid=True), ForeignKey("knowledge_documents.id", ondelete="RESTRICT"), nullable=False
     )
     version_number: Mapped[int] = mapped_column(nullable=False)
     title: Mapped[str] = mapped_column(String(200), nullable=False)
