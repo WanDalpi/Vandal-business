@@ -88,7 +88,7 @@ Account disablement and re-enablement are out-of-band operations. The
 database identity, separate from runtime and bootstrap credentials. This role
 is a non-superuser with RLS bypass, but its SQL privileges are restricted to
 reading users, updating only `users.status` and `users.token_valid_after`,
-and inserting/reading operator audit events. Its user-table reads are
+reading operator audit events; only a fixed-search-path `SECURITY DEFINER` database trigger may insert audit rows. Its user-table reads are
 column-limited to ID and status. The API role cannot read the operator audit
 table.
 
