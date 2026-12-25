@@ -36,6 +36,7 @@ jobs:
         uses: github/codeql-action/analyze@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
         with:
           category: "/language:python"
+          upload: false
 
       - name: Print CodeQL SARIF findings for security triage
         if: always()
@@ -62,3 +63,9 @@ jobs:
                       message = result.get("message", {}).get("text", "")
                       print(f"CODEQL {result.get('level', 'note')} {rule_id} {rules.get(rule_id, '')} {artifact}:{line} {message}")
           PY
+
+      - name: Upload CodeQL results after diagnostic summary
+        uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
+        with:
+          sarif_file: results/python.sarif
+          category: "/language:python"
