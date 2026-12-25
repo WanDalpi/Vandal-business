@@ -263,7 +263,7 @@ def upgrade() -> None:
     """)
 
     op.execute("""
-        DO $
+        DO $grant$
         BEGIN
             IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'vandal_app') THEN
                 REVOKE DELETE ON public.conversation_threads FROM vandal_app;
@@ -272,7 +272,7 @@ def upgrade() -> None:
                 REVOKE DELETE ON public.business_memory_facts FROM vandal_app;
             END IF;
         END
-        $
+        $grant$
     """)
     op.execute("REVOKE ALL ON FUNCTION public.delete_conversation(uuid, uuid) FROM PUBLIC")
     op.execute("REVOKE ALL ON FUNCTION public.purge_expired_conversations(uuid, integer) FROM PUBLIC")
