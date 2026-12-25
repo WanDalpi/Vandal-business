@@ -262,6 +262,18 @@ def upgrade() -> None:
         $purge$
     """)
 
+    op.execute("""
+        DO $
+        BEGIN
+            IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'vandal_app') THEN
+                REVOKE DELETE ON public.conversation_threads FROM vandal_app;
+                REVOKE DELETE ON public.conversation_messages FROM vandal_app;
+                REVOKE DELETE ON public.conversation_summaries FROM vandal_app;
+                REVOKE DELETE ON public.business_memory_facts FROM vandal_app;
+            END IF;
+        END
+        $
+    """)
     op.execute("REVOKE ALL ON FUNCTION public.delete_conversation(uuid, uuid) FROM PUBLIC")
     op.execute("REVOKE ALL ON FUNCTION public.purge_expired_conversations(uuid, integer) FROM PUBLIC")
     op.execute("""
