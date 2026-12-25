@@ -1175,3 +1175,13 @@ def test_invitation_list_rejects_unbounded_limit():
         f"/api/companies/{TEST_COMPANY_ID}/invitations?limit=101",
     )
     assert response.status_code == 422
+
+def test_account_status_cutoff_rejects_access_tokens_issued_before_reactivation():
+    with TEST_SESSION_FACTORY() as db:
+        user = db.get(User, TEST_USER_ID)
+        user.token_valid_after = datetime.now(timezone.utc) + timedelta(seconds=30)
+        db.commit()
+
+    response = request("GET", f"/api/companies/{TEST_COMPANY_ID}")
+    assert response.status_code == 401
+    assert response.json()["detail"] == "Access token predates the latest account status change."
