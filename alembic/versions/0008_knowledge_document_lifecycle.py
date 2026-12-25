@@ -35,17 +35,16 @@ def upgrade() -> None:
     op.execute(
         """
         UPDATE knowledge_documents
-        SET archived_at = created_at,
-            archived_by_user_id = created_by_user_id
+        SET archived_at = coalesce(archived_at, created_at)
         WHERE status = 'archived'
-          AND (archived_at IS NULL OR archived_by_user_id IS NULL)
+          AND archived_at IS NULL
         """
     )
     op.create_check_constraint(
         "ck_knowledge_documents_archive_metadata",
         "knowledge_documents",
         "(status = 'active' AND archived_at IS NULL AND archived_by_user_id IS NULL) "
-        "OR (status = 'archived' AND archived_at IS NOT NULL AND archived_by_user_id IS NOT NULL)",
+        "OR (status = 'archived' AND archived_at IS NOT NULL)",
     )
     op.create_index(
         "ix_knowledge_documents_company_status_created",
