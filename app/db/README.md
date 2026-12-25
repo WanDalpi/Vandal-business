@@ -113,8 +113,9 @@ operator environment. It requires a separate `OPERATOR_DATABASE_URL` that
 connects as the dedicated `vandal_operator` role. This role is a non-superuser
 with `BYPASSRLS`, and is intentionally more privileged than the runtime role.
 It receives SELECT only on the `id` and `status` columns of users, UPDATE
-only on the `status` and `token_valid_after` columns, and SELECT/INSERT on the
-operator audit table.
+only on the `status` and `token_valid_after` columns, and SELECT on the operator audit table. Only a fixed-search-path
+`SECURITY DEFINER` database trigger may insert audit rows; the operator cannot
+forge audit entries.
 It must never be configured in the API process. Provision the role from a
 trusted database-administration session before applying migration
 `0006_operator_account_lifecycle`:
