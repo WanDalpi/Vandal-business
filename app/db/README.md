@@ -45,6 +45,11 @@ Migration `0002_tenant_rls` enables and forces PostgreSQL RLS on
   a superuser, table owner, or have `BYPASSRLS`; PostgreSQL superusers and
   bypass roles are not constrained by RLS.
 
+**Scope at this milestone:** RLS is enabled and integration-tested for
+`companies` and `memberships` only. The `users` table and later
+tenant-owned audit/invitation records require their own policies and tests;
+do not describe this stage as complete database-wide RLS.
+
 ## First owner bootstrap
 
 Run from a trusted operator environment with `BOOTSTRAP_DATABASE_URL` set:
