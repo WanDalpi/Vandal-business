@@ -1555,6 +1555,9 @@ def test_business_memory_is_reviewed_tenant_scoped_and_creator_scoped(tenant_rec
     owner_thread = uuid.uuid4()
     employee_thread = uuid.uuid4()
     foreign_thread = uuid.uuid4()
+    owner_message_id = uuid.uuid4()
+    employee_message_id = uuid.uuid4()
+    foreign_message_id = uuid.uuid4()
     with Session(admin_engine) as db:
         db.add_all([
             ConversationThread(
@@ -1575,23 +1578,41 @@ def test_business_memory_is_reviewed_tenant_scoped_and_creator_scoped(tenant_rec
         ])
         db.flush()
         db.add_all([
+            ConversationMessage(
+                id=owner_message_id, company_id=tenant_records["company_a"], thread_id=owner_thread,
+                actor_user_id=tenant_records["user_a"], sender_type="customer",
+                sequence_number=1, content="Owner source message",
+            ),
+            ConversationMessage(
+                id=employee_message_id, company_id=tenant_records["company_a"], thread_id=employee_thread,
+                actor_user_id=tenant_records["coworker"], sender_type="customer",
+                sequence_number=1, content="Employee source message",
+            ),
+            ConversationMessage(
+                id=foreign_message_id, company_id=tenant_records["company_b"], thread_id=foreign_thread,
+                actor_user_id=tenant_records["user_b"], sender_type="customer",
+                sequence_number=1, content="Tenant B source message",
+            ),
+        ])
+        db.flush()
+        db.add_all([
             ConversationSummary(
                 company_id=tenant_records["company_a"], conversation_id=owner_thread,
-                summary_text="Pending owner summary.", source_message_ids=["owner-message"],
+                summary_text="Pending owner summary.", source_message_ids=[str(owner_message_id)],
                 source_through_sequence=1, status="pending_review",
                 created_by_user_id=tenant_records["user_a"], created_at=now,
                 expires_at=now + timedelta(days=30),
             ),
             ConversationSummary(
                 company_id=tenant_records["company_a"], conversation_id=employee_thread,
-                summary_text="Approved employee summary.", source_message_ids=["employee-message"],
+                summary_text="Approved employee summary.", source_message_ids=[str(employee_message_id)],
                 source_through_sequence=1, status="approved",
                 created_by_user_id=tenant_records["coworker"], reviewed_by_user_id=tenant_records["admin"],
                 reviewed_at=now, created_at=now, expires_at=now + timedelta(days=30),
             ),
             ConversationSummary(
                 company_id=tenant_records["company_b"], conversation_id=foreign_thread,
-                summary_text="Tenant B summary.", source_message_ids=["tenant-b-message"],
+                summary_text="Tenant B summary.", source_message_ids=[str(foreign_message_id)],
                 source_through_sequence=1, status="approved",
                 created_by_user_id=tenant_records["user_b"], reviewed_by_user_id=tenant_records["user_b"],
                 reviewed_at=now, created_at=now, expires_at=now + timedelta(days=30),
@@ -1621,6 +1642,23 @@ def test_business_memory_is_reviewed_tenant_scoped_and_creator_scoped(tenant_rec
         db.commit()
 
     try:
+        # A caller cannot attach a message from another thread as provenance.
+        with Session(app_engine) as db:
+            _set_context(db, user_id=tenant_records["user_a"], company_id=tenant_records["company_a"])
+            db.add(
+                BusinessMemoryFact(
+                    company_id=tenant_records["company_a"], fact_text="Forged provenance.",
+                    category="service", scope="company", status="pending_review",
+                    source_type="conversation", source_conversation_id=owner_thread,
+                    source_message_ids=[str(employee_message_id)], confidence=0.8,
+                    created_by_user_id=tenant_records["user_a"], valid_from=now,
+                    created_at=now, expires_at=now + timedelta(days=30),
+                )
+            )
+            with pytest.raises(DBAPIError):
+                db.flush()
+            db.rollback()
+
         with Session(app_engine) as db:
             _set_context(db, user_id=tenant_records["user_a"], company_id=tenant_records["company_a"])
             summaries = db.scalars(select(ConversationSummary)).all()
@@ -1687,6 +1725,7 @@ def test_business_memory_is_reviewed_tenant_scoped_and_creator_scoped(tenant_rec
         with Session(admin_engine) as db:
             db.execute(BusinessMemoryFact.__table__.delete().where(BusinessMemoryFact.company_id.in_([tenant_records["company_a"], tenant_records["company_b"]])))
             db.execute(ConversationSummary.__table__.delete().where(ConversationSummary.company_id.in_([tenant_records["company_a"], tenant_records["company_b"]])))
+            db.execute(ConversationMessage.__table__.delete().where(ConversationMessage.thread_id.in_([owner_thread, employee_thread, foreign_thread])))
             db.execute(ConversationThread.__table__.delete().where(ConversationThread.id.in_([owner_thread, employee_thread, foreign_thread])))
             db.commit()
         admin_engine.dispose()
