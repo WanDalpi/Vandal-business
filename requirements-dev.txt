@@ -1,0 +1,5 @@
+# Development and CI dependencies only; production installs requirements.txt.
+-r requirements.txt
+
+# PYSEC-2026-1845 affects pytest 8.4.2; fixed in 9.0.3.
+pytest>=9.0.3,<10.0
