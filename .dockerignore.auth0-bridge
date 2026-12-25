@@ -1,0 +1,17 @@
+.git
+.github
+.pytest_cache
+.venv
+venv
+__pycache__
+*.py[cod]
+.env
+.env.*
+!.env.example
+tests
+docs
+README.md
+requirements.txt
+requirements-auth0-bridge.txt
+Dockerfile
+.dockerignore
