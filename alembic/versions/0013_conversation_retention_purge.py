@@ -179,6 +179,7 @@ def upgrade() -> None:
             summaries_deleted integer := 0;
             facts_deleted integer := 0;
             manual_fact_count integer := 0;
+            expired_summaries integer := 0;
             has_more boolean := false;
         BEGIN
             actor_id := nullif(current_setting('app.user_id', true), '')::uuid;
@@ -236,10 +237,8 @@ def upgrade() -> None:
             DELETE FROM public.conversation_summaries
              WHERE company_id = p_company_id
                AND expires_at <= now();
-            GET DIAGNOSTICS summaries_deleted = ROW_COUNT;
-            -- Add independently expired summaries to the count already removed
-            -- together with expired conversations.
-            summaries_deleted := summaries_deleted + coalesce(summaries_deleted, 0);
+            GET DIAGNOSTICS expired_summaries = ROW_COUNT;
+            summaries_deleted := summaries_deleted + expired_summaries;
 
             SELECT EXISTS (
                 SELECT 1 FROM public.conversation_threads AS t
