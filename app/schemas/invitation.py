@@ -1,8 +1,9 @@
-import re
 from typing import Literal
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+from app.security.email import normalize_email_address
 
 
 InviteRole = Literal["admin", "employee"]
@@ -17,8 +18,8 @@ class InvitationCreateRequest(BaseModel):
     @field_validator("email")
     @classmethod
     def normalize_email(cls, value: str) -> str:
-        normalized = value.strip().lower()
-        if not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", normalized):
+        normalized = normalize_email_address(value)
+        if normalized is None:
             raise ValueError("A valid email address is required.")
         return normalized
 
