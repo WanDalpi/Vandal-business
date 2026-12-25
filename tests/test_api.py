@@ -1543,7 +1543,7 @@ def test_owner_can_list_archive_restore_and_audit_knowledge_documents(monkeypatc
     with TEST_SESSION_FACTORY() as db:
         event = db.scalar(
             select(AuditEvent).where(
-                AuditEvent.event_type == "knowledge.document.active",
+                AuditEvent.event_type == "knowledge.document.restored",
                 AuditEvent.target_id == document_id,
             )
         )

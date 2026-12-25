@@ -1,14 +1,18 @@
-from typing import Literal\nfrom uuid import UUID, uuid4
+from typing import Literal
+from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
-from sqlalchemy import func, select\nfrom sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy import func, select
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app.db.models import AuditEvent, KnowledgeChunk, KnowledgeDocument, User, utc_now
 from app.db.session import get_db
 from app.schemas.knowledge import (
     KnowledgeDocumentCreate,
-    KnowledgeDocumentCreated,\n    KnowledgeDocumentSummary,\n    KnowledgeDocumentUpdate,
+    KnowledgeDocumentCreated,
+    KnowledgeDocumentSummary,
+    KnowledgeDocumentUpdate,
     KnowledgeSearchHit,
     KnowledgeSearchRequest,
 )
@@ -317,7 +321,7 @@ def _transition_knowledge_document(
             AuditEvent(
                 company_id=company.id,
                 actor_user_id=current_user.id,
-                event_type=f"knowledge.document.{target_status}",
+                event_type=("knowledge.document.archived" if target_status == "archived" else "knowledge.document.restored"),
                 target_type="knowledge_document",
                 target_id=str(document.id),
                 details={"previous_status": previous_status, "new_status": target_status},

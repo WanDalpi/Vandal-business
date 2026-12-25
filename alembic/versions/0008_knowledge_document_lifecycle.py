@@ -3,6 +3,7 @@ from typing import Sequence, Union
 
 from alembic import op
 import sqlalchemy as sa
+from sqlalchemy.dialects import postgresql
 
 revision: str = "0008_knowledge_document_lifecycle"
 down_revision: Union[str, None] = "0007_company_knowledge"
@@ -21,7 +22,7 @@ def upgrade() -> None:
     )
     op.add_column(
         "knowledge_documents",
-        sa.Column("archived_by_user_id", sa.dialects.postgresql.UUID(as_uuid=True), nullable=True),
+        sa.Column("archived_by_user_id", postgresql.UUID(as_uuid=True), nullable=True),
     )
     op.create_foreign_key(
         "fk_knowledge_documents_archived_by_user_id_users",

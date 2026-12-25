@@ -1,4 +1,6 @@
-from datetime import datetime\n\nfrom pydantic import BaseModel, ConfigDict, Field
+from datetime import datetime
+
+from pydantic import BaseModel, ConfigDict, Field
 
 
 class KnowledgeDocumentCreate(BaseModel):
