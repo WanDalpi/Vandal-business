@@ -230,42 +230,46 @@ def test_draft_and_summary_restore_rls_context_after_model_calls(two_tenants, mo
     )
 
     async def run():
-        first = await send(
-            "POST",
-            "/api/draft-reply",
-            two_tenants["token_a"],
-            json={"customer_message": "Can you come next week?"},
-        )
-        assert first.status_code == 200, first.text
-        conversation_id = first.json()["conversation_id"]
+        try:
+            first = await send(
+                "POST",
+                "/api/draft-reply",
+                two_tenants["token_a"],
+                json={"customer_message": "Can you come next week?"},
+            )
+            assert first.status_code == 200, first.text
+            conversation_id = first.json()["conversation_id"]
 
-        summary = await send(
-            "POST",
-            f"/api/companies/{two_tenants['company_a']}/conversations/{conversation_id}/summaries/generate",
-            two_tenants["token_a"],
-        )
-        assert summary.status_code == 201, summary.text
-        assert summary.json()["status"] == "pending_review"
+            summary = await send(
+                "POST",
+                f"/api/companies/{two_tenants['company_a']}/conversations/{conversation_id}/summaries/generate",
+                two_tenants["token_a"],
+            )
+            assert summary.status_code == 201, summary.text
+            assert summary.json()["status"] == "pending_review"
 
-        continued = await send(
-            "POST",
-            "/api/draft-reply",
-            two_tenants["token_a"],
-            json={
-                "conversation_id": conversation_id,
-                "customer_message": "What about Wednesday?",
-            },
-        )
-        assert continued.status_code == 200, continued.text
-        assert continued.json()["conversation_id"] == conversation_id
+            continued = await send(
+                "POST",
+                "/api/draft-reply",
+                two_tenants["token_a"],
+                json={
+                    "conversation_id": conversation_id,
+                    "customer_message": "What about Wednesday?",
+                },
+            )
+            assert continued.status_code == 200, continued.text
+            assert continued.json()["conversation_id"] == conversation_id
 
-        read = await send(
-            "GET",
-            f"/api/companies/{two_tenants['company_a']}/conversations/{conversation_id}",
-            two_tenants["token_a"],
-        )
-        assert read.status_code == 200
-        assert len(read.json()["messages"]) == 4
+            read = await send(
+                "GET",
+                f"/api/companies/{two_tenants['company_a']}/conversations/{conversation_id}",
+                two_tenants["token_a"],
+            )
+            assert read.status_code == 200
+            assert len(read.json()["messages"]) == 4
+        finally:
+            # Close the shared async Redis client before this event loop exits.
+            await close_rate_limit_client()
 
     try:
         asyncio.run(run())
@@ -326,82 +330,86 @@ def test_conversation_delete_and_expiry_purge_remove_all_dependent_memory(two_te
     expired_message_id = uuid4()
 
     async def run():
-        nonlocal deleted_conversation_id
-        first = await send(
-            "POST",
-            "/api/draft-reply",
-            two_tenants["token_a"],
-            json={"customer_message": "Can you come next week?"},
-        )
-        assert first.status_code == 200, first.text
-        deleted_conversation_id = first.json()["conversation_id"]
+        try:
+            nonlocal deleted_conversation_id
+            first = await send(
+                "POST",
+                "/api/draft-reply",
+                two_tenants["token_a"],
+                json={"customer_message": "Can you come next week?"},
+            )
+            assert first.status_code == 200, first.text
+            deleted_conversation_id = first.json()["conversation_id"]
 
-        detail = await send(
-            "GET",
-            f"/api/companies/{two_tenants['company_a']}/conversations/{deleted_conversation_id}",
-            two_tenants["token_a"],
-        )
-        source_ids = [message["message_id"] for message in detail.json()["messages"]]
+            detail = await send(
+                "GET",
+                f"/api/companies/{two_tenants['company_a']}/conversations/{deleted_conversation_id}",
+                two_tenants["token_a"],
+            )
+            source_ids = [message["message_id"] for message in detail.json()["messages"]]
 
-        summary = await send(
-            "POST",
-            f"/api/companies/{two_tenants['company_a']}/conversations/{deleted_conversation_id}/summaries/generate",
-            two_tenants["token_a"],
-        )
-        assert summary.status_code == 201, summary.text
+            summary = await send(
+                "POST",
+                f"/api/companies/{two_tenants['company_a']}/conversations/{deleted_conversation_id}/summaries/generate",
+                two_tenants["token_a"],
+            )
+            assert summary.status_code == 201, summary.text
 
-        fact = await send(
-            "POST",
-            f"/api/companies/{two_tenants['company_a']}/memory/facts",
-            two_tenants["token_a"],
-            json={
-                "fact_text": "The company offers furniture assembly in Berlin.",
-                "category": "service",
-                "scope": "Berlin service area",
-                "source_conversation_id": deleted_conversation_id,
-                "source_message_ids": source_ids,
-            },
-        )
-        assert fact.status_code == 201, fact.text
+            fact = await send(
+                "POST",
+                f"/api/companies/{two_tenants['company_a']}/memory/facts",
+                two_tenants["token_a"],
+                json={
+                    "fact_text": "The company offers furniture assembly in Berlin.",
+                    "category": "service",
+                    "scope": "Berlin service area",
+                    "source_conversation_id": deleted_conversation_id,
+                    "source_message_ids": source_ids,
+                },
+            )
+            assert fact.status_code == 201, fact.text
 
-        employee_token = make_token(employee_subject)
-        denied = await send(
-            "DELETE",
-            f"/api/companies/{two_tenants['company_a']}/conversations/{deleted_conversation_id}",
-            employee_token,
-        )
-        assert denied.status_code == 404
+            employee_token = make_token(employee_subject)
+            denied = await send(
+                "DELETE",
+                f"/api/companies/{two_tenants['company_a']}/conversations/{deleted_conversation_id}",
+                employee_token,
+            )
+            assert denied.status_code == 404
 
-        deleted = await send(
-            "DELETE",
-            f"/api/companies/{two_tenants['company_a']}/conversations/{deleted_conversation_id}",
-            two_tenants["token_a"],
-        )
-        assert deleted.status_code == 200, deleted.text
-        assert deleted.json()["deleted"] is True
-        assert deleted.json()["messages_deleted"] == 2
-        assert deleted.json()["summaries_deleted"] == 1
-        assert deleted.json()["facts_deleted"] == 1
+            deleted = await send(
+                "DELETE",
+                f"/api/companies/{two_tenants['company_a']}/conversations/{deleted_conversation_id}",
+                two_tenants["token_a"],
+            )
+            assert deleted.status_code == 200, deleted.text
+            assert deleted.json()["deleted"] is True
+            assert deleted.json()["messages_deleted"] == 2
+            assert deleted.json()["summaries_deleted"] == 1
+            assert deleted.json()["facts_deleted"] == 1
 
-        missing = await send(
-            "GET",
-            f"/api/companies/{two_tenants['company_a']}/conversations/{deleted_conversation_id}",
-            two_tenants["token_a"],
-        )
-        assert missing.status_code == 404
+            missing = await send(
+                "GET",
+                f"/api/companies/{two_tenants['company_a']}/conversations/{deleted_conversation_id}",
+                two_tenants["token_a"],
+            )
+            assert missing.status_code == 404
 
-        purge = await send(
-            "POST",
-            f"/api/companies/{two_tenants['company_a']}/conversations/purge-expired",
-            two_tenants["token_a"],
-            json={"batch_size": 1},
-        )
-        assert purge.status_code == 200, purge.text
-        assert purge.json()["threads_deleted"] == 1
-        assert purge.json()["messages_deleted"] == 1
-        assert purge.json()["summaries_deleted"] == 1
-        assert purge.json()["facts_deleted"] == 1
-        assert purge.json()["has_more"] is False
+            purge = await send(
+                "POST",
+                f"/api/companies/{two_tenants['company_a']}/conversations/purge-expired",
+                two_tenants["token_a"],
+                json={"batch_size": 1},
+            )
+            assert purge.status_code == 200, purge.text
+            assert purge.json()["threads_deleted"] == 1
+            assert purge.json()["messages_deleted"] == 1
+            assert purge.json()["summaries_deleted"] == 1
+            assert purge.json()["facts_deleted"] == 1
+            assert purge.json()["has_more"] is False
+        finally:
+            # Close the shared async Redis client before this event loop exits.
+            await close_rate_limit_client()
 
     try:
         admin_engine = create_engine(PG_ADMIN_URL)
@@ -415,7 +423,8 @@ def test_conversation_delete_and_expiry_purge_remove_all_dependent_memory(two_te
                     id=employee_id,
                 )
             )
-            # Persist the referenced identity before creating its membership.
+            # Persist the referenced user before inserting its membership.
+            # This makes the FK dependency explicit and deterministic.
             db.flush()
             db.add(
                 Membership(
