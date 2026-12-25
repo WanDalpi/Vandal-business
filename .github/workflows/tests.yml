@@ -55,7 +55,7 @@ jobs:
             -c "CREATE ROLE vandal_app LOGIN PASSWORD 'vandal_test_password' NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOBYPASSRLS"
       - name: Create restricted operator role
         run: |
-          psql "$PG_ADMIN_URL" -v ON_ERROR_STOP=1 \\
+          psql "$PG_ADMIN_URL" -v ON_ERROR_STOP=1 \
             -c "CREATE ROLE vandal_operator LOGIN PASSWORD 'operator_test_password' NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT BYPASSRLS"
       - name: Compile application and migrations
         run: python -m compileall -q app alembic
@@ -72,8 +72,8 @@ jobs:
             -c "GRANT CONNECT ON DATABASE vandal_test TO vandal_app; GRANT USAGE ON SCHEMA public TO vandal_app; GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO vandal_app; ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO vandal_app"
       - name: Grant operator connection access and keep operator audit private
         run: |
-          psql "$PG_ADMIN_URL" -v ON_ERROR_STOP=1 \\
-            -c "GRANT CONNECT ON DATABASE vandal_test TO vandal_operator; GRANT USAGE ON SCHEMA public TO vandal_operator; GRANT SELECT (id, status) ON users TO vandal_operator; GRANT UPDATE (status, token_valid_after) ON users TO vandal_operator; GRANT SELECT, INSERT ON operator_audit_events TO vandal_operator; REVOKE ALL ON operator_audit_events FROM vandal_app"
+          psql "$PG_ADMIN_URL" -v ON_ERROR_STOP=1 \
+            -c "GRANT CONNECT ON DATABASE vandal_test TO vandal_operator; GRANT USAGE ON SCHEMA public TO vandal_operator; GRANT SELECT (id, status) ON users TO vandal_operator; GRANT UPDATE (status, token_valid_after) ON users TO vandal_operator; GRANT SELECT ON operator_audit_events TO vandal_operator; REVOKE INSERT, UPDATE, DELETE ON operator_audit_events FROM vandal_operator; REVOKE ALL ON operator_audit_events FROM vandal_app"
       - name: Run unit and PostgreSQL integration tests
         env:
           DATABASE_URL: postgresql+psycopg://vandal_app:vandal_test_password@localhost:5432/vandal_test
