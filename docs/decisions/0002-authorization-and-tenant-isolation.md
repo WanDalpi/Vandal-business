@@ -1,72 +1,66 @@
 # ADR 0002: Authorization, tenant isolation, and staging boundary
 
-- Status: Partially implemented; remaining controls tracked below
-- Date: 2026-12-22
+- Status: Accepted; implementation exists in the stacked Draft security PR chain, not merged or deployed.
+- Date: 2026-12-25
 - Depends on: ADR 0001
 
 ## Decision summary
 
-Authentication and authorization remain separate. The API will resolve an authenticated external identity to an internal user by the exact pair (iss, sub). The database, not token-supplied role or tenant claims and not request payloads, is authoritative for account status, company membership, roles, and permissions.
+Authentication and authorization remain separate. The API resolves an authenticated external identity to an internal user by the exact pair `(iss, sub)`. PostgreSQL, not token-supplied role/tenant claims or request payloads, is authoritative for account status, company membership, roles, and permissions.
 
-For the first persistent multi-tenant implementation, use PostgreSQL with SQLAlchemy 2.x and Alembic migrations. Keep the persistence layer behind repository/service boundaries so it can be tested independently. Do not introduce a paid hosted database or create a cloud resource without explicit approval.
+Use PostgreSQL with SQLAlchemy 2.x and Alembic. Keep the runtime application role separate from the migration, bootstrap, and operator roles. Do not create hosted resources or deploy without explicit approval.
 
-## Access-token profile
+## OIDC access-token profile
 
-The API accepts only signed JWT access tokens issued for this API. For the initial Auth0 provider, configure the tenant/API to use the IETF JWT Profile for OAuth 2.0 Access Tokens (RFC 9068), and require the protected header typ=at+jwt (case-insensitive; accept the RFC media-type form application/at+jwt). Reject missing or different typ values. Keep RS256 pinned unless a separately reviewed algorithm migration is approved.
+- Accept signed JWT access tokens for the configured API audience only.
+- Pin RS256; require the RFC 9068 access-token `typ` and a bounded non-empty `kid`.
+- Reject unsupported algorithms, missing/invalid subject, oversized bearer tokens, unsupported critical headers, and untrusted key references/material (`jku`, `jwk`, `x5u`) before JWKS lookup.
+- Verify signature against the trusted issuer JWKS, exact issuer, API audience, expiration, required RFC 9068 claims, and a deployment-controlled `client_id` allowlist.
+- Never accept ID tokens, opaque tokens, Management API tokens, or tokens intended for another API.
+- No PQC signing algorithm is enabled. RS256 remains the classical baseline pending provider and verifier interoperability evidence.
 
-The API must continue to validate the signature against the trusted issuer JWKS, exact issuer, API audience, expiration, and required claims. Validate the RFC 9068 access-token profile claims, including client_id, and configure an explicit allowlist of client IDs for the approved VANDAL clients. The API audience identifier must be distinct from every allowed client ID. Never accept ID tokens, opaque tokens, Management API tokens, or tokens intended for another API.
+## Identity and account lifecycle
 
-Do not infer access-token type from typ=JWT: Auth0's default profile uses that generic type, which does not provide an explicit access-token type discriminator. The deployment must use the RFC 9068 profile before enabling this strict verifier.
+- Unique external identity key: immutable `(issuer, subject)`; internal user ID is an application-generated UUID.
+- Email and display name are metadata, not identity or authorization keys. Do not auto-link identities by email.
+- Disabled accounts are denied on every protected request.
+- A trusted out-of-band operator CLI changes account status. PostgreSQL validates the exact operator role and reason context, advances `token_valid_after`, and writes an append-only audit event atomically.
+- Access tokens with `iat <= token_valid_after` are rejected, including after re-enablement.
+- A separate per-token denylist hashes issuer and `jti`, expires entries at token expiry plus clock-skew allowance, and fails closed if Redis is unavailable.
+- `POST /api/auth/logout` revokes the presented access token only. It does not terminate the IdP browser session or revoke refresh-token grants; those remain provider-side operations.
 
-## Internal identity and account lifecycle
+## Tenant isolation and database roles
 
-- Unique external identity key: (issuer, subject), stored as separate columns with a database unique constraint.
-- Internal user ID: application-generated immutable UUID; never use email as the identity key.
-- Account state: active/disabled, controlled server-side.
-- A disabled user is denied on every protected request, even if the external token remains cryptographically valid.
-- Email, display name, and other profile attributes are mutable metadata, not authorization keys.
-- Do not auto-link identities based only on matching email addresses.
+- Company access requires an active server-side membership and a server-managed role.
+- PostgreSQL RLS is enabled and forced on tenant tables and the global user identity directory. Transaction-local context is set only after identity and membership authorization.
+- The runtime application role is a non-superuser, non-owner, `NOBYPASSRLS` role with explicit table/column grants only.
+- The migration role is separate and DDL-capable, but non-superuser and `NOBYPASSRLS`.
+- The one-time bootstrap role is a restricted `BYPASSRLS` role with only the required first-owner SELECT/INSERT privileges. The CLI verifies role attributes and serializes bootstrap attempts with a transaction-scoped advisory lock.
+- The operator role is a restricted `BYPASSRLS` role with column-limited access. It has SELECT-only access to the operator audit table; a fixed-search-path `SECURITY DEFINER` trigger is the sole writer.
+- All production database URLs, including migration/bootstrap/operator URLs, require `sslmode=verify-full`. Production Redis requires `rediss://` with certificate and hostname verification.
 
-## Roles and permissions
+## Shared Redis security state
 
-Use server-managed role assignments and permission mappings, scoped to a company membership. Initial least-privilege roles:
-- owner: company administration and all company-scoped operations;
-- admin: manage company users and company settings, without ownership transfer or platform-wide access;
-- employee: use explicitly granted operational features only.
+Rate limiting and per-token revocation share a bounded Redis client and separate key namespaces. Staging/Production must use no-eviction, suitable persistence/HA, capacity alerts, and tested recovery. Redis loss or revocation-store unavailability must fail closed for protected requests. A separate logical Redis database does not isolate memory eviction or durability failure.
 
-Authorization is deny-by-default and enforced in FastAPI dependencies/service boundaries for every protected operation. The API must not trust role, permission, company, or tenant identifiers supplied in headers, query parameters, request bodies, or unverified token claims. Any future platform operator role is separate from company roles and requires a separately reviewed control plane.
+## Required negative and integration tests
 
-## Tenant isolation
-
-- Every tenant-owned row carries a non-null company_id.
-- A user accesses a company only through an active server-side membership.
-- Resolve the company context from the authenticated user's membership; never from caller-provided company_context or company_id.
-- All reads, writes, updates, deletes, background jobs, and exports must be scoped by the authorized company.
-- Enforce foreign-key relationships that prevent cross-company references.
-- Add PostgreSQL Row-Level Security as defense in depth after transaction-scoped tenant context is implemented and tested; the application-level company filter remains mandatory.
-- Cross-tenant requests should return a non-enumerating 404 where appropriate; authorization failures otherwise return 403.
-- Add integration tests proving company A cannot read or mutate company B data, including indirect/nested resources.
-
-## Required negative tests
-
-- ID token (typ=JWT or wrong audience/client profile) rejected.
-- Access token with missing/wrong typ, missing client_id, unapproved client, wrong issuer/audience, invalid signature, expired token, or unavailable JWKS rejected.
-- Same sub from different iss values resolves to different internal identities.
-- Disabled account denied despite a valid access token.
-- Employee denied administrator-only operation.
-- Company A member denied access to company B resources for list, detail, update, delete, and nested-resource paths.
-- Caller-supplied role/company identifiers cannot elevate privileges or change tenant context.
-- Missing membership and missing authorization configuration fail closed.
+- Reject invalid JWT headers, untrusted key references, wrong algorithm, malformed subject, oversized token, invalid issuer/audience/client, bad signature, expired token, unknown key, and JWKS outage.
+- Deny disabled users and revoked tokens; return 503 when revocation storage is unavailable.
+- Prove company A cannot read or mutate company B data, including nested resources and invitations.
+- Prove application, migration, bootstrap, and operator roles have only their intended privileges.
+- Prove operator audit cannot be forged or mutated and account changes require the reason context.
+- Exercise Redis concurrency, TTL repair, token revocation, logout/replay denial, and fail-closed behavior.
+- Exercise migration upgrade/downgrade/upgrade on PostgreSQL 16.
 
 ## Staging gate
 
-Staging is not production. Before the first staging deployment:
-1. Complete implementation and tests above; CI must pass on the hardening branch.
-2. Create a separate staging environment only after explicit user approval.
-3. Configure the OIDC provider and secrets in the hosting provider's secret UI; never commit secrets.
-4. Use synthetic test companies and test users only; no real customer data.
-5. Verify health, successful login, rejected ID token, rejected invalid token, disabled user, employee/admin boundary, cross-tenant denial, logs, HTTPS, and secret redaction.
-6. Confirm database backups, migration/rollback procedure, rate limits, and cost limits before enabling persistence.
-7. Keep production credentials and production deployment disconnected.
+Before any Staging deployment:
+1. Obtain explicit approval to provision the environment and hosted resources.
+2. Verify a real IdP sandbox's RFC 9068 profile, JWKS rotation, client allowlist, email verification, refresh-token behavior, and session revocation.
+3. Verify actual PostgreSQL and Redis TLS handshakes, CA trust, hostname validation, and provider-side Redis no-eviction/persistence/HA settings.
+4. Run two-company end-to-end tests with synthetic accounts and the exact restricted runtime role.
+5. Exercise Redis/PostgreSQL outages, concurrency, backup restoration, migration recovery, secret rotation, monitoring, retention/deletion, and operational runbooks.
+6. Keep production credentials and production deployment disconnected until separately approved.
 
-No deploy, paid resource creation, PR merge, or production action is authorized by this ADR alone.
+A green repository CI run is not production certification. This ADR authorizes no merge, deployment, paid resource creation, or production action.
