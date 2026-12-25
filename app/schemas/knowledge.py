@@ -14,6 +14,7 @@ class KnowledgeDocumentCreated(BaseModel):
     document_id: str
     title: str
     chunks_created: int
+    source_type: str = "manual_text"
     status: str = "active"
     current_version_number: int = 1
 

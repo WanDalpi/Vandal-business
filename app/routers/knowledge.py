@@ -69,9 +69,7 @@ def create_knowledge_document(
         raise HTTPException(status_code=422, detail="Knowledge document contains no usable text.")
 
     try:
-        vectors = precomputed_vectors if precomputed_vectors is not None else embed_texts(chunks)
-        if len(vectors) != len(chunks):
-            raise KnowledgeProviderError("Embedding count did not match chunk count.")
+        vectors = embed_texts(chunks)
     except KnowledgeProviderNotConfigured:
         raise HTTPException(status_code=503, detail="Knowledge embedding is not configured.") from None
     except KnowledgeProviderError:
