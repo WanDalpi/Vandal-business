@@ -9,7 +9,7 @@ import httpx
 import jwt
 import pytest
 from cryptography.hazmat.primitives.asymmetric import rsa
-from sqlalchemy import create_engine, delete
+from sqlalchemy import create_engine, delete, select
 from sqlalchemy.orm import Session
 
 from app.db.models import AuditEvent, Company, ConversationMessage, ConversationSummary, ConversationThread, Membership, User
