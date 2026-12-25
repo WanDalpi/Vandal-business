@@ -103,7 +103,7 @@ def upgrade() -> None:
             company_id = nullif(current_setting('app.company_id', true), '')::uuid
             AND created_by_user_id = nullif(current_setting('app.user_id', true), '')::uuid
             AND status = 'pending_review'
-            AND json_array_length(source_message_ids) > 0
+            AND json_array_length(source_message_ids) BETWEEN 1 AND 20
             AND EXISTS (
                 SELECT 1 FROM public.conversation_threads AS t
                 WHERE t.id = conversation_summaries.conversation_id
