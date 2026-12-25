@@ -1642,6 +1642,15 @@ def test_business_memory_is_reviewed_tenant_scoped_and_creator_scoped(tenant_rec
         db.commit()
 
     try:
+        # The runtime role cannot bypass the checked SECURITY DEFINER deletion API.
+        with Session(app_engine) as db:
+            _set_context(db, user_id=tenant_records["user_a"], company_id=tenant_records["company_a"])
+            with pytest.raises(DBAPIError):
+                db.execute(
+                    delete(ConversationThread).where(ConversationThread.id == owner_thread)
+                )
+            db.rollback()
+
         # A caller cannot attach a message from another thread as provenance.
         with Session(app_engine) as db:
             _set_context(db, user_id=tenant_records["user_a"], company_id=tenant_records["company_a"])
@@ -1730,3 +1739,48 @@ def test_business_memory_is_reviewed_tenant_scoped_and_creator_scoped(tenant_rec
             db.commit()
         admin_engine.dispose()
         app_engine.dispose()
+
+
+def test_conversation_retention_functions_use_restricted_migration_owner_and_safe_search_path():
+    engine = create_engine(ADMIN_URL)
+    with engine.connect() as connection:
+        functions = connection.execute(
+            text(
+                """
+                SELECT
+                    p.proname,
+                    p.prosecdef,
+                    p.proconfig,
+                    owner.rolname AS owner_name,
+                    owner.rolsuper,
+                    owner.rolbypassrls,
+                    has_function_privilege('vandal_app', p.oid, 'EXECUTE') AS app_can_execute,
+                    EXISTS (
+                        SELECT 1
+                        FROM aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) AS acl
+                        WHERE acl.grantee = 0 AND acl.privilege_type = 'EXECUTE'
+                    ) AS public_can_execute
+                FROM pg_proc AS p
+                JOIN pg_roles AS owner ON owner.oid = p.proowner
+                WHERE p.oid IN (
+                    'public.delete_conversation(uuid, uuid)'::regprocedure,
+                    'public.purge_expired_conversations(uuid, integer)'::regprocedure
+                )
+                ORDER BY p.proname
+                """
+            )
+        ).mappings().all()
+    engine.dispose()
+
+    assert {item["proname"] for item in functions} == {
+        "delete_conversation",
+        "purge_expired_conversations",
+    }
+    for function in functions:
+        assert function["prosecdef"] is True
+        assert function["owner_name"] == "vandal_migrator"
+        assert function["rolsuper"] is False
+        assert function["rolbypassrls"] is False
+        assert function["proconfig"] == ["search_path=pg_catalog"]
+        assert function["app_can_execute"] is True
+        assert function["public_can_execute"] is False

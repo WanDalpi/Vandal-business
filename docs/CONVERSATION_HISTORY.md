@@ -33,3 +33,11 @@ Only the latest 20 messages and at most 12,000 characters are passed to the draf
 - Employees can see approved facts and approved summaries for conversations they own. Owner/Admin can review company-wide pending items.
 - No internet connector or external website can create, approve, or modify business memory. There is no automatic fact approval or automatic extraction of facts in this module.
 - Conversation-sourced facts expire with their source conversation; manual facts expire within 365 days. Physical purge and user deletion/export controls remain separate required work before production.
+
+
+## Physical deletion and expiry purge
+
+- A conversation can be physically deleted by its creator (Employee) or by Owner/Admin. The operation removes messages, summaries, conversation-sourced facts, and correction descendants that depend on those facts.
+- The application role has no direct DELETE grants. Deletion is performed by a tightly scoped SECURITY DEFINER function that checks the active member, company context, and creator/Owner/Admin rule.
+- Owner/Admin can run the company expiry purge in batches of 1–500. It physically removes expired conversations, summaries, conversation facts, expired manual facts, and dependent corrections. Each operation writes an audit event containing counts only, never message or fact content.
+- The purge endpoint is an on-demand batch operation. A scheduled worker still needs to invoke it regularly in the deployed environment; until that scheduler and operational monitoring exist, automatic daily erasure is not enabled.
