@@ -59,7 +59,6 @@ def main() -> None:
         pool_pre_ping=True,
         connect_args={"connect_timeout": 5},
     )
-    now = datetime.now(timezone.utc)
     try:
         with engine.begin() as connection:
             role = connection.execute(
@@ -86,11 +85,11 @@ def main() -> None:
             ).mappings().first()
             if user is None:
                 raise SystemExit("User not found.")
-            previous_status = user["status"]
-            if previous_status == new_status:
+            if user["status"] == new_status:
                 print(f"No change: account is already {new_status}.")
                 return
 
+            changed_at = datetime.now(timezone.utc)
             connection.execute(
                 text(
                     """
@@ -111,7 +110,7 @@ def main() -> None:
                 ),
                 {
                     "new_status": new_status,
-                    "changed_at": now,
+                    "changed_at": changed_at,
                     "user_id": args.user_id,
                 },
             )
