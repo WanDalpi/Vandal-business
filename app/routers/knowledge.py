@@ -14,7 +14,7 @@ from app.schemas.knowledge import (
     KnowledgeSearchRequest,
 )
 from app.security.authorization import get_current_user, require_company_permission
-from app.services.knowledge import KnowledgeProviderError, embed_texts, split_text
+from app.services.knowledge import KnowledgeProviderError, KnowledgeProviderNotConfigured, embed_texts, split_text
 
 router = APIRouter()
 
