@@ -914,7 +914,8 @@ def test_operator_reenable_advances_cutoff_and_records_second_event(tenant_recor
             ("account.disabled", "active", "disabled"),
             ("account.enabled", "disabled", "active"),
         ]
-        cutoff = connection.execute(
+    with Session(create_engine(ADMIN_URL)) as admin_db:
+        cutoff = admin_db.execute(
             text("SELECT token_valid_after FROM users WHERE id = :user_id"),
             {"user_id": tenant_records["user_b"]},
         ).scalar_one()
@@ -934,7 +935,8 @@ def test_operator_audit_is_append_only_even_for_table_owner(tenant_records):
         reason_code="security_review",
         reason="append-only trigger test",
     )
-    with Session(admin_engine) as db:
+    event_id = event.id
+    with Session(admin_engine) as db
         db.add(event)
         db.commit()
     with admin_engine.connect() as connection:
@@ -942,13 +944,13 @@ def test_operator_audit_is_append_only_even_for_table_owner(tenant_records):
             with connection.begin_nested():
                 connection.execute(
                     text("UPDATE operator_audit_events SET reason = 'tampered' WHERE id = :event_id"),
-                    {"event_id": event.id},
+                    {"event_id": event_id},
                 )
         with pytest.raises(DBAPIError):
             with connection.begin_nested():
                 connection.execute(
                     text("DELETE FROM operator_audit_events WHERE id = :event_id"),
-                    {"event_id": event.id},
+                    {"event_id": event_id},
                 )
     admin_engine.dispose()
 
