@@ -1,0 +1,53 @@
+"""One-time owner bootstrap: python -m app.admin.bootstrap_owner.
+
+Run only from a trusted operator environment with a restricted database URL.
+The external issuer and subject must come from the identity provider's trusted
+admin console. This command never accepts email as an identity key.
+"""
+import argparse
+import os
+from getpass import getpass
+from urllib.parse import urlparse
+
+from sqlalchemy import select
+
+from app.db.models import Base, Company, Membership, User
+from app.db.session import _session_factory
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Create the first VANDAL company owner.")
+    parser.add_argument("--issuer", required=True)
+    parser.add_argument("--subject", required=True)
+    parser.add_argument("--company-name", required=True)
+    parser.add_argument("--industry", required=True)
+    args = parser.parse_args()
+
+    database_url = os.getenv("DATABASE_URL", "").strip()
+    if not database_url:
+        raise SystemExit("DATABASE_URL is required.")
+    issuer_parts = urlparse(args.issuer)
+    if issuer_parts.scheme != "https" or not issuer_parts.netloc or issuer_parts.query or issuer_parts.fragment:
+        raise SystemExit("Issuer must be the exact HTTPS issuer URL.")
+    if not args.subject.strip() or args.subject != args.subject.strip():
+        raise SystemExit("Subject must be the exact non-empty OIDC subject.")
+    confirmation = getpass("Type BOOTSTRAP-OWNER to confirm this one-time operation: ")
+    if confirmation != "BOOTSTRAP-OWNER":
+        raise SystemExit("Cancelled.")
+
+    factory = _session_factory(database_url)
+    with factory.begin() as db:
+        any_user = db.scalar(select(User.id).limit(1))
+        if any_user is not None:
+            raise SystemExit("Bootstrap is allowed only while the users table is empty.")
+        company = Company(company_name=args.company_name, industry=args.industry)
+        user = User(issuer=args.issuer, subject=args.subject, status="active")
+        db.add_all([company, user])
+        db.flush()
+        db.add(Membership(user_id=user.id, company_id=company.id, role="owner", is_active=True))
+        company_id = company.id
+    print(f"Owner and company created. Company ID: {company_id}")
+
+
+if __name__ == "__main__":
+    main()

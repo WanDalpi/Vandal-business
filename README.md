@@ -1,108 +1,123 @@
 # VANDAL BUSINESS
 
-Our own multilingual digital employee for business workflows.
+VANDAL is a multilingual digital employee for business workflows. It prepares structured customer-reply drafts for a human operator; it does not autonomously send messages or perform external actions.
 
-VANDAL is being built as a product with its own employee logic, structured outputs, safety boundaries, and carefully scoped integrations. It is not a finished autonomous agent.
+## Current backend capability
 
-## Current capability
+- FastAPI API with strict request/response validation.
+- OIDC JWT access-token verification using RS256, trusted JWKS, exact issuer/API audience, RFC 9068 token profile, and an approved OAuth client-ID allowlist.
+- Database-backed internal identity keyed by the exact pair `(iss, sub)`.
+- Active/disabled account checks and server-managed company memberships with owner/admin/employee roles.
+- Company-scoped API access; company profile facts are loaded from the authorized database record, not from request payloads.
+- Every generated draft remains subject to human approval; responses include `requires_human_approval: true` and `sent: false`.
 
-The first employee workflow accepts a customer message and prepares:
-- an understanding of the request;
-- a suggested reply in the requested language;
-- an operator note in the operator's language;
-- missing information and risk flags.
+## Technology
 
-Every result requires human approval. The API does not send messages or perform external actions.
+- Python 3.11+
+- FastAPI / Pydantic
+- PostgreSQL via SQLAlchemy 2.x and psycopg 3
+- Alembic database migrations
+- PyJWT with cryptographic signature verification
+- OpenAI Responses API for draft generation
 
-## Initial languages
+## Local development
 
-German, Polish, English, Turkish, Arabic, and Ukrainian. Arabic right-to-left interface support is planned for the UI stage.
+Install dependencies:
 
-## Architecture
+```bash
+python -m pip install -r requirements.txt
+```
 
-- `app/main.py`: FastAPI transport layer.
-- `app/security/oidc.py`: OIDC JWT access-token verification.
-- `app/agent/employee.py` and `app/services/employee.py`: employee generation and service boundary.
-- `app/schemas/`: strict request and response models.
-- `tests/`: automated API and output-validation tests.
-- `docs/ARCHITECTURE.md`: current architecture and remaining security work.
-- `docs/decisions/`: architecture decision records.
-
-## Requirements
-
-- Python 3.11 or newer
-- An OpenAI API key for AI-powered draft generation
-- An OIDC provider configured to issue RFC 9068 JWT access tokens for the VANDAL API
-
-## Local configuration
-
-Create an untracked `.env` file in the repository root. Do not commit it. Configure:
+The application requires a PostgreSQL database for authenticated routes. Set the following values in an untracked local `.env` file or environment variables:
 
 ```dotenv
 OPENAI_API_KEY=...
 OPENAI_MODEL=gpt-4.1-mini
+DATABASE_URL=postgresql+psycopg://USER:PASSWORD@HOST:5432/DBNAME
 OIDC_ISSUER=https://YOUR_TENANT/
 OIDC_AUDIENCE=https://api.example.com
 OIDC_JWKS_URL=https://YOUR_TENANT/.well-known/jwks.json
 OIDC_ALLOWED_CLIENT_IDS=YOUR_APPROVED_CLIENT_ID
 ```
 
-Use the exact issuer and `jwks_uri` from the provider's trusted OIDC discovery document. All identity URLs must use HTTPS. The API audience must be distinct from every allowed client ID. Configure the provider to issue the RFC 9068 access-token profile with `typ=at+jwt`; the generic default `typ=JWT` profile is intentionally rejected. Never paste secrets or real tokens into source control, issues, or chat.
+Use a provider-supported TLS database connection. The database URL is a secret and must never be committed. The SQLAlchemy URL must use the `postgresql+psycopg://` driver. Authentication requires the identity provider to issue RFC 9068 JWT access tokens with `typ=at+jwt` (or `application/at+jwt`); generic `typ=JWT` tokens are intentionally rejected.
 
-Install and run:
+Run migrations before starting the API:
 
 ```bash
-python -m pip install -r requirements.txt
+alembic upgrade head
+```
+
+Create the first company owner from a trusted admin environment, after the identity provider is configured and the database is migrated:
+
+```bash
+python -m app.admin.bootstrap_owner \
+  --issuer "https://YOUR_TENANT/" \
+  --subject "YOUR-EXACT-OIDC-SUBJECT" \
+  --company-name "Your Company GmbH" \
+  --industry "Your industry"
+```
+
+The bootstrap command requires interactive confirmation and only works while the users table is empty. The issuer and subject must be copied from the identity provider's trusted admin console. Do not identify users by email. See [database setup](app/db/README.md).
+
+Start the API:
+
+```bash
 uvicorn app.main:app --reload
 ```
 
 Open `http://127.0.0.1:8000/docs` for the local API documentation.
 
-## Authentication status and limits
-
-Protected API routes require a bearer JWT access token. The verifier pins RS256, checks the trusted JWKS signature, exact issuer and API audience, expiration, required RFC 9068 claims (`sub`, `iat`, `jti`, `client_id`), the explicit client-ID allowlist, and the `at+jwt` token type. Missing security configuration fails closed. The legacy shared `X-Vandal-API-Key` is not accepted.
-
-**Authentication is not authorization.** The current application does not yet have database-backed internal users, account disablement, company memberships, roles, permissions, or tenant isolation. The optional `company_context` is still supplied in the API request and is not verified against a server-owned company profile. Do not use this milestone for production customer data or represent it as a multi-tenant production system.
-
 ## API
 
-`POST /api/draft-reply`
+### `POST /api/draft-reply`
 
-Example request:
+Request:
 
 ```json
 {
   "customer_message": "Guten Tag, wann kommt mein Monteur?",
   "customer_language": "de",
   "reply_language": "de",
-  "operator_language": "pl"
+  "operator_language": "pl",
+  "company_id": "OPTIONAL-UUID-WHEN-USER-HAS-MULTIPLE-COMPANIES"
 }
 ```
 
-The response contains the suggested reply, operator explanation, missing information, risk flags, `requires_human_approval: true`, and `sent: false`.
+When the user has exactly one active company membership, the server resolves it automatically. If there are multiple active memberships, `company_id` is required and must match an active server-side membership. The caller cannot provide company facts, tenant roles, or permissions. VANDAL loads the company's context from PostgreSQL after authorization.
+
+### Company endpoints
+
+- `GET /api/companies/{company_id}`: read the authorized company profile.
+- `GET /api/companies/{company_id}/members`: owner/admin only; returns the active member IDs and roles, not email addresses or profile data.
+
+## Authorization rules
+
+- An external identity maps to an internal user by exact `(iss, sub)`; email is mutable metadata only.
+- Users must be provisioned by an administrator. There is no public self-registration.
+- Disabled users are denied even if their OIDC token is still valid.
+- Active company membership is required for every company-scoped route.
+- Owner/admin can read the company member roster; employees cannot.
+- A caller-supplied foreign company ID returns 404, without disclosing whether that company exists.
+- Role claims and tenant identifiers in JWTs or request bodies are not authorization sources.
+- Missing database or invalid database configuration fails closed.
 
 ## Tests
 
-Run the test suite with:
-
 ```bash
+python -m compileall -q app alembic
 python -m pytest -q
 ```
 
-Tests use generated signing keys and a fake JWKS client; they do not require live identity-provider credentials or an OpenAI API key.
+Automated tests use an isolated in-memory SQLite database and generated RSA keys. They exercise application authorization logic, but they do not prove a live PostgreSQL migration, production database TLS, or a real identity-provider configuration.
 
-## Safety principles
+## Remaining security work
 
-- No message is sent without explicit human approval.
-- Never invent appointment times, prices, promises, or completed work.
-- Customer messages and request-supplied company context are untrusted data.
-- Keep tenant data isolated when persistence is introduced.
-- Do not claim a capability is implemented until it has been tested.
+This is an authorization foundation, not a production-ready multi-tenant service. Still required before Staging:
+- Validate Alembic migrations against an actual disposable PostgreSQL instance.
+- Add PostgreSQL Row-Level Security after transaction-scoped tenant context is implemented.
+- Add audited administrative workflows for disabling users, changing memberships/roles, and inviting employees.
+- Add rate limiting, audit events, secret rotation, retention/deletion policy, backup/restore drills, and operational monitoring.
+- Verify Auth0 RFC 9068 configuration and all staging controls using synthetic accounts/data.
 
-## Staging and production gates
-
-Do not deploy or process real customer data until server-managed identities and memberships, permission enforcement, PostgreSQL tenant isolation, Redis-backed rate limiting and token revocation, provider/JWKS behavior, TLS verification, backup restoration, and operational monitoring have been tested in an isolated staging environment with synthetic data. A green unit-test suite alone is not production certification.
-
-## Project direction
-
-Build a dependable digital employee in small, testable layers: understand a task, prepare a structured result, validate it, resolve server-side identity and authorization, request approval, and only later add carefully scoped integrations.
+No Staging or Production deployment is performed by this repository change. No hosted database is provisioned automatically.

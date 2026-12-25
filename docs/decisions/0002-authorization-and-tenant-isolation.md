@@ -1,6 +1,6 @@
 # ADR 0002: Authorization, tenant isolation, and staging boundary
 
-- Status: Proposed for implementation
+- Status: Partially implemented; remaining controls tracked below
 - Date: 2026-12-22
 - Depends on: ADR 0001
 
