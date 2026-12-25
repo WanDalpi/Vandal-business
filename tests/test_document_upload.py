@@ -141,7 +141,7 @@ def test_docx_accepts_internal_relationships():
 
 
 def test_clamav_fragmented_response_is_read_until_terminator(monkeypatch):
-    thread, received, errors = _fake_clamd(monkeypatch, b"stream: OK\\0", fragmented=True)
+    thread, received, errors = _fake_clamd(monkeypatch, b"stream: OK\0", fragmented=True)
     scan_with_clamav(b"fragmented response sample")
     thread.join(timeout=3)
     assert not thread.is_alive()
