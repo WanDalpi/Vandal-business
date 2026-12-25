@@ -10,11 +10,12 @@ from sqlalchemy.orm import Session
 from app.db.models import AuditEvent, Company, Invitation, Membership, OperatorAuditEvent, User
 
 
-ADMIN_URL = os.getenv("MIGRATION_DATABASE_URL", "").strip()
+ADMIN_URL = os.getenv("PG_ADMIN_URL", "").strip()
+MIGRATION_URL = os.getenv("MIGRATION_DATABASE_URL", "").strip()
 APP_URL = os.getenv("DATABASE_URL", "").strip()
 pytestmark = pytest.mark.skipif(
-    not ADMIN_URL or not APP_URL,
-    reason="PostgreSQL RLS integration test requires MIGRATION_DATABASE_URL and DATABASE_URL.",
+    not ADMIN_URL or not MIGRATION_URL or not APP_URL,
+    reason="PostgreSQL RLS integration test requires PG_ADMIN_URL, MIGRATION_DATABASE_URL, and DATABASE_URL.",
 )
 
 
@@ -954,4 +955,75 @@ def test_operator_audit_is_append_only_even_for_table_owner(tenant_records):
                 )
     admin_engine.dispose()
 
+def test_migration_role_is_not_a_rls_bypass_and_force_rls_applies(tenant_records):
+    engine = create_engine(MIGRATION_URL)
+    with engine.connect() as connection:
+        privileges = connection.execute(
+            text(
+                """
+                SELECT r.rolsuper, r.rolbypassrls, r.rolinherit,
+                       EXISTS (SELECT 1 FROM pg_auth_members AS m WHERE m.member = r.oid) AS has_role_memberships
+                FROM pg_roles AS r
+                WHERE r.rolname = current_user
+                """
+            )
+        ).one()
+        assert privileges.rolsuper is False
+        assert privileges.rolbypassrls is False
+        assert privileges.rolinherit is False
+        assert privileges.has_role_memberships is False
+        # The migration role owns the tables, so this also proves FORCE ROW LEVEL
+        # SECURITY applies to the owner connection when no transaction context exists.
+        assert connection.execute(text("SELECT count(*) FROM users")).scalar_one() == 0
+        assert connection.execute(text("SELECT count(*) FROM companies")).scalar_one() == 0
+        assert connection.execute(text("SELECT count(*) FROM memberships")).scalar_one() == 0
+        assert connection.execute(text("SELECT count(*) FROM invitations")).scalar_one() == 0
+        assert connection.execute(text("SELECT count(*) FROM audit_events")).scalar_one() == 0
+    engine.dispose()
 
+def test_bootstrap_role_is_non_superuser_and_has_only_one_time_privileges(tenant_records):
+    engine = create_engine(BOOTSTRAP_URL)
+    with engine.connect() as connection:
+        role = connection.execute(
+            text(
+                """
+                SELECT r.rolname, r.rolsuper, r.rolbypassrls, r.rolinherit,
+                       EXISTS (SELECT 1 FROM pg_auth_members AS m WHERE m.member = r.oid) AS has_role_memberships,
+                       has_column_privilege(current_user, 'users', 'id', 'SELECT') AS can_read_user_id,
+                       has_column_privilege(current_user, 'users', 'email', 'SELECT') AS can_read_user_email,
+                       has_table_privilege(current_user, 'users', 'INSERT') AS can_insert_users,
+                       has_table_privilege(current_user, 'companies', 'INSERT') AS can_insert_companies,
+                       has_table_privilege(current_user, 'memberships', 'INSERT') AS can_insert_memberships,
+                       has_table_privilege(current_user, 'audit_events', 'INSERT') AS can_insert_audit,
+                       has_table_privilege(current_user, 'companies', 'SELECT') AS can_read_companies,
+                       has_table_privilege(current_user, 'memberships', 'SELECT') AS can_read_memberships,
+                       has_table_privilege(current_user, 'audit_events', 'SELECT') AS can_read_audit,
+                       has_table_privilege(current_user, 'operator_audit_events', 'SELECT') AS can_read_operator_audit,
+                       has_table_privilege(current_user, 'users', 'UPDATE') AS can_update_users,
+                       has_table_privilege(current_user, 'users', 'DELETE') AS can_delete_users
+                FROM pg_roles AS r
+                WHERE r.rolname = current_user
+                """
+            )
+        ).mappings().one()
+        assert role["rolname"] == "vandal_bootstrap"
+        assert role["rolsuper"] is False
+        assert role["rolbypassrls"] is True
+        assert role["rolinherit"] is False
+        assert role["has_role_memberships"] is False
+        assert role["can_read_user_id"] is True
+        assert role["can_read_user_email"] is False
+        assert role["can_insert_users"] is True
+        assert role["can_insert_companies"] is True
+        assert role["can_insert_memberships"] is True
+        assert role["can_insert_audit"] is True
+        assert role["can_read_companies"] is False
+        assert role["can_read_memberships"] is False
+        assert role["can_read_audit"] is False
+        assert role["can_read_operator_audit"] is False
+        assert role["can_update_users"] is False
+        assert role["can_delete_users"] is False
+    engine.dispose()
+
+
+OPERATOR_URL = os.getenv("OPERATOR_DATABASE_URL", "").strip()
