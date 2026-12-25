@@ -21,7 +21,7 @@ def _read_exact(connection: socket.socket, size: int) -> bytes:
     return bytes(parts)
 
 
-def _fake_clamd(monkeypatch, response: bytes):
+def _fake_clamd(monkeypatch, response: bytes, *, fragmented: bool = False):
     listener = socket.socket()
     listener.bind(("127.0.0.1", 0))
     listener.listen(1)
@@ -42,7 +42,11 @@ def _fake_clamd(monkeypatch, response: bytes):
                     if length == 0:
                         break
                     received.extend(_read_exact(connection, length))
-                connection.sendall(response)
+                if fragmented:
+                    for byte in response:
+                        connection.sendall(bytes([byte]))
+                else:
+                    connection.sendall(response)
         except Exception as exc:
             errors.append(exc)
         finally:
@@ -134,3 +138,12 @@ def test_docx_accepts_internal_relationships():
     assert filename == "internal.docx"
     assert media_type == "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
     assert extracted == "Safe text"
+
+
+def test_clamav_fragmented_response_is_read_until_terminator(monkeypatch):
+    thread, received, errors = _fake_clamd(monkeypatch, b"stream: OK\\0", fragmented=True)
+    scan_with_clamav(b"fragmented response sample")
+    thread.join(timeout=3)
+    assert not thread.is_alive()
+    assert not errors
+    assert received == b"fragmented response sample"
