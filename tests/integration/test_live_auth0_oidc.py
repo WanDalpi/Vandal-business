@@ -149,7 +149,11 @@ def test_live_auth0_rfc9068_token_and_revocation_fail_closed(
             await require_authenticated_operator(credentials)
         assert unavailable_error.value.status_code == 503
 
-    try:
-        asyncio.run(exercise())
-    finally:
-        asyncio.run(close_rate_limit_client())
+    async def exercise_and_cleanup():
+        try:
+            await exercise()
+        finally:
+            # Keep Redis cleanup on the same event loop that created its connections.
+            await close_rate_limit_client()
+
+    asyncio.run(exercise_and_cleanup())
