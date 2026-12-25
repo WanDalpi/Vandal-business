@@ -810,15 +810,20 @@ def test_operator_role_can_change_account_status_and_write_append_only_audit(ten
             assert cutoff is not None
 
         with pytest.raises(DBAPIError):
-            connection.execute(
-                text("INSERT INTO operator_audit_events (id, target_user_id, actor_db_role, action, previous_status, new_status, reason_code, reason, occurred_at) VALUES (gen_random_uuid(), :user_id, 'vandal_operator', 'account.disabled', 'active', 'disabled', 'security_review', 'forged', now())"),
-                {"user_id": tenant_records["user_a"]},
-            )
+            with connection.begin_nested():
+                connection.execute(
+                    text("INSERT INTO operator_audit_events (id, target_user_id, actor_db_role, action, previous_status, new_status, reason_code, reason, occurred_at) VALUES (gen_random_uuid(), :user_id, 'vandal_operator', 'account.disabled', 'active', 'disabled', 'security_review', 'forged', now())"),
+                    {"user_id": tenant_records["user_a"]},
+                )
         with pytest.raises(DBAPIError):
-            connection.execute(
-                text("UPDATE operator_audit_events SET reason = 'tampered' WHERE target_user_id = :user_id"),
-                {"user_id": tenant_records["user_a"]},
-            )
+            with connection.begin_nested():
+                connection.execute(
+                    text("UPDATE operator_audit_events SET reason = 'tampered' WHERE target_user_id = :user_id"),
+                    {"user_id": tenant_records["user_a"]},
+                )
+        with pytest.raises(DBAPIError):
+            with connection.begin_nested():
+                connection.execute(text("SELECT email FROM users WHERE id = :user_id"), {"user_id": tenant_records["user_a"]})
         connection.rollback()
     engine.dispose()
 
@@ -884,5 +889,36 @@ def test_operator_reenable_advances_cutoff_and_records_second_event(tenant_recor
         ).scalar_one()
         assert cutoff == second_cutoff
     engine.dispose()
+
+
+def test_operator_audit_is_append_only_even_for_table_owner(tenant_records):
+    admin_engine = create_engine(ADMIN_URL)
+    event = OperatorAuditEvent(
+        id=uuid.uuid4(),
+        target_user_id=tenant_records["user_a"],
+        actor_db_role="test_admin",
+        action="account.disabled",
+        previous_status="active",
+        new_status="disabled",
+        reason_code="security_review",
+        reason="append-only trigger test",
+    )
+    with Session(admin_engine) as db:
+        db.add(event)
+        db.commit()
+    with admin_engine.connect() as connection:
+        with pytest.raises(DBAPIError):
+            with connection.begin_nested():
+                connection.execute(
+                    text("UPDATE operator_audit_events SET reason = 'tampered' WHERE id = :event_id"),
+                    {"event_id": event.id},
+                )
+        with pytest.raises(DBAPIError):
+            with connection.begin_nested():
+                connection.execute(
+                    text("DELETE FROM operator_audit_events WHERE id = :event_id"),
+                    {"event_id": event.id},
+                )
+    admin_engine.dispose()
 
 
