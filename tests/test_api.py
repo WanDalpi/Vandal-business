@@ -16,7 +16,7 @@ from jwt.exceptions import PyJWKClientConnectionError, PyJWKClientError
 
 from app.agent.employee import EmployeeGenerationError, parse_employee_output
 from app.main import app
-from app.db.models import AuditEvent, Base, Company, Invitation, Membership, User
+from app.db.models import AuditEvent, Base, Company, Invitation, KnowledgeChunk, KnowledgeDocument, KnowledgeDocumentVersion, Membership, User
 from app.db.session import get_db
 from app.schemas.company import CompanyContext
 from app.schemas.employee import EmployeeDraft

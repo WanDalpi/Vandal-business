@@ -130,6 +130,8 @@ def upgrade() -> None:
                   AND d.company_id = knowledge_document_versions.company_id
                   AND d.status = 'active'
             )
+            AND knowledge_document_versions.created_by_user_id =
+                nullif(current_setting('app.user_id', true), '')::uuid
             AND EXISTS (
                 SELECT 1 FROM public.memberships AS m
                 WHERE m.company_id = knowledge_document_versions.company_id
