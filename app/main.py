@@ -1,5 +1,4 @@
 import hashlib
-import re
 import secrets
 from datetime import datetime, timedelta, timezone
 from uuid import UUID, uuid4
@@ -21,6 +20,7 @@ from app.schemas.invitation import (
     InvitationListItem,
 )
 from app.security.authorization import company_context_from_model, get_current_user, require_company_permission
+from app.security.email import normalize_email_address
 from app.security.oidc import require_authenticated_operator
 from app.services.employee import (
     EmployeeGenerationError,
@@ -561,8 +561,8 @@ def accept_company_invitation(
     email = claims.get("email")
     if claims.get("email_verified") is not True or not isinstance(email, str):
         raise HTTPException(status_code=403, detail="A verified identity-provider email is required.")
-    normalized_email = email.strip().lower()
-    if len(normalized_email) > 320 or not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", normalized_email):
+    normalized_email = normalize_email_address(email)
+    if normalized_email is None:
         raise HTTPException(status_code=403, detail="A verified identity-provider email is required.")
 
     issuer = claims.get("iss")
