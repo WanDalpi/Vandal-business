@@ -734,6 +734,31 @@ def test_user_account_status_is_immutable_to_runtime_role(tenant_records):
     engine.dispose()
 
 
+
+def test_user_token_validity_cutoff_is_immutable_to_runtime_role(tenant_records):
+    engine = create_engine(APP_URL)
+    with Session(engine) as db:
+        _set_context(db, user_id=tenant_records["user_a"])
+        db.execute(select(func.set_config("app.oidc_issuer", "https://issuer.test/", True)))
+        db.execute(
+            select(func.set_config(
+                "app.oidc_subject",
+                f"user-a-{tenant_records['user_a']}",
+                True,
+            ))
+        )
+        db.execute(select(func.set_config("app.invited_email", "invitee-a@example.test", True)))
+        with pytest.raises(DBAPIError):
+            db.execute(
+                update(User)
+                .where(User.id == tenant_records["user_a"])
+                .values(token_valid_after=datetime.now(timezone.utc))
+            )
+        db.rollback()
+    engine.dispose()
+
+
+
 def test_user_delete_is_denied_to_runtime_role(tenant_records):
     engine = create_engine(APP_URL)
     with Session(engine) as db:
@@ -824,6 +849,12 @@ def test_operator_role_can_change_account_status_and_write_append_only_audit(ten
         with pytest.raises(DBAPIError):
             with connection.begin_nested():
                 connection.execute(text("SELECT email FROM users WHERE id = :user_id"), {"user_id": tenant_records["user_a"]})
+        with pytest.raises(DBAPIError):
+            with connection.begin_nested():
+                connection.execute(
+                    text("UPDATE users SET display_name = 'operator-tamper' WHERE id = :user_id"),
+                    {"user_id": tenant_records["user_a"]},
+                )
         connection.rollback()
     engine.dispose()
 
