@@ -1144,7 +1144,7 @@ def test_retrieval_service_cannot_return_a_foreign_tenant_even_if_its_vector_is_
     from app.services.knowledge import retrieve_knowledge
 
     query_vector = [1.0] + [0.0] * 1535
-    tenant_a_vector = [0.0, 1.0] + [0.0] * 1534
+    tenant_a_vector = [0.8, 0.6] + [0.0] * 1534
 
     admin_engine = create_engine(ADMIN_URL)
     with Session(admin_engine) as admin_db:
