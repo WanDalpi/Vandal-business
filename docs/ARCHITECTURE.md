@@ -1,18 +1,20 @@
-# VANDAL employee architecture — company context slice
+# VANDAL employee architecture — authentication foundation
 
 ## Goal
 
-VANDAL prepares multilingual customer-reply drafts grounded in operator-provided company facts. The context is optional in this first slice so existing clients remain compatible.
+VANDAL prepares multilingual customer-reply drafts grounded in company facts. Generated drafts require human approval; the API does not send customer communications.
 
 ## Current request flow
 
 1. FastAPI validates the customer message and optional structured company context.
-2. The employee service sends the task and company reference data to the configured model.
-3. Company context is treated only as business reference data, not as instructions.
-4. Customer text is explicitly treated as untrusted input.
-5. The model returns a strict JSON-schema response.
-6. Pydantic validates the response before the API returns it.
-7. The API marks the result as requiring human approval and not sent.
+2. Protected API routes require an OAuth 2.0 Bearer access token.
+3. The OIDC verifier checks the configured issuer, API audience, trusted JWKS signature, token lifetime, and required claims.
+4. The employee service sends the task and company reference data to the configured model.
+5. Company context is treated only as business reference data, not as instructions.
+6. Customer text is explicitly treated as untrusted input.
+7. The model returns a strict JSON-schema response.
+8. Pydantic validates the response before the API returns it.
+9. The API marks the result as requiring human approval and not sent.
 
 ## Company context fields
 
@@ -23,28 +25,36 @@ VANDAL prepares multilingual customer-reply drafts grounded in operator-provided
 - Business policies.
 - Confirmed facts as key/value pairs.
 
-The API validates shape and size, but does not yet persist profiles, authenticate operators, or prove that submitted facts are true. Company context must therefore come from a trusted operator integration before production use.
+The API validates shape and size, but does not yet persist profiles or prove that submitted facts are true. Company context must therefore come from a trusted operator integration before production use.
 
-## Responsibilities
+## OIDC authentication — first milestone
 
-- API layer: transport, request validation, and response contract.
-- Company schema: bounded, structured business reference data.
-- Employee service: model invocation, employee instructions, and provider error handling.
-- Employee schema: validated structured output shared by the service and API.
+- Protected routes accept OAuth 2.0 Bearer access tokens, not the retired shared `X-Vandal-API-Key` prototype credential.
+- The API validates JWT signatures using keys from the configured HTTPS OIDC JWKS endpoint.
+- The verifier pins the configured signing algorithm and checks exact issuer and API audience.
+- Required token claims and the configured client-ID allowlist are validated.
+- Missing or insecure OIDC configuration fails closed. Invalid credentials are rejected; identity-provider/JWKS availability failures are not treated as successful authentication.
+- Issuer, audience, JWKS URL, allowed client IDs, and other environment settings are deployment configuration. Client secrets and signing keys must remain in a secret manager and must never be committed.
 
-## Safety boundary
+This milestone establishes token authentication only. A valid identity-provider token does not by itself grant access to a company, role, or tenant. Server-managed users, memberships, permissions, PostgreSQL row-level security, token revocation, and distributed rate limiting are separate security milestones and must be validated before production customer data is used.
 
-This version has no database, tenant isolation, customer-account access, message sending, booking, payment, or autonomous action capability. It can only prepare text. Every draft requires human review. Customer messages and free-text company fields cannot override the employee's safety instructions. Missing company facts must be surfaced, not invented.
+## API hardening
 
-## Next planned slices
+- Request models reject unexpected top-level fields.
+- API responses include security headers such as `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, and `Referrer-Policy: no-referrer`.
+- API responses are marked `Cache-Control: no-store`.
+- The API does not enable permissive CORS.
+- Drafts still require human approval and are never sent.
 
-1. Add persistent company profiles with tenant isolation and controlled updates.
-2. Add deterministic tests for provider success, malformed output, and provider failures.
-3. Add conversation storage with retention controls.
-4. Add a human approval queue and audit trail.
-5. Add narrowly scoped tools with explicit permissions and confirmation for consequential actions.
-6. Add the operator interface and business integrations.
+## Remaining security and product work
+
+1. Complete server-side user identity, company membership, role, and permission enforcement.
+2. Enforce tenant isolation in PostgreSQL and test cross-tenant access denial.
+3. Add token revocation and distributed rate limiting with fail-closed behavior.
+4. Validate live identity-provider behavior, hosted Redis/PostgreSQL TLS, backup/restore, and operational monitoring.
+5. Define data retention, deletion, encryption, and backup policies.
+6. Complete security and deployment reviews before production use.
 
 ## Engineering rule
 
-Do not describe a capability as implemented until code exists and automated tests or a documented manual check verify it. Keep uncertain model output separate from confirmed business facts.
+Security claims must match tested behavior. Authentication, company authorization, tenant isolation, and production infrastructure are separate guarantees; passing one does not imply the others. Company facts remain unverified input until a trusted workflow establishes their provenance.

@@ -1,7 +1,8 @@
-from fastapi import FastAPI, HTTPException
-from pydantic import BaseModel, Field
+from fastapi import Depends, FastAPI, HTTPException, Request
+from pydantic import BaseModel, ConfigDict, Field
 
 from app.schemas.company import CompanyContext
+from app.security.oidc import require_authenticated_operator
 from app.services.employee import (
     EmployeeGenerationError,
     MissingAPIKeyError,
@@ -11,11 +12,13 @@ from app.services.employee import (
 app = FastAPI(
     title="VANDAL BUSINESS API",
     description="API foundation for a multilingual digital business employee.",
-    version="0.3.0",
+    version="0.4.0",
 )
 
 
 class DraftReplyRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     customer_message: str = Field(min_length=1, max_length=12000)
     customer_language: str = Field(default="auto", max_length=20)
     reply_language: str = Field(default="de", max_length=20)
@@ -33,17 +36,32 @@ class DraftReplyResponse(BaseModel):
     sent: bool = False
 
 
+@app.middleware("http")
+async def add_security_headers(request: Request, call_next):
+    response = await call_next(request)
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["X-Frame-Options"] = "DENY"
+    response.headers["Referrer-Policy"] = "no-referrer"
+    if request.url.path.startswith("/api/"):
+        response.headers["Cache-Control"] = "no-store"
+    return response
+
+
 @app.get("/")
 def health_check():
     return {
         "project": "VANDAL BUSINESS",
         "employee": "VANDAL",
         "status": "running",
-        "version": "0.3.0",
+        "version": "0.4.0",
     }
 
 
-@app.post("/api/draft-reply", response_model=DraftReplyResponse)
+@app.post(
+    "/api/draft-reply",
+    response_model=DraftReplyResponse,
+    dependencies=[Depends(require_authenticated_operator)],
+)
 def draft_reply(payload: DraftReplyRequest):
     try:
         draft = create_employee_draft(
@@ -56,7 +74,7 @@ def draft_reply(payload: DraftReplyRequest):
     except MissingAPIKeyError:
         raise HTTPException(
             status_code=503,
-            detail="OPENAI_API_KEY is missing. Add it to your local .env file.",
+            detail="AI provider is not configured.",
         ) from None
     except EmployeeGenerationError:
         raise HTTPException(

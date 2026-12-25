@@ -31,6 +31,7 @@ German, Polish, English, Turkish, Arabic, and Ukrainian. Arabic right-to-left in
 
 - Python 3.11 or newer
 - An OpenAI API key for AI-powered draft generation
+- An Auth0 tenant configured for the VANDAL Business API (EU region recommended)
 
 ## Run locally
 
@@ -41,14 +42,19 @@ German, Polish, English, Turkish, Arabic, and Ukrainian. Arabic right-to-left in
    python -m pip install -r requirements.txt
    ```
 
-3. Copy `.env.example` to `.env` and add your API key.
-4. Start the API from the repository root:
+3. Copy `.env.example` to `.env` and configure `OPENAI_API_KEY`.
+4. Configure Auth0: create an API with a unique identifier, configure an application for the future frontend, and enable MFA (prefer passkeys/WebAuthn). Set `OIDC_ISSUER` to the exact issuer, `OIDC_AUDIENCE` to the API identifier, and `OIDC_JWKS_URL` to the `jwks_uri` from the issuer's `.well-known/openid-configuration` document. Use HTTPS values only.
+5. Start the API from the repository root:
 
    ```bash
    uvicorn app.main:app --reload
    ```
 
-5. Open `http://127.0.0.1:8000/docs`.
+6. Open `http://127.0.0.1:8000/docs`.
+
+## Authentication
+
+Protected API routes require an OAuth 2.0 Bearer access token issued for the configured API audience. The API validates the RS256 signature against the configured JWKS, and requires exact issuer, audience, expiration, and subject claims. The legacy shared `X-Vandal-API-Key` is not accepted. Authentication does not yet provide company membership, roles, permissions, or tenant isolation; do not use this milestone as authorization for production customer data.
 
 ## API
 
