@@ -230,7 +230,7 @@ class KnowledgeDocumentFile(Base):
             ondelete="RESTRICT",
             name="fk_knowledge_document_files_version",
         ),
-        CheckConstraint("octet_length(content) <= 10485760", name="ck_knowledge_document_files_size"),
+        CheckConstraint("length(content) <= 10485760", name="ck_knowledge_document_files_size"),
         Index("ix_knowledge_document_files_company_document", "company_id", "document_id"),
     )
 
