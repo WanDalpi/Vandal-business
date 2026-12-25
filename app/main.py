@@ -50,6 +50,9 @@ app = FastAPI(
 )
 
 
+app.include_router(knowledge_router)
+
+
 class DraftReplyRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
