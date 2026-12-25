@@ -13,6 +13,7 @@ from app.db.models import AuditEvent, Company, Invitation, Membership, OperatorA
 ADMIN_URL = os.getenv("PG_ADMIN_URL", "").strip()
 MIGRATION_URL = os.getenv("MIGRATION_DATABASE_URL", "").strip()
 APP_URL = os.getenv("DATABASE_URL", "").strip()
+BOOTSTRAP_URL = os.getenv("BOOTSTRAP_DATABASE_URL", "").strip()
 pytestmark = pytest.mark.skipif(
     not ADMIN_URL or not MIGRATION_URL or not APP_URL,
     reason="PostgreSQL RLS integration test requires PG_ADMIN_URL, MIGRATION_DATABASE_URL, and DATABASE_URL.",
@@ -181,9 +182,9 @@ def test_rls_company_context_limits_roster_and_blocks_cross_tenant_writes(tenant
         assert foreign_company is None
 
         result = db.execute(
-            update(Company)
-            .where(Company.id == tenant_records["company_b"])
-            .values(company_name="Compromised")
+            update(Membership)
+            .where(Membership.company_id == tenant_records["company_b"])
+            .values(is_active=False)
         )
         assert result.rowcount == 0
         db.rollback()
@@ -225,19 +226,23 @@ def test_audit_events_are_tenant_scoped_and_append_only(tenant_records):
         visible = db.scalars(select(AuditEvent)).all()
         assert [event.id for event in visible] == [tenant_records["audit_a"]]
 
-        changed = db.execute(
-            update(AuditEvent)
-            .where(AuditEvent.id == tenant_records["audit_a"])
-            .values(event_type="audit.tampered")
-        )
-        assert changed.rowcount == 0
-
-        removed = db.execute(
-            delete(AuditEvent).where(AuditEvent.id == tenant_records["audit_a"])
-        )
-        assert removed.rowcount == 0
-        db.rollback()
     engine.dispose()
+
+    admin_engine = create_engine(ADMIN_URL)
+    with admin_engine.connect() as connection:
+        with pytest.raises(DBAPIError):
+            with connection.begin_nested():
+                connection.execute(
+                    update(AuditEvent)
+                    .where(AuditEvent.id == tenant_records["audit_a"])
+                    .values(event_type="audit.tampered")
+                )
+        with pytest.raises(DBAPIError):
+            with connection.begin_nested():
+                connection.execute(
+                    delete(AuditEvent).where(AuditEvent.id == tenant_records["audit_a"])
+                )
+    admin_engine.dispose()
 
 
 def test_audit_event_insert_requires_selected_company_and_authenticated_actor(tenant_records):
@@ -327,10 +332,11 @@ def test_invitation_update_is_company_scoped_and_delete_is_denied(tenant_records
         )
         assert foreign.rowcount == 0
 
-        removed = db.execute(
-            delete(Invitation).where(Invitation.id == tenant_records["invitation_a"])
-        )
-        assert removed.rowcount == 0
+        with pytest.raises(DBAPIError):
+            with db.begin_nested():
+                db.execute(
+                    delete(Invitation).where(Invitation.id == tenant_records["invitation_a"])
+                )
         db.rollback()
     engine.dispose()
 
@@ -764,10 +770,9 @@ def test_user_delete_is_denied_to_runtime_role(tenant_records):
     engine = create_engine(APP_URL)
     with Session(engine) as db:
         _set_context(db, user_id=tenant_records["user_a"])
-        removed = db.execute(
-            delete(User).where(User.id == tenant_records["user_a"])
-        )
-        assert removed.rowcount == 0
+        with pytest.raises(DBAPIError):
+            with db.begin_nested():
+                db.execute(delete(User).where(User.id == tenant_records["user_a"]))
         db.rollback()
     engine.dispose()
 
