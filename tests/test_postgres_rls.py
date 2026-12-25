@@ -1644,6 +1644,45 @@ def test_business_memory_is_reviewed_tenant_scoped_and_creator_scoped(tenant_rec
             assert [item.summary_text for item in summaries] == ["Tenant B summary."]
             assert [item.fact_text for item in facts] == ["Approved fact B."]
             db.rollback()
+
+        # Owner can approve a pending fact, but the fact content/provenance
+        # itself remains immutable at the database privilege and trigger layers.
+        pending_fact_id = None
+        with Session(admin_engine) as db:
+            pending = db.scalar(
+                select(BusinessMemoryFact).where(
+                    BusinessMemoryFact.company_id == tenant_records["company_a"],
+                    BusinessMemoryFact.status == "pending_review",
+                )
+            )
+            pending_fact_id = pending.id
+        with Session(app_engine) as db:
+            _set_context(db, user_id=tenant_records["user_a"], company_id=tenant_records["company_a"])
+            pending = db.scalar(select(BusinessMemoryFact).where(BusinessMemoryFact.id == pending_fact_id))
+            pending.status = "approved"
+            pending.reviewed_by_user_id = tenant_records["user_a"]
+            pending.reviewed_at = now
+            db.commit()
+
+        with Session(app_engine) as db:
+            _set_context(db, user_id=tenant_records["user_a"], company_id=tenant_records["company_a"])
+            with pytest.raises(DBAPIError):
+                db.execute(
+                    update(BusinessMemoryFact)
+                    .where(BusinessMemoryFact.id == pending_fact_id)
+                    .values(fact_text="silently changed")
+                )
+            db.rollback()
+
+        with Session(app_engine) as db:
+            _set_context(db, user_id=tenant_records["coworker"], company_id=tenant_records["company_a"])
+            result = db.execute(
+                update(BusinessMemoryFact)
+                .where(BusinessMemoryFact.id == pending_fact_id)
+                .values(status="rejected", reviewed_by_user_id=tenant_records["coworker"], reviewed_at=now)
+            )
+            assert result.rowcount == 0
+            db.rollback()
     finally:
         with Session(admin_engine) as db:
             db.execute(BusinessMemoryFact.__table__.delete().where(BusinessMemoryFact.company_id.in_([tenant_records["company_a"], tenant_records["company_b"]])))
