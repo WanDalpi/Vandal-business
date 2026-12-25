@@ -64,7 +64,20 @@ def main() -> None:
             role = connection.execute(
                 text(
                     """
-                    SELECT session_user, r.rolsuper, r.rolbypassrls
+                    SELECT
+                        session_user,
+                        current_user,
+                        r.rolsuper,
+                        r.rolbypassrls,
+                        r.rolcreatedb,
+                        r.rolcreaterole,
+                        r.rolinherit,
+                        r.rolreplication,
+                        EXISTS (
+                            SELECT 1
+                            FROM pg_auth_members AS membership
+                            WHERE membership.member = r.oid
+                        ) AS has_role_memberships
                     FROM pg_roles AS r
                     WHERE r.rolname = session_user
                     """
@@ -72,11 +85,17 @@ def main() -> None:
             ).mappings().one()
             if (
                 role["session_user"] != "vandal_operator"
+                or role["current_user"] != "vandal_operator"
                 or role["rolsuper"] is not False
                 or role["rolbypassrls"] is not True
+                or role["rolcreatedb"] is not False
+                or role["rolcreaterole"] is not False
+                or role["rolinherit"] is not False
+                or role["rolreplication"] is not False
+                or role["has_role_memberships"] is not False
             ):
                 raise SystemExit(
-                    "Refusing operation: connect as the dedicated non-superuser vandal_operator role with BYPASSRLS."
+                    "Refusing operation: use the isolated non-superuser vandal_operator role with BYPASSRLS, no elevated attributes, and no role memberships."
                 )
 
             user = connection.execute(
