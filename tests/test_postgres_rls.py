@@ -33,7 +33,9 @@ def tenant_records():
     audit_b_id = uuid.uuid4()
     invitation_a_id = uuid.uuid4()
     invitation_b_id = uuid.uuid4()
-    invitation_admin_id = uuid.uuid4()\n    knowledge_doc_a_id = uuid.uuid4()\n    knowledge_doc_b_id = uuid.uuid4()
+    invitation_admin_id = uuid.uuid4()
+    knowledge_doc_a_id = uuid.uuid4()
+    knowledge_doc_b_id = uuid.uuid4()
 
     with Session(admin_engine) as db:
         company_a = Company(
@@ -102,14 +104,18 @@ def tenant_records():
         "audit_b": audit_b_id,
         "invitation_a": invitation_a_id,
         "invitation_b": invitation_b_id,
-        "invitation_admin": invitation_admin_id,\n        "knowledge_doc_a": knowledge_doc_a_id,\n        "knowledge_doc_b": knowledge_doc_b_id,
+        "invitation_admin": invitation_admin_id,
+        "knowledge_doc_a": knowledge_doc_a_id,
+        "knowledge_doc_b": knowledge_doc_b_id,
     }
 
     with Session(admin_engine) as db:
         db.execute(text("ALTER TABLE operator_audit_events DISABLE TRIGGER operator_audit_events_append_only"))
         db.execute(OperatorAuditEvent.__table__.delete().where(OperatorAuditEvent.target_user_id.in_([user_a_id, user_b_id, coworker_id, admin_id])))
         db.execute(text("ALTER TABLE operator_audit_events ENABLE TRIGGER operator_audit_events_append_only"))
-        db.execute(KnowledgeChunk.__table__.delete().where(KnowledgeChunk.company_id.in_([company_a_id, company_b_id])))\n        db.execute(KnowledgeDocument.__table__.delete().where(KnowledgeDocument.company_id.in_([company_a_id, company_b_id])))\n        db.execute(Invitation.__table__.delete().where(Invitation.company_id.in_([company_a_id, company_b_id])))
+        db.execute(KnowledgeChunk.__table__.delete().where(KnowledgeChunk.company_id.in_([company_a_id, company_b_id])))
+        db.execute(KnowledgeDocument.__table__.delete().where(KnowledgeDocument.company_id.in_([company_a_id, company_b_id])))
+        db.execute(Invitation.__table__.delete().where(Invitation.company_id.in_([company_a_id, company_b_id])))
         db.execute(AuditEvent.__table__.delete().where(AuditEvent.company_id.in_([company_a_id, company_b_id])))
         db.execute(
             Membership.__table__.delete().where(
