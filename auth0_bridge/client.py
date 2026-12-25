@@ -40,6 +40,11 @@ class Auth0ReadOnlyClient:
         self.base_url = f"https://{raw_domain}"
         self.timeout = timeout
         self._transport = transport
+        self.token_auth_method = os.getenv(
+            "AUTH0_BRIDGE_TOKEN_AUTH_METHOD", "client_secret_basic"
+        ).strip()
+        if self.token_auth_method not in {"client_secret_basic", "client_secret_post"}:
+            raise Auth0BridgeError("Auth0 bridge token authentication method is invalid.")
 
     def _client(self) -> httpx.Client:
         return httpx.Client(
@@ -54,13 +59,22 @@ class Auth0ReadOnlyClient:
         # supply a URL, audience, scope, or token endpoint.
         with self._client() as client:
             try:
+                token_data = {
+                    "grant_type": "client_credentials",
+                    "audience": f"{self.base_url}/api/v2/",
+                }
+                token_auth = None
+                if self.token_auth_method == "client_secret_basic":
+                    token_auth = (self.client_id, self.client_secret)
+                else:
+                    token_data.update({
+                        "client_id": self.client_id,
+                        "client_secret": self.client_secret,
+                    })
                 response = client.post(
                     f"{self.base_url}/oauth/token",
-                    auth=(self.client_id, self.client_secret),
-                    data={
-                        "grant_type": "client_credentials",
-                        "audience": f"{self.base_url}/api/v2/",
-                    },
+                    auth=token_auth,
+                    data=token_data,
                 )
             except httpx.HTTPError:
                 raise Auth0BridgeError("Could not reach the Auth0 token endpoint.") from None
