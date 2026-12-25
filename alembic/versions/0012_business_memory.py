@@ -248,7 +248,7 @@ def upgrade() -> None:
         RETURNS trigger
         LANGUAGE plpgsql
         SET search_path = pg_catalog
-        AS $
+        AS $memory$
         DECLARE
             expected_count integer;
             found_count integer;
@@ -300,7 +300,7 @@ def upgrade() -> None:
             END IF;
             RETURN NEW;
         END
-        $
+        $memory$
     """)
     op.execute("""
         CREATE TRIGGER conversation_summaries_source_guard
