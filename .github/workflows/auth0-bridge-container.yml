@@ -39,3 +39,32 @@ jobs:
             --file Dockerfile.auth0-bridge \
             --tag vandal-auth0-bridge:${{ github.sha }} \
             .
+      - name: Smoke-test startup and unauthenticated denial
+        run: |
+          docker run --detach --rm \
+            --name vandal-auth0-bridge-smoke \
+            --publish 8080:8080 \
+            --env AUTH0_BRIDGE_ISSUER=https://tenant.eu.auth0.com/ \
+            --env AUTH0_BRIDGE_API_AUDIENCE=https://bridge.example.com/mcp \
+            --env AUTH0_BRIDGE_PUBLIC_URL=https://bridge.example.com/mcp \
+            --env AUTH0_BRIDGE_ALLOWED_CLIENT_IDS=chatgpt-test-client \
+            --env AUTH0_BRIDGE_MGMT_CLIENT_ID=nonprod-test-client \
+            --env AUTH0_BRIDGE_MGMT_CLIENT_SECRET=nonprod-test-secret \
+            vandal-auth0-bridge:${{ github.sha }}
+          cleanup() {
+            docker stop vandal-auth0-bridge-smoke >/dev/null 2>&1 || true
+          }
+          trap cleanup EXIT
+          for attempt in $(seq 1 20); do
+            status=$(curl --silent --output /dev/null --write-out '%{http_code}' \
+              --header 'Host: bridge.example.com' \
+              http://127.0.0.1:8080/mcp || true)
+            if [ "$status" = "401" ]; then
+              echo "Bridge started and rejected an unauthenticated MCP request."
+              exit 0
+            fi
+            sleep 1
+          done
+          docker logs vandal-auth0-bridge-smoke
+          echo "Expected HTTP 401 for unauthenticated MCP request; received: $status"
+          exit 1
