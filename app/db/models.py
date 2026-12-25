@@ -370,6 +370,7 @@ class BusinessMemoryFact(Base):
             ["supersedes_fact_id", "company_id"],
             ["business_memory_facts.id", "business_memory_facts.company_id"],
             ondelete="RESTRICT",
+            ondelete="CASCADE",
             name="fk_business_memory_facts_supersedes_company",
         ),
         CheckConstraint("length(fact_text) BETWEEN 1 AND 2000", name="ck_business_memory_facts_text"),

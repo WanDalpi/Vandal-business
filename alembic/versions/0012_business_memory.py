@@ -65,7 +65,7 @@ def upgrade() -> None:
         sa.CheckConstraint("valid_until IS NULL OR valid_until > valid_from", name="ck_business_memory_facts_validity"),
         sa.CheckConstraint("supersedes_fact_id IS NULL OR supersedes_fact_id <> id", name="ck_business_memory_facts_not_self_superseding"),
         sa.UniqueConstraint("id", "company_id", name="uq_business_memory_facts_id_company"),
-        sa.ForeignKeyConstraint(["supersedes_fact_id", "company_id"], ["business_memory_facts.id", "business_memory_facts.company_id"], ondelete="RESTRICT", name="fk_business_memory_facts_supersedes_company"),
+        sa.ForeignKeyConstraint(["supersedes_fact_id", "company_id"], ["business_memory_facts.id", "business_memory_facts.company_id"], ondelete="RESTRICT", ondelete="CASCADE", name="fk_business_memory_facts_supersedes_company"),
         sa.CheckConstraint("(source_type = 'conversation' AND source_conversation_id IS NOT NULL) OR (source_type = 'manual' AND source_conversation_id IS NULL)", name="ck_business_memory_facts_source"),
     )
     op.create_index("ix_business_memory_facts_company_status", "business_memory_facts", ["company_id", "status", "expires_at"])
