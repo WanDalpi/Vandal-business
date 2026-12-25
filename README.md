@@ -154,3 +154,8 @@ deployment is created automatically. The selected providers, real TLS
 handshakes, Redis persistence/no-eviction behavior, backup restoration, IdP
 session revocation, monitoring, and operational runbooks remain explicit
 release gates.
+
+
+## Company knowledge (first increment)
+
+The company knowledge foundation uses the existing PostgreSQL database with the pgvector extension. Authenticated owners/admins can ingest bounded plain-text knowledge; active company members can retrieve relevant chunks within their authorized company. Documents and chunks have forced PostgreSQL RLS, and every chunk is embedded with `text-embedding-3-small` (1536 dimensions). The current increment does not yet connect retrieved chunks to draft generation and does not provide file upload, OCR, URL crawling, or general internet search. See [knowledge architecture](docs/KNOWLEDGE_BASE.md). A DBA must provision the `vector` extension before migration `0007_company_knowledge`.
