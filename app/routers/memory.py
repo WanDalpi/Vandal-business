@@ -31,6 +31,12 @@ from app.services.memory import (
 router = APIRouter()
 
 
+def _as_utc(value: datetime) -> datetime:
+    if value.tzinfo is None or value.utcoffset() is None:
+        return value.replace(tzinfo=timezone.utc)
+    return value.astimezone(timezone.utc)
+
+
 def _summary_response(summary: ConversationSummary) -> ConversationSummaryResponse:
     return ConversationSummaryResponse(
         summary_id=str(summary.id),
@@ -164,7 +170,7 @@ def generate_conversation_summary(
         status="pending_review",
         created_by_user_id=current_user.id,
         created_at=now,
-        expires_at=thread.expires_at,
+        expires_at=_as_utc(thread.expires_at),
     )
     db.add(summary)
     db.add(
@@ -303,7 +309,7 @@ def propose_business_memory_fact(
         if len(source_rows) != len(source_ids):
             raise HTTPException(status_code=422, detail="Every source message must belong to the selected conversation.")
         source_type = "conversation"
-        expires_at = thread.expires_at
+        expires_at = _as_utc(thread.expires_at)
     else:
         if payload.source_message_ids:
             raise HTTPException(status_code=422, detail="Source message IDs require a source conversation.")
