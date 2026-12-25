@@ -71,7 +71,7 @@ The bootstrap command requires interactive confirmation and only works while the
 Start the API:
 
 ```bash
-uvicorn app.main:app --reload
+uvicorn app.main:app --reload --env-file .env
 ```
 
 Open `http://127.0.0.1:8000/docs` for the local API documentation.
