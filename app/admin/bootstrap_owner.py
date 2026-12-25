@@ -23,9 +23,9 @@ def main() -> None:
     parser.add_argument("--industry", required=True)
     args = parser.parse_args()
 
-    database_url = os.getenv("DATABASE_URL", "").strip()
+    database_url = os.getenv("BOOTSTRAP_DATABASE_URL", "").strip()
     if not database_url:
-        raise SystemExit("DATABASE_URL is required.")
+        raise SystemExit("BOOTSTRAP_DATABASE_URL is required; do not use the restricted application connection.")
     issuer_parts = urlparse(args.issuer)
     if issuer_parts.scheme != "https" or not issuer_parts.netloc or issuer_parts.query or issuer_parts.fragment:
         raise SystemExit("Issuer must be the exact HTTPS issuer URL.")
