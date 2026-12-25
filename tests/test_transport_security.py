@@ -1,4 +1,5 @@
 import pytest
+from fastapi import HTTPException
 
 from app.security.transport import (
     application_environment,
@@ -99,3 +100,29 @@ def test_rediss_client_enables_certificate_and_hostname_verification(monkeypatch
 
     assert captured["ssl_cert_reqs"] == "required"
     assert captured["ssl_check_hostname"] is True
+
+def test_cached_database_session_factory_cannot_bypass_stricter_environment(monkeypatch):
+    import app.db.session as db_session
+
+    database_url = "postgresql+psycopg://vandal:test@db.example.test/vandal"
+    monkeypatch.setenv("APP_ENV", "development")
+    monkeypatch.setenv("DATABASE_URL", database_url)
+    db_session._session_factory.cache_clear()
+    try:
+        generator = db_session.get_db()
+        next(generator)
+        generator.close()
+
+        monkeypatch.setenv("APP_ENV", "production")
+        with pytest.raises(HTTPException) as exc:
+            next(db_session.get_db())
+        assert exc.value.status_code == 503
+    finally:
+        db_session._session_factory.cache_clear()
+
+
+@pytest.mark.parametrize("url", ["rediss://cache.example.test:bad/0", "rediss://cache.example.test:70000/0"])
+def test_redis_rejects_invalid_ports(monkeypatch, url):
+    monkeypatch.setenv("APP_ENV", "development")
+    with pytest.raises(ValueError, match="valid port"):
+        validate_redis_transport(url)
