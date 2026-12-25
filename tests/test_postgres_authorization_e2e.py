@@ -9,10 +9,10 @@ import httpx
 import jwt
 import pytest
 from cryptography.hazmat.primitives.asymmetric import rsa
-from sqlalchemy import create_engine, delete
+from sqlalchemy import create_engine, delete, select
 from sqlalchemy.orm import Session
 
-from app.db.models import Company, Membership, User
+from app.db.models import AuditEvent, Company, ConversationMessage, ConversationSummary, ConversationThread, Membership, User
 from app.main import app
 from app.security import oidc
 from app.security.rate_limit import close_rate_limit_client
@@ -58,13 +58,14 @@ def make_token(subject: str) -> str:
     )
 
 
-async def send(method: str, path: str, token: str):
+async def send(method: str, path: str, token: str, **kwargs):
     transport = httpx.ASGITransport(app=app)
     async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
         return await client.request(
             method,
             path,
             headers={"Authorization": f"Bearer {token}"},
+            **kwargs,
         )
 
 
@@ -204,3 +205,92 @@ def test_oidc_and_postgres_rls_isolate_two_real_tenants_end_to_end(two_tenants):
             await close_rate_limit_client()
 
     asyncio.run(run())
+
+
+def test_draft_and_summary_restore_rls_context_after_model_calls(two_tenants, monkeypatch):
+    from app.schemas.employee import EmployeeDraft
+
+    monkeypatch.setenv("OPENAI_API_KEY", "test-key")
+    monkeypatch.setattr("app.main.retrieve_knowledge", lambda *args, **kwargs: [])
+    monkeypatch.setattr(
+        "app.main.create_employee_draft",
+        lambda **kwargs: EmployeeDraft(
+            understanding="Customer asks about availability.",
+            suggested_reply="We will confirm availability.",
+            operator_note="Check the schedule.",
+            missing_information=[],
+            risk_flags=[],
+        ),
+    )
+    monkeypatch.setattr(
+        "app.routers.memory.create_conversation_summary",
+        lambda messages: "Customer asked about availability; no commitment was made.",
+    )
+
+    async def run():
+        first = await send(
+            "POST",
+            "/api/draft-reply",
+            two_tenants["token_a"],
+            json={"customer_message": "Can you come next week?"},
+        )
+        assert first.status_code == 200, first.text
+        conversation_id = first.json()["conversation_id"]
+
+        summary = await send(
+            "POST",
+            f"/api/companies/{two_tenants['company_a']}/conversations/{conversation_id}/summaries/generate",
+            two_tenants["token_a"],
+        )
+        assert summary.status_code == 201, summary.text
+        assert summary.json()["status"] == "pending_review"
+
+        continued = await send(
+            "POST",
+            "/api/draft-reply",
+            two_tenants["token_a"],
+            json={
+                "conversation_id": conversation_id,
+                "customer_message": "What about Wednesday?",
+            },
+        )
+        assert continued.status_code == 200, continued.text
+        assert continued.json()["conversation_id"] == conversation_id
+
+        read = await send(
+            "GET",
+            f"/api/companies/{two_tenants['company_a']}/conversations/{conversation_id}",
+            two_tenants["token_a"],
+        )
+        assert read.status_code == 200
+        assert len(read.json()["messages"]) == 4
+
+    try:
+        asyncio.run(run())
+    finally:
+        admin_engine = create_engine(PG_ADMIN_URL)
+        with Session(admin_engine) as db:
+            conversation_ids = db.scalars(
+                select(ConversationThread.id).where(
+                    ConversationThread.company_id == two_tenants["company_a"]
+                )
+            ).all()
+            if conversation_ids:
+                db.execute(
+                    delete(ConversationMessage).where(
+                        ConversationMessage.thread_id.in_(conversation_ids)
+                    )
+                )
+                db.execute(
+                    delete(ConversationSummary).where(
+                        ConversationSummary.conversation_id.in_(conversation_ids)
+                    )
+                )
+                db.execute(
+                    delete(ConversationThread).where(
+                        ConversationThread.id.in_(conversation_ids)
+                    )
+                )
+            db.execute(delete(AuditEvent).where(AuditEvent.company_id == two_tenants["company_a"]))
+            db.commit()
+        admin_engine.dispose()

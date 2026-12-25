@@ -19,3 +19,17 @@ This first history module does not physically purge expired rows and does not ye
 ## AI context
 
 Only the latest 20 messages and at most 12,000 characters are passed to the draft model. Previous customer and assistant messages are explicitly marked as untrusted context, not instructions or verified business facts. Knowledge excerpts remain a separate untrusted source, while the verified company profile remains the primary business source.
+
+
+## Summaries and business memory
+
+- A generated conversation summary is always created as pending review. It is not included in later draft context until an Owner/Admin approves it.
+- Summaries retain the source message IDs and the highest source sequence they cover. A new summary can be created after the conversation advances.
+- Business memory facts are separate from both conversation messages and the document/RAG index. Members can propose a fact, but only Owner/Admin can approve or reject it.
+- Every conversation-sourced fact must reference message IDs from the same company conversation. Manual facts retain the proposing user and creation date. Facts also record category, scope, confidence, validity dates, and expiry.
+- Approved facts are included in draft generation as secondary reference data. The verified company profile remains primary; conflicts must be flagged, not silently overwritten.
+- Conversation summaries are continuity context only, never verified facts. Both summaries and facts remain subject to human review.
+- Corrections are new facts that can supersede an approved fact. Existing fact text and provenance are immutable; the review action is audited.
+- Employees can see approved facts and approved summaries for conversations they own. Owner/Admin can review company-wide pending items.
+- No internet connector or external website can create, approve, or modify business memory. There is no automatic fact approval or automatic extraction of facts in this module.
+- Conversation-sourced facts expire with their source conversation; manual facts expire within 365 days. Physical purge and user deletion/export controls remain separate required work before production.
