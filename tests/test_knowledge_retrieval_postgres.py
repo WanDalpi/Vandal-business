@@ -23,7 +23,7 @@ def test_retrieve_knowledge_never_returns_a_closer_foreign_tenant_chunk(monkeypa
     issuer = "https://knowledge-retrieval-e2e.example/"
     company_a_id, company_b_id = uuid.uuid4(), uuid.uuid4()
     user_a_id, user_b_id = uuid.uuid4(), uuid.uuid4()
-    document_a_id, document_b_id = uuid.uuid4(), uuid.uuid4()
+    document_a_id, document_b_id, document_archived_id = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
     admin_engine = create_engine(ADMIN_URL)
     app_engine = create_engine(APP_URL)
 
