@@ -478,7 +478,9 @@ def _store_knowledge_document_version(
         db.rollback()
         raise HTTPException(status_code=422, detail="Knowledge document contains no usable text.")
     try:
-        vectors = embed_texts(chunks)
+        vectors = precomputed_vectors if precomputed_vectors is not None else embed_texts(chunks)
+        if len(vectors) != len(chunks):
+            raise KnowledgeProviderError("Embedding count did not match chunk count.")
     except KnowledgeProviderNotConfigured:
         db.rollback()
         raise HTTPException(status_code=503, detail="Knowledge embedding is not configured.") from None
