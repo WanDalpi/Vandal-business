@@ -69,7 +69,9 @@ def create_knowledge_document(
         raise HTTPException(status_code=422, detail="Knowledge document contains no usable text.")
 
     try:
-        vectors = embed_texts(chunks)
+        vectors = precomputed_vectors if precomputed_vectors is not None else embed_texts(chunks)
+        if len(vectors) != len(chunks):
+            raise KnowledgeProviderError("Embedding count did not match chunk count.")
     except KnowledgeProviderNotConfigured:
         raise HTTPException(status_code=503, detail="Knowledge embedding is not configured.") from None
     except KnowledgeProviderError:
@@ -465,6 +467,7 @@ def _store_knowledge_document_version(
     source_type: str = "manual_text",
     file_metadata: dict | None = None,
     file_bytes: bytes | None = None,
+    precomputed_vectors: list[list[float]] | None = None,
 ) -> KnowledgeDocumentVersionSummary:
     try:
         chunks = split_text(content)
@@ -773,7 +776,7 @@ async def upload_company_knowledge_document(
     if not chunks:
         raise HTTPException(status_code=422, detail="Uploaded file contains no usable text.")
     try:
-        vectors = embed_texts(chunks)
+        vectors = await asyncio.to_thread(embed_texts, chunks)
     except KnowledgeProviderNotConfigured:
         raise HTTPException(status_code=503, detail="Knowledge embedding is not configured.") from None
     except KnowledgeProviderError:
@@ -873,6 +876,18 @@ async def upload_knowledge_document_version(
         db=db, user=current_user, company_id=company_id, permission="knowledge:manage"
     )
     filename, _media_type, extracted, raw, metadata = await _read_and_scan_upload(file)
+    try:
+        chunks = split_text(extracted)
+    except ValueError:
+        raise HTTPException(status_code=413, detail="Uploaded text is too large to process.") from None
+    if not chunks:
+        raise HTTPException(status_code=422, detail="Uploaded file contains no usable text.")
+    try:
+        vectors = await asyncio.to_thread(embed_texts, chunks)
+    except KnowledgeProviderNotConfigured:
+        raise HTTPException(status_code=503, detail="Knowledge embedding is not configured.") from None
+    except KnowledgeProviderError:
+        raise HTTPException(status_code=502, detail="Knowledge embedding failed; no version was stored.") from None
     document = db.scalar(
         select(KnowledgeDocument)
         .where(KnowledgeDocument.id == document_id, KnowledgeDocument.company_id == company.id)
@@ -898,6 +913,7 @@ async def upload_knowledge_document_version(
         source_type="file_upload",
         file_metadata=metadata,
         file_bytes=raw,
+        precomputed_vectors=vectors,
     )
 
 
