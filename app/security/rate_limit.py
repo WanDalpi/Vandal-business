@@ -10,6 +10,8 @@ from fastapi import Request
 from fastapi.responses import JSONResponse
 from redis.asyncio import Redis
 
+from app.security.transport import validate_redis_transport
+
 _WINDOW_MS = 60_000
 _LIMITS = {
     "invitation_accept": 10,
@@ -27,6 +29,7 @@ end
 return {count, ttl}
 """
 _redis_client: Redis | None = None
+_redis_client_url: str | None = None
 
 
 def _enabled() -> bool:
@@ -52,20 +55,29 @@ def _client_key(request: Request, scope: str) -> str:
 
 
 def _get_redis() -> Redis:
-    global _redis_client
+    global _redis_client, _redis_client_url
+    url = os.getenv("REDIS_URL", "").strip()
+    if not url:
+        raise RuntimeError("REDIS_URL is required while API rate limiting is enabled.")
+    validate_redis_transport(url)
+    if _redis_client is not None and _redis_client_url != url:
+        raise RuntimeError("REDIS_URL cannot change after the Redis client is initialized.")
     if _redis_client is None:
-        url = os.getenv("REDIS_URL", "").strip()
-        if not url:
-            raise RuntimeError("REDIS_URL is required while API rate limiting is enabled.")
-        _redis_client = Redis.from_url(
-            url,
-            decode_responses=True,
-            max_connections=100,
-            socket_connect_timeout=1,
-            socket_keepalive=True,
-            socket_timeout=1,
-            health_check_interval=30,
-        )
+        redis_options = {
+            "decode_responses": True,
+            "max_connections": 100,
+            "socket_connect_timeout": 1,
+            "socket_keepalive": True,
+            "socket_timeout": 1,
+            "health_check_interval": 30,
+        }
+        if url.lower().startswith("rediss://"):
+            redis_options.update(
+                ssl_cert_reqs="required",
+                ssl_check_hostname=True,
+            )
+        _redis_client = Redis.from_url(url, **redis_options)
+        _redis_client_url = url
     return _redis_client
 
 
@@ -113,8 +125,9 @@ async def enforce_rate_limit(request: Request):
 
 
 async def close_rate_limit_client() -> None:
-    global _redis_client
+    global _redis_client, _redis_client_url
     client = _redis_client
     _redis_client = None
+    _redis_client_url = None
     if client is not None:
         await client.aclose()
