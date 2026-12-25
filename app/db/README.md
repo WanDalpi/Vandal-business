@@ -49,11 +49,6 @@ append-only, tenant-scoped `audit_events` table with forced RLS.
   a superuser, table owner, or have `BYPASSRLS`; PostgreSQL superusers and
   bypass roles are not constrained by RLS.
 
-**Scope at this milestone:** forced RLS and PostgreSQL integration tests cover
-`companies`, `memberships`, and `audit_events`. The `users` table and
-later invitation records still require their own policies and tests; do not
-describe this as complete database-wide RLS.
-
 ## First owner bootstrap
 
 Run from a trusted operator environment with `BOOTSTRAP_DATABASE_URL` set:
@@ -78,7 +73,10 @@ company UUID in secure company admin records.
   claims are ignored.
 - Company access is checked on every company-scoped route.
 - Employees can generate drafts and read their company profile.
-- Only owner/admin can read the company member roster.
+- Only owner/admin can read the company member roster and audit events.
+- Owners can manage all company memberships; admins can manage employee memberships only. Only owners can grant admin or owner roles.
+- Membership changes and their audit events commit in the same database transaction. A company cannot lose its last active owner.
+- Membership management currently targets existing active internal accounts; invitation and external identity provisioning flows are not yet exposed.
 - Multiple active memberships require an explicit `company_id`; a foreign
   company returns a non-enumerating 404.
 - Draft company context is loaded from the authorized database company, not

@@ -1,4 +1,5 @@
 import asyncio
+from uuid import UUID, uuid4
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 
@@ -14,7 +15,7 @@ from jwt.exceptions import PyJWKClientConnectionError, PyJWKClientError
 
 from app.agent.employee import EmployeeGenerationError, parse_employee_output
 from app.main import app
-from app.db.models import Base, Company, Membership, User
+from app.db.models import AuditEvent, Base, Company, Membership, User
 from app.db.session import get_db
 from app.schemas.company import CompanyContext
 from app.schemas.employee import EmployeeDraft
@@ -616,3 +617,250 @@ def test_unprovisioned_external_identity_is_denied():
     )
     assert response.status_code == 403
     assert response.json()["detail"] == "Account is not provisioned."
+
+# Audited company membership administration
+
+def _create_active_user(subject: str) -> UUID:
+    with TEST_SESSION_FACTORY() as db:
+        user = User(issuer=TEST_ISSUER, subject=subject, status="active")
+        db.add(user)
+        db.commit()
+        return user.id
+
+
+def test_owner_can_add_existing_user_and_audit_is_written_atomically():
+    target_user_id = _create_active_user("auth0|new-employee")
+    response = request(
+        "POST",
+        f"/api/companies/{TEST_COMPANY_ID}/members",
+        json={"user_id": str(target_user_id), "role": "employee"},
+    )
+    assert response.status_code == 201
+    assert response.json() == {
+        "user_id": str(target_user_id),
+        "role": "employee",
+        "active": True,
+    }
+    with TEST_SESSION_FACTORY() as db:
+        membership = db.scalar(
+            select(Membership).where(
+                Membership.company_id == TEST_COMPANY_ID,
+                Membership.user_id == target_user_id,
+            )
+        )
+        event = db.scalar(
+            select(AuditEvent).where(
+                AuditEvent.company_id == TEST_COMPANY_ID,
+                AuditEvent.target_id == str(target_user_id),
+            )
+        )
+        assert membership is not None
+        assert event.event_type == "membership.created"
+        assert event.actor_user_id == TEST_USER_ID
+        assert event.details == {"role": "employee", "active": True}
+
+
+def test_owner_can_promote_employee_and_audit_records_old_and_new_values():
+    target_user_id = _create_active_user("auth0|promote-employee")
+    with TEST_SESSION_FACTORY() as db:
+        db.add(Membership(
+            user_id=target_user_id,
+            company_id=TEST_COMPANY_ID,
+            role="employee",
+            is_active=True,
+        ))
+        db.commit()
+
+    response = request(
+        "PATCH",
+        f"/api/companies/{TEST_COMPANY_ID}/members/{target_user_id}",
+        json={"role": "admin"},
+    )
+    assert response.status_code == 200
+    assert response.json()["role"] == "admin"
+    with TEST_SESSION_FACTORY() as db:
+        event = db.scalar(
+            select(AuditEvent).where(
+                AuditEvent.company_id == TEST_COMPANY_ID,
+                AuditEvent.target_id == str(target_user_id),
+            ).order_by(AuditEvent.occurred_at.desc())
+        )
+        assert event.event_type == "membership.updated"
+        assert event.details == {
+            "old_role": "employee",
+            "new_role": "admin",
+            "old_active": True,
+            "new_active": True,
+        }
+
+
+def test_admin_cannot_grant_privileged_role_or_modify_another_admin():
+    target_user_id = _create_active_user("auth0|admin-target")
+    with TEST_SESSION_FACTORY() as db:
+        actor = db.scalar(select(Membership).where(
+            Membership.company_id == TEST_COMPANY_ID,
+            Membership.user_id == TEST_USER_ID,
+        ))
+        actor.role = "admin"
+        db.commit()
+
+    response = request(
+        "POST",
+        f"/api/companies/{TEST_COMPANY_ID}/members",
+        json={"user_id": str(target_user_id), "role": "admin"},
+    )
+    assert response.status_code == 403
+
+    with TEST_SESSION_FACTORY() as db:
+        db.add(Membership(
+            user_id=target_user_id,
+            company_id=TEST_COMPANY_ID,
+            role="admin",
+            is_active=True,
+        ))
+        db.commit()
+
+    response = request(
+        "PATCH",
+        f"/api/companies/{TEST_COMPANY_ID}/members/{target_user_id}",
+        json={"active": False},
+    )
+    assert response.status_code == 403
+
+
+def test_admin_can_deactivate_employee_with_audit_record():
+    target_user_id = _create_active_user("auth0|employee-to-disable")
+    with TEST_SESSION_FACTORY() as db:
+        actor = db.scalar(select(Membership).where(
+            Membership.company_id == TEST_COMPANY_ID,
+            Membership.user_id == TEST_USER_ID,
+        ))
+        actor.role = "admin"
+        db.add(Membership(
+            user_id=target_user_id,
+            company_id=TEST_COMPANY_ID,
+            role="employee",
+            is_active=True,
+        ))
+        db.commit()
+
+    response = request(
+        "PATCH",
+        f"/api/companies/{TEST_COMPANY_ID}/members/{target_user_id}",
+        json={"active": False},
+    )
+    assert response.status_code == 200
+    assert response.json()["active"] is False
+    with TEST_SESSION_FACTORY() as db:
+        event = db.scalar(
+            select(AuditEvent).where(
+                AuditEvent.company_id == TEST_COMPANY_ID,
+                AuditEvent.target_id == str(target_user_id),
+            )
+        )
+        assert event.event_type == "membership.updated"
+        assert event.actor_user_id == TEST_USER_ID
+
+
+def test_last_active_owner_cannot_be_demoted_or_deactivated():
+    response = request(
+        "PATCH",
+        f"/api/companies/{TEST_COMPANY_ID}/members/{TEST_USER_ID}",
+        json={"active": False},
+    )
+    assert response.status_code == 409
+    with TEST_SESSION_FACTORY() as db:
+        membership = db.scalar(select(Membership).where(
+            Membership.company_id == TEST_COMPANY_ID,
+            Membership.user_id == TEST_USER_ID,
+        ))
+        assert membership.role == "owner"
+        assert membership.is_active is True
+
+
+def test_employee_cannot_manage_members_or_read_audit_events():
+    with TEST_SESSION_FACTORY() as db:
+        membership = db.scalar(select(Membership).where(
+            Membership.company_id == TEST_COMPANY_ID,
+            Membership.user_id == TEST_USER_ID,
+        ))
+        membership.role = "employee"
+        db.commit()
+
+    add_response = request(
+        "POST",
+        f"/api/companies/{TEST_COMPANY_ID}/members",
+        json={"user_id": str(TEST_USER_ID), "role": "employee"},
+    )
+    audit_response = request(
+        "GET",
+        f"/api/companies/{TEST_COMPANY_ID}/audit-events",
+    )
+    assert add_response.status_code == 403
+    assert audit_response.status_code == 403
+
+
+def test_duplicate_membership_and_unknown_user_are_rejected():
+    duplicate = request(
+        "POST",
+        f"/api/companies/{TEST_COMPANY_ID}/members",
+        json={"user_id": str(TEST_USER_ID), "role": "employee"},
+    )
+    unknown = request(
+        "POST",
+        f"/api/companies/{TEST_COMPANY_ID}/members",
+        json={"user_id": str(uuid4()), "role": "employee"},
+    )
+    assert duplicate.status_code == 409
+    assert unknown.status_code == 404
+
+
+def test_owner_can_read_company_audit_events_with_bounded_limit():
+    with TEST_SESSION_FACTORY() as db:
+        db.add(AuditEvent(
+            company_id=TEST_COMPANY_ID,
+            actor_user_id=TEST_USER_ID,
+            event_type="test.audit_read",
+            details={"safe": True},
+        ))
+        db.commit()
+
+    response = request(
+        "GET",
+        f"/api/companies/{TEST_COMPANY_ID}/audit-events?limit=1",
+    )
+    assert response.status_code == 200
+    assert len(response.json()) == 1
+    assert response.json()[0]["event_type"] == "test.audit_read"
+
+
+def test_admin_can_read_company_audit_events():
+    with TEST_SESSION_FACTORY() as db:
+        membership = db.scalar(select(Membership).where(
+            Membership.company_id == TEST_COMPANY_ID,
+            Membership.user_id == TEST_USER_ID,
+        ))
+        membership.role = "admin"
+        db.add(AuditEvent(
+            company_id=TEST_COMPANY_ID,
+            actor_user_id=TEST_USER_ID,
+            event_type="test.admin_audit_read",
+            details={"safe": True},
+        ))
+        db.commit()
+
+    response = request("GET", f"/api/companies/{TEST_COMPANY_ID}/audit-events")
+    assert response.status_code == 200
+    assert response.json()[0]["event_type"] == "test.admin_audit_read"
+
+
+def test_rejected_last_owner_change_does_not_create_audit_event():
+    response = request(
+        "PATCH",
+        f"/api/companies/{TEST_COMPANY_ID}/members/{TEST_USER_ID}",
+        json={"role": "employee"},
+    )
+    assert response.status_code == 409
+    with TEST_SESSION_FACTORY() as db:
+        events = db.scalars(select(AuditEvent)).all()
+        assert events == []
