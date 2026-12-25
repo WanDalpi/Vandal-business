@@ -2,6 +2,9 @@ name: auth0-nonprod-validation
 
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - security/live-auth0-rfc9068-validation
 
 permissions:
   contents: read
