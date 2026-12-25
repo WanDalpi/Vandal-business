@@ -41,7 +41,7 @@ def _minimum_similarity() -> float:
 
 
 def split_text(text: str) -> list[str]:
-    normalized = re.sub(r"\\r\\n?", "\\n", text).strip()
+    normalized = re.sub(r"\r\n?", "\n", text).strip()
     if not normalized:
         return []
     chunks: list[str] = []
