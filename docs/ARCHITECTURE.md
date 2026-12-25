@@ -25,7 +25,9 @@
 ## Authorization
 
 The permission mapping is centralized in `app/security/authorization.py`:
-- owner/admin: draft generation, company read/update, member roster read/manage (only currently implemented operations are exposed as routes);
+- owner: draft generation, company read/update, member roster read/manage, and audit-event read;
+- admin: draft generation, company read/update, member roster read, employee membership management, and audit-event read;
+- employee: draft generation and company read.
 - employee: draft generation and company read.
 - Unknown roles or permissions are denied by default.
 - All company reads first resolve an active membership for the authenticated internal user.
@@ -50,7 +52,7 @@ Company access is checked in the application layer on every current company-scop
 
 PostgreSQL RLS is enabled and forced on `companies`, `memberships`, and `audit_events`. The API sets transaction-local `app.user_id` after resolving the verified internal user and `app.company_id` after resolving active membership. Audit-event reads are limited to the selected company; inserts must match both selected company and authenticated actor; no runtime update/delete policies exist. The runtime database role must be a non-superuser, non-owner role with `NOBYPASSRLS`. RLS supplements rather than replaces application-level authorization. These transaction settings are application-controlled context and do not make a compromised application process or arbitrary SQL execution safe.
 
-The PostgreSQL 16 integration workflow passed on 2026-12-22 for the RLS foundation (49 tests). The audit-event extension is a new, unverified change and must pass its own PostgreSQL integration workflow before it is treated as verified.
+The PostgreSQL 16 integration workflow passed on 2026-12-22 for the RLS foundation (49 tests) and append-only audit-event extension (51 tests). Audited membership-management routes are a further change and must pass their own CI checks before they are treated as verified.
 
 ## Human approval and AI boundary
 
@@ -62,9 +64,14 @@ The PostgreSQL 16 integration workflow passed on 2026-12-22 for the RLS foundati
 ## Remaining security work before Staging
 
 1. Verify the audit-event migration and PostgreSQL RLS tests.
-2. Implement audited admin workflows for account disablement, invitations, membership and role changes.
+2. Extend audited admin workflows with invitation and external identity provisioning, then account disablement and lifecycle controls.
 3. Add rate limiting, abuse controls, secret rotation, monitoring, retention/deletion, encryption and backup/restore procedures.
 4. Validate live OIDC provider configuration and Staging operations with synthetic data.
 5. Obtain explicit approval before provisioning any hosted database or deploying Staging.
 
 Security claims must match tested behavior. The current branch is an implementation milestone, not proof of complete production readiness.
+
+
+## Audited membership administration
+
+Owners can add an already-provisioned active account to their company and assign any supported role. Admins can add employees and activate/deactivate employee memberships, but cannot grant privileged roles or manage owners/admins. Only owners can change privileged roles. The API prevents removal or demotion of the last active owner. Membership mutation and its audit event are committed atomically; failed mutations do not leave a success event. Audit metadata contains only role and active-state transitions, not email addresses, tokens, customer messages, or credentials. Invitation and external identity provisioning flows are not implemented yet.
