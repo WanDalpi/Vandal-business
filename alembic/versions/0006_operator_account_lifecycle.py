@@ -73,7 +73,7 @@ def upgrade() -> None:
             IF ROW(NEW.status, NEW.token_valid_after)
                IS DISTINCT FROM
                ROW(OLD.status, OLD.token_valid_after) THEN
-                IF session_user <> 'vandal_operator' THEN
+                IF session_user <> 'vandal_operator' OR current_user <> 'vandal_operator' THEN
                     RAISE EXCEPTION 'Account status changes require the trusted operator role'
                         USING ERRCODE = 'check_violation';
                 END IF;
