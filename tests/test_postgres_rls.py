@@ -1500,6 +1500,23 @@ def test_conversation_history_is_scoped_by_tenant_and_employee_creator(tenant_re
             assert [item.id for item in visible] == [foreign_thread]
             db.rollback()
 
+        # Deactivating a membership immediately removes direct RLS visibility,
+        # even if a stale caller supplies the previous company context.
+        with Session(admin_engine) as db:
+            db.execute(
+                update(Membership)
+                .where(
+                    Membership.user_id == tenant_records["coworker"],
+                    Membership.company_id == tenant_records["company_a"],
+                )
+                .values(is_active=False)
+            )
+            db.commit()
+        with Session(app_engine) as db:
+            _set_context(db, user_id=tenant_records["coworker"], company_id=tenant_records["company_a"])
+            assert db.scalars(select(ConversationThread)).all() == []
+            db.rollback()
+
         # The database policy rejects a caller that tries to retain a thread
         # beyond the one-year maximum even if it bypasses the application API.
         with Session(app_engine) as db:
