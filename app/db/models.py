@@ -3,7 +3,7 @@ from __future__ import annotations
 import uuid
 from datetime import datetime, timezone
 
-from sqlalchemy import Boolean, CheckConstraint, DateTime, ForeignKey, ForeignKeyConstraint, Index, JSON, LargeBinary, String, Text, UniqueConstraint
+from sqlalchemy import Boolean, CheckConstraint, DateTime, Float, ForeignKey, ForeignKeyConstraint, Index, JSON, LargeBinary, String, Text, UniqueConstraint
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 from sqlalchemy.types import Uuid
 from pgvector.sqlalchemy import Vector
@@ -329,3 +329,70 @@ class ConversationMessage(Base):
     content: Mapped[str] = mapped_column(Text, nullable=False)
     metadata_json: Mapped[dict] = mapped_column("metadata", JSON, nullable=False, default=dict)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utc_now)
+
+
+class ConversationSummary(Base):
+    __tablename__ = "conversation_summaries"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["conversation_id", "company_id"],
+            ["conversation_threads.id", "conversation_threads.company_id"],
+            ondelete="RESTRICT",
+            name="fk_conversation_summaries_thread_company",
+        ),
+        CheckConstraint("length(summary_text) BETWEEN 1 AND 4000", name="ck_conversation_summaries_text"),
+        CheckConstraint("source_through_sequence > 0", name="ck_conversation_summaries_source_sequence"),
+        CheckConstraint("status IN ('pending_review', 'approved', 'rejected')", name="ck_conversation_summaries_status"),
+        CheckConstraint("expires_at > created_at", name="ck_conversation_summaries_expiry"),
+        UniqueConstraint("conversation_id", "source_through_sequence", name="uq_conversation_summaries_thread_sequence"),
+        Index("ix_conversation_summaries_company_status", "company_id", "status", "expires_at"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    company_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), ForeignKey("companies.id", ondelete="RESTRICT"), nullable=False)
+    conversation_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
+    summary_text: Mapped[str] = mapped_column(Text, nullable=False)
+    source_message_ids: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
+    source_through_sequence: Mapped[int] = mapped_column(nullable=False)
+    status: Mapped[str] = mapped_column(String(20), nullable=False, default="pending_review")
+    created_by_user_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), ForeignKey("users.id", ondelete="RESTRICT"), nullable=False)
+    reviewed_by_user_id: Mapped[uuid.UUID | None] = mapped_column(Uuid(as_uuid=True), ForeignKey("users.id", ondelete="RESTRICT"), nullable=True)
+    reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utc_now)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+
+class BusinessMemoryFact(Base):
+    __tablename__ = "business_memory_facts"
+    __table_args__ = (
+        CheckConstraint("length(fact_text) BETWEEN 1 AND 2000", name="ck_business_memory_facts_text"),
+        CheckConstraint("category IN ('service', 'pricing', 'hours', 'policy', 'contact', 'operations', 'other')", name="ck_business_memory_facts_category"),
+        CheckConstraint("length(scope) BETWEEN 1 AND 120", name="ck_business_memory_facts_scope"),
+        CheckConstraint("status IN ('pending_review', 'approved', 'rejected', 'superseded')", name="ck_business_memory_facts_status"),
+        CheckConstraint("source_type IN ('conversation', 'manual')", name="ck_business_memory_facts_source_type"),
+        CheckConstraint("confidence >= 0 AND confidence <= 1", name="ck_business_memory_facts_confidence"),
+        CheckConstraint("expires_at > created_at", name="ck_business_memory_facts_expiry"),
+        CheckConstraint("valid_until IS NULL OR valid_until > valid_from", name="ck_business_memory_facts_validity"),
+        CheckConstraint("(source_type = 'conversation' AND source_conversation_id IS NOT NULL) OR (source_type = 'manual' AND source_conversation_id IS NULL)", name="ck_business_memory_facts_source"),
+        Index("ix_business_memory_facts_company_status", "company_id", "status", "expires_at"),
+        Index("ix_business_memory_facts_source_conversation", "source_conversation_id"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    company_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), ForeignKey("companies.id", ondelete="RESTRICT"), nullable=False)
+    fact_text: Mapped[str] = mapped_column(Text, nullable=False)
+    category: Mapped[str] = mapped_column(String(24), nullable=False)
+    scope: Mapped[str] = mapped_column(String(120), nullable=False, default="company")
+    status: Mapped[str] = mapped_column(String(20), nullable=False, default="pending_review")
+    source_type: Mapped[str] = mapped_column(String(16), nullable=False)
+    source_conversation_id: Mapped[uuid.UUID | None] = mapped_column(Uuid(as_uuid=True), ForeignKey("conversation_threads.id", ondelete="RESTRICT"), nullable=True)
+    source_message_ids: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
+    confidence: Mapped[float] = mapped_column(Float, nullable=False, default=0.8)
+    created_by_user_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), ForeignKey("users.id", ondelete="RESTRICT"), nullable=False)
+    reviewed_by_user_id: Mapped[uuid.UUID | None] = mapped_column(Uuid(as_uuid=True), ForeignKey("users.id", ondelete="RESTRICT"), nullable=True)
+    reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    supersedes_fact_id: Mapped[uuid.UUID | None] = mapped_column(Uuid(as_uuid=True), ForeignKey("business_memory_facts.id", ondelete="RESTRICT"), nullable=True)
+    valid_from: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utc_now)
+    valid_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utc_now)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
