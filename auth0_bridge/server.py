@@ -32,10 +32,35 @@ def create_server() -> MCPServer:
     parsed_issuer = urlparse(issuer)
     parsed_public = urlparse(public_url)
 
-    if parsed_issuer.scheme != "https" or not parsed_issuer.hostname:
-        raise RuntimeError("AUTH0_BRIDGE_ISSUER must be an HTTPS Auth0 issuer URL.")
-    if parsed_public.scheme != "https" or not parsed_public.hostname or parsed_public.path != "/mcp":
-        raise RuntimeError("AUTH0_BRIDGE_PUBLIC_URL must be the canonical HTTPS /mcp URL.")
+    if (
+        parsed_issuer.scheme != "https"
+        or not parsed_issuer.hostname
+        or not parsed_issuer.hostname.endswith(".auth0.com")
+        or parsed_issuer.path != "/"
+        or parsed_issuer.query
+        or parsed_issuer.fragment
+        or parsed_issuer.username
+        or parsed_issuer.password
+        or parsed_issuer.port
+    ):
+        raise RuntimeError(
+            "AUTH0_BRIDGE_ISSUER must be a canonical HTTPS Auth0 tenant issuer."
+        )
+    if (
+        parsed_public.scheme != "https"
+        or not parsed_public.hostname
+        or parsed_public.path != "/mcp"
+        or parsed_public.query
+        or parsed_public.fragment
+        or parsed_public.username
+        or parsed_public.password
+        or parsed_public.port
+    ):
+        raise RuntimeError(
+            "AUTH0_BRIDGE_PUBLIC_URL must be the canonical HTTPS /mcp URL."
+        )
+    if any(not item or len(item) > 128 for item in allowed_ids):
+        raise RuntimeError("AUTH0_BRIDGE_ALLOWED_CLIENT_IDS contains an invalid entry.")
     if audience != public_url:
         raise RuntimeError(
             "AUTH0_BRIDGE_API_AUDIENCE must exactly match AUTH0_BRIDGE_PUBLIC_URL "
@@ -110,6 +135,7 @@ app = create_server().streamable_http_app(
     json_response=True,
     stateless_http=True,
     host="0.0.0.0",
+    max_request_body_size=1024 * 1024,
     transport_security=TransportSecuritySettings(
         allowed_hosts=[public_host, f"{public_host}:443"],
         allowed_origins=[],
