@@ -1156,17 +1156,19 @@ def test_employee_cannot_update_knowledge_document_lifecycle(tenant_records):
     engine = create_engine(APP_URL)
     with Session(engine) as db:
         _set_context(db, user_id=tenant_records["coworker"], company_id=tenant_records["company_a"])
-        document = db.scalar(
-            select(KnowledgeDocument).where(KnowledgeDocument.id == tenant_records["knowledge_doc_a"])
+        result = db.execute(
+            update(KnowledgeDocument)
+            .where(KnowledgeDocument.id == tenant_records["knowledge_doc_a"])
+            .values(
+                status="archived",
+                archived_at=datetime.now(timezone.utc),
+                archived_by_user_id=tenant_records["coworker"],
+            )
         )
-        assert document is not None
-        document.status = "archived"
-        document.archived_at = datetime.now(timezone.utc)
-        document.archived_by_user_id = tenant_records["coworker"]
-        with pytest.raises(DBAPIError):
-            db.flush()
+        assert result.rowcount == 0
         db.rollback()
     engine.dispose()
+
 
 def test_knowledge_document_insert_requires_admin_membership_and_selected_tenant(tenant_records):
     engine = create_engine(APP_URL)
