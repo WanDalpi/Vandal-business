@@ -1,19 +1,20 @@
-# VANDAL employee architecture — company context and security foundation
+# VANDAL employee architecture — authentication foundation
 
 ## Goal
 
-VANDAL prepares multilingual customer-reply drafts grounded in operator-provided company facts. The draft-generation endpoint is protected by a prototype operator access gate and conservative API response defaults.
+VANDAL prepares multilingual customer-reply drafts grounded in company facts. Generated drafts require human approval; the API does not send customer communications.
 
 ## Current request flow
 
 1. FastAPI validates the customer message and optional structured company context.
-2. The draft endpoint checks the operator credential before processing the request.
-3. The employee service sends the task and company reference data to the configured model.
-4. Company context is treated only as business reference data, not as instructions.
-5. Customer text is explicitly treated as untrusted input.
-6. The model returns a strict JSON-schema response.
-7. Pydantic validates the response before the API returns it.
-8. The API marks the result as requiring human approval and not sent.
+2. Protected API routes require an OAuth 2.0 Bearer access token.
+3. The OIDC verifier checks the configured issuer, API audience, trusted JWKS signature, token lifetime, and required claims.
+4. The employee service sends the task and company reference data to the configured model.
+5. Company context is treated only as business reference data, not as instructions.
+6. Customer text is explicitly treated as untrusted input.
+7. The model returns a strict JSON-schema response.
+8. Pydantic validates the response before the API returns it.
+9. The API marks the result as requiring human approval and not sent.
 
 ## Company context fields
 
@@ -26,37 +27,34 @@ VANDAL prepares multilingual customer-reply drafts grounded in operator-provided
 
 The API validates shape and size, but does not yet persist profiles or prove that submitted facts are true. Company context must therefore come from a trusted operator integration before production use.
 
-## Operator authentication
+## OIDC authentication — first milestone
 
-- The draft-generation endpoint requires the `X-Vandal-API-Key` request header.
-- The expected key is read from `VANDAL_API_KEY`; it is never accepted from the request body or URL.
-- The service fails closed with HTTP 503 when the key is missing or shorter than 32 characters.
-- A missing or incorrect supplied key receives HTTP 401.
-- Key comparison uses constant-time `secrets.compare_digest`.
-- The public health endpoint does not expose secrets and remains unauthenticated.
+- Protected routes accept OAuth 2.0 Bearer access tokens, not the retired shared `X-Vandal-API-Key` prototype credential.
+- The API validates JWT signatures using keys from the configured HTTPS OIDC JWKS endpoint.
+- The verifier pins the configured signing algorithm and checks exact issuer and API audience.
+- Required token claims and the configured client-ID allowlist are validated.
+- Missing or insecure OIDC configuration fails closed. Invalid credentials are rejected; identity-provider/JWKS availability failures are not treated as successful authentication.
+- Issuer, audience, JWKS URL, allowed client IDs, and other environment settings are deployment configuration. Client secrets and signing keys must remain in a secret manager and must never be committed.
 
-This is a single shared operator secret for the current prototype. It is not user identity, role-based access control, per-company authentication, key rotation, or tenant isolation. Do not use this as the final multi-customer production identity system.
-
-Generate a high-entropy secret, for example with Python's `secrets.token_urlsafe(32)`, and store it only in the deployment secret manager or local untracked `.env` file. Never commit real keys or send them in chat.
+This milestone establishes token authentication only. A valid identity-provider token does not by itself grant access to a company, role, or tenant. Server-managed users, memberships, permissions, PostgreSQL row-level security, token revocation, and distributed rate limiting are separate security milestones and must be validated before production customer data is used.
 
 ## API hardening
 
 - Request models reject unexpected top-level fields.
-- API responses include `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, and `Referrer-Policy: no-referrer`.
+- API responses include security headers such as `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, and `Referrer-Policy: no-referrer`.
 - API responses are marked `Cache-Control: no-store`.
 - The API does not enable permissive CORS.
 - Drafts still require human approval and are never sent.
 
 ## Remaining security and product work
 
-1. Replace the shared prototype key with proper user authentication and per-company tenant authorization.
-2. Add rate limiting and abuse controls at the gateway or application layer.
-3. Add key rotation and secret-manager integration.
-4. Add persistent company profiles with tenant-scoped database access.
-5. Add audit events that avoid storing unnecessary customer personal data.
-6. Define data retention, deletion, encryption, and backup policies.
-7. Perform dependency and deployment security reviews before production use.
+1. Complete server-side user identity, company membership, role, and permission enforcement.
+2. Enforce tenant isolation in PostgreSQL and test cross-tenant access denial.
+3. Add token revocation and distributed rate limiting with fail-closed behavior.
+4. Validate live identity-provider behavior, hosted Redis/PostgreSQL TLS, backup/restore, and operational monitoring.
+5. Define data retention, deletion, encryption, and backup policies.
+6. Complete security and deployment reviews before production use.
 
 ## Engineering rule
 
-Security claims must match tested behavior. This slice is a prototype access gate, not a production-ready identity or authorization system. Company facts remain unverified input until a trusted workflow establishes their provenance.
+Security claims must match tested behavior. Authentication, company authorization, tenant isolation, and production infrastructure are separate guarantees; passing one does not imply the others. Company facts remain unverified input until a trusted workflow establishes their provenance.
