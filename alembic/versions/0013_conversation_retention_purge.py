@@ -184,7 +184,7 @@ def upgrade() -> None:
             actor_id := nullif(current_setting('app.user_id', true), '')::uuid;
             IF actor_id IS NULL
                OR nullif(current_setting('app.company_id', true), '')::uuid IS DISTINCT FROM p_company_id
-               OR p_batch_size < 1 OR p_batch_size > 500 THEN
+               OR p_batch_size IS NULL OR p_batch_size < 1 OR p_batch_size > 500 THEN
                 RETURN NULL;
             END IF;
 
@@ -193,7 +193,7 @@ def upgrade() -> None:
              WHERE m.company_id = p_company_id
                AND m.user_id = actor_id
                AND m.is_active IS TRUE;
-            IF actor_role NOT IN ('owner', 'admin') THEN
+            IF actor_role IS NULL OR actor_role NOT IN ('owner', 'admin') THEN
                 RETURN NULL;
             END IF;
 
@@ -219,7 +219,6 @@ def upgrade() -> None:
                 SELECT f.id
                   FROM public.business_memory_facts AS f
                  WHERE f.company_id = p_company_id
-                   AND f.source_type = 'manual'
                    AND f.expires_at <= now()
                 UNION
                 SELECT child.id
@@ -231,18 +230,26 @@ def upgrade() -> None:
 
             DELETE FROM public.business_memory_facts
              WHERE company_id = p_company_id
-               AND source_type = 'manual'
                AND expires_at <= now();
             facts_deleted := facts_deleted + manual_fact_count;
+
+            DELETE FROM public.conversation_summaries
+             WHERE company_id = p_company_id
+               AND expires_at <= now();
+            GET DIAGNOSTICS summaries_deleted = ROW_COUNT;
+            -- Add independently expired summaries to the count already removed
+            -- together with expired conversations.
+            summaries_deleted := summaries_deleted + coalesce(summaries_deleted, 0);
 
             SELECT EXISTS (
                 SELECT 1 FROM public.conversation_threads AS t
                  WHERE t.company_id = p_company_id AND t.expires_at <= now()
             ) OR EXISTS (
                 SELECT 1 FROM public.business_memory_facts AS f
-                 WHERE f.company_id = p_company_id
-                   AND f.source_type = 'manual'
-                   AND f.expires_at <= now()
+                 WHERE f.company_id = p_company_id AND f.expires_at <= now()
+            ) OR EXISTS (
+                SELECT 1 FROM public.conversation_summaries AS s
+                 WHERE s.company_id = p_company_id AND s.expires_at <= now()
             )
             INTO has_more;
 
