@@ -151,3 +151,65 @@ ChatGPT custom MCP connections use the MCP OAuth authorization-code + PKCE flow 
 Before creating or changing any Auth0 application, verify the current ChatGPT connection's client-registration mode (pre-registered client, CIMD, or DCR) and confirm that the selected Auth0 tenant/application supports it. Do not guess callback URLs or enable broad redirects. The exact ChatGPT callback must be copied from its connection setup screen.
 
 No deployment, Auth0 application creation, or Auth0 configuration change is authorized by this implementation PR.
+
+
+## Isolated container build
+
+The bridge has its own dependency file and Dockerfile; it does not install or copy the VANDAL Business API:
+
+- Build: `docker build -f Dockerfile.auth0-bridge -t vandal-auth0-bridge:staging .`
+- Runtime dependencies: `requirements-auth0-bridge.txt` only.
+- Dockerfile-specific build exclusions: `Dockerfile.auth0-bridge.dockerignore`.
+- Runtime user: unprivileged UID/GID 10001.
+- No source-control secrets, test suite, application source, or main API dependencies are copied into the image.
+- Streamable HTTP is stateless, request bodies are capped at 1 MiB, and the MCP host header is restricted to the configured public service host.
+- The image build workflow only builds locally in GitHub Actions; it does not publish to a registry or deploy.
+
+The bridge is migrated to the current MCP Python SDK 2.x line and pins the SDK at 2.4.1. The main VANDAL API dependency set remains separate.
+
+## Hosting decision for staging
+
+**Selected candidate: Google Cloud Run, region `europe-west3` (Frankfurt).** This is a hosting recommendation, not an account connection or deployment authorization.
+
+Why this is the best first staging target:
+
+- The Cloud Run region list includes Frankfurt (`europe-west3`); Cloud Run stores customer data associated with the resource in its selected region.
+- It runs the isolated Docker image and can scale to zero with request-based billing. Its published free tier includes 2 million requests, 180,000 vCPU-seconds, and 360,000 GiB-seconds per month; regional rates, outbound traffic, Artifact Registry, Secret Manager and other Google Cloud charges can still apply.
+- Secret Manager is the recommended storage for runtime secrets. The Cloud Run service identity can receive Secret Manager Secret Accessor on only the two bridge-specific secrets.
+- It can be capped at one staging instance initially, reducing cost and limiting the blast radius.
+
+Initial staging profile (not deployed):
+
+- Region: `europe-west3` (Frankfurt).
+- Request-based billing; minimum instances 0; maximum instances 1.
+- 1 vCPU, 512 MiB RAM; concurrency 10; request timeout 30 seconds.
+- HTTPS via the default Cloud Run service URL; no custom domain required for the first test.
+- Cloud Run ingress must permit ChatGPT's remote MCP requests. The Cloud Run Invoker IAM check must be disabled for this endpoint so ChatGPT can receive the OAuth challenge; **all MCP tool access remains protected by the bridge's Auth0 OAuth verifier**. Do not expose any other service or management endpoint.
+- Dedicated runtime service account; grant Secret Manager Secret Accessor only on the two bridge secrets. Store the secrets in Secret Manager, pin versions when injected as environment variables, and do not place secrets in build arguments or the image.
+- Add a billing budget alert before the first deployment. A budget alert is monitoring, not a hard spending cap.
+
+Why not the alternatives for this first staging run:
+
+- Render: simpler dashboard and Docker deployment, but its free service sleeps after 15 idle minutes and can take about a minute to wake; its paid always-on service starts at $7/month. Good fallback if Google Cloud account setup is a blocker.
+- Fly.io: has a Frankfurt region and runs containers in Firecracker microVMs, but requires more direct machine/network operations than we need for this small staging bridge.
+
+Official platform references:
+- Google Cloud Run regions: https://docs.cloud.google.com/run/docs/locations
+- Cloud Run pricing: https://cloud.google.com/run/pricing
+- Cloud Run Secret Manager integration: https://docs.cloud.google.com/run/docs/configuring/services/secrets
+- Cloud Run container deployment: https://docs.cloud.google.com/run/docs/deploying
+- Render Docker and pricing: https://render.com/docs/docker and https://render.com/pricing
+- Render free service behavior: https://render.com/hosting/docker
+- Fly.io regions: https://docs.fly.io/reference/regions
+
+Before deploying, the owner must confirm access to a Google Cloud project with billing enabled. If no such project is available, use Render as the documented fallback rather than silently creating a new paid cloud account. No Google Cloud project, service, registry, or secret has been created by this PR.
+
+## Staging rollout gates
+
+1. Require green unit tests, dependency audit, CodeQL, and isolated Docker build on the same commit.
+2. Review the Docker image and its build context; verify that no main API code or secret files are present.
+3. Confirm the Google Cloud project, billing account, Frankfurt region, and budget alert with the owner.
+4. Create only the dedicated bridge service account and two bridge-specific secrets after explicit approval.
+5. Deploy one staging revision with no production credentials and no Auth0 write scopes.
+6. Verify unauthenticated requests receive an OAuth challenge and cannot invoke tools; verify an approved test client can invoke only the four read tools.
+7. Only after these checks, proceed to the separate ChatGPT OAuth application and connector setup.
