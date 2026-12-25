@@ -1,0 +1,41 @@
+name: Auth0 bridge container
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "auth0_bridge/**"
+      - "Dockerfile.auth0-bridge"
+      - "Dockerfile.auth0-bridge.dockerignore"
+      - "requirements-auth0-bridge.txt"
+      - ".github/workflows/auth0-bridge-container.yml"
+  push:
+    branches: [main]
+    paths:
+      - "auth0_bridge/**"
+      - "Dockerfile.auth0-bridge"
+      - "Dockerfile.auth0-bridge.dockerignore"
+      - "requirements-auth0-bridge.txt"
+      - ".github/workflows/auth0-bridge-container.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: auth0-bridge-container-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build isolated bridge image (no push)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Build dedicated bridge container
+        run: |
+          docker build \
+            --file Dockerfile.auth0-bridge \
+            --tag vandal-auth0-bridge:${{ github.sha }} \
+            .
