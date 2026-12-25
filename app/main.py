@@ -31,6 +31,7 @@ from app.security.token_revocation import TokenRevocationUnavailable, revoke_tok
 from app.security.transport import application_environment
 from app.routers.knowledge import router as knowledge_router
 from app.routers.conversations import router as conversations_router
+from app.routers.memory import router as memory_router
 from app.services.conversation_history import conversation_retention_days
 from app.schemas.knowledge import KnowledgeSearchHit
 from app.services.knowledge import (
@@ -64,6 +65,7 @@ app = FastAPI(
 
 app.include_router(knowledge_router)
 app.include_router(conversations_router)
+app.include_router(memory_router)
 
 
 class DraftReplyRequest(BaseModel):
