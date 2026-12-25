@@ -14,7 +14,13 @@ from app.schemas.knowledge import (
     KnowledgeSearchRequest,
 )
 from app.security.authorization import get_current_user, require_company_permission
-from app.services.knowledge import KnowledgeProviderError, KnowledgeProviderNotConfigured, embed_texts, split_text
+from app.services.knowledge import (
+    KnowledgeProviderError,
+    KnowledgeProviderNotConfigured,
+    embed_texts,
+    retrieve_knowledge,
+    split_text,
+)
 
 router = APIRouter()
 
@@ -122,41 +128,21 @@ def search_company_knowledge(
         permission="knowledge:read",
     )
     try:
-        query_vector = embed_texts([payload.query])[0]
+        return retrieve_knowledge(
+            db,
+            company_id=company.id,
+            query=payload.query,
+            limit=payload.limit,
+        )
     except KnowledgeProviderNotConfigured:
         raise HTTPException(status_code=503, detail="Knowledge search is not configured.") from None
-    except (KnowledgeProviderError, IndexError):
+    except KnowledgeProviderError:
         raise HTTPException(
             status_code=502,
             detail="Knowledge search is temporarily unavailable.",
         ) from None
-
-    distance = KnowledgeChunk.embedding.cosine_distance(query_vector)
-    try:
-        rows = db.execute(
-            select(KnowledgeChunk, KnowledgeDocument, distance.label("distance"))
-            .join(KnowledgeDocument, KnowledgeDocument.id == KnowledgeChunk.document_id)
-            .where(
-                KnowledgeChunk.company_id == company.id,
-                KnowledgeDocument.company_id == company.id,
-                KnowledgeDocument.status == "active",
-            )
-            .order_by(distance)
-            .limit(payload.limit)
-        ).all()
     except SQLAlchemyError:
         raise HTTPException(
             status_code=503,
             detail="Knowledge search is temporarily unavailable.",
         ) from None
-
-    return [
-        KnowledgeSearchHit(
-            document_id=str(document.id),
-            title=document.title,
-            excerpt=chunk.content,
-            similarity=round(1.0 - float(distance_value), 4),
-            chunk_index=chunk.chunk_index,
-        )
-        for chunk, document, distance_value in rows
-    ]

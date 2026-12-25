@@ -8,7 +8,7 @@ VANDAL uses the existing PostgreSQL database for tenant-scoped company knowledge
 - Vector index: HNSW with cosine distance.
 - Tenant boundary: every document and chunk has an explicit company_id; PostgreSQL RLS is forced on both tables.
 - Retrieval: query is embedded at request time and searched only within the authorized company.
-- Human control: retrieved text is reference material only; the model cannot treat it as instructions or trigger external actions.
+- Human control: retrieved text is passed to draft generation as untrusted reference material; the model cannot treat it as instructions or trigger external actions. Retrieved excerpts and source metadata are returned for operator review.
 - Provenance: every result identifies its source document and chunk.
 - Initial ingestion: authenticated owner/admin can submit plain text. File parsing, OCR, URLs, automatic crawling, and public internet search are deliberately out of scope for this first increment.
 
@@ -35,7 +35,7 @@ A DBA must provision the vector extension before applying the migration. The app
 
 ## Next increments
 
-1. Connect retrieved knowledge snippets to draft generation with explicit citations and an abstain/missing-information path.
-2. Add private document upload and safe extraction for PDF/DOCX/TXT, including limits, MIME sniffing, malware scanning and deletion lifecycle.
-3. Add ingestion status, re-embedding/versioning, audit events and operator review.
+1. Add private document upload and safe extraction for PDF/DOCX/TXT, including limits, MIME sniffing, malware scanning and deletion lifecycle.
+2. Add document listing, archive/delete lifecycle, re-embedding/versioning and stronger ingestion audit events.
+3. Evaluate retrieval quality with multilingual fixtures and add calibrated relevance thresholds/reranking.
 4. Only then consider approved external web search, with allowlisted sources, freshness metadata and prompt-injection isolation.
