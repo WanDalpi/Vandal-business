@@ -16,6 +16,7 @@ from app.security.authorization import get_current_user, require_company_permiss
 from app.services.knowledge import (
     KnowledgeProviderError,
     KnowledgeProviderNotConfigured,
+    embed_texts,
     retrieve_knowledge,
     split_text,
 )
@@ -144,13 +145,3 @@ def search_company_knowledge(
             status_code=503,
             detail="Knowledge search is temporarily unavailable.",
         ) from None
-
-        KnowledgeSearchHit(
-            document_id=str(document.id),
-            title=document.title,
-            excerpt=chunk.content,
-            similarity=round(1.0 - float(distance_value), 4),
-            chunk_index=chunk.chunk_index,
-        )
-        for chunk, document, distance_value in rows
-    ]
