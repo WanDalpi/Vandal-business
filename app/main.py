@@ -32,6 +32,7 @@ from app.security.authorization import (
 from app.security.email import normalize_email_address
 from app.security.oidc import require_authenticated_operator
 from app.security.rate_limit import enforce_rate_limit, close_rate_limit_client
+from app.security.request_limits import UploadRequestBodyLimitMiddleware
 from app.security.token_revocation import TokenRevocationUnavailable, revoke_token
 from app.security.transport import application_environment
 from app.routers.knowledge import router as knowledge_router
@@ -61,13 +62,12 @@ async def lifespan(_app: FastAPI):
 
 
 app = FastAPI(
-app.add_middleware(UploadRequestBodyLimitMiddleware)
     title="VANDAL BUSINESS API",
     description="API foundation for a multilingual digital business employee.",
     version="0.4.0",
     lifespan=lifespan,
 )
-
+app.add_middleware(UploadRequestBodyLimitMiddleware)
 
 app.include_router(knowledge_router)
 app.include_router(conversations_router)
