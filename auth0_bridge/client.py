@@ -27,6 +27,7 @@ class Auth0ReadOnlyClient:
         client_secret: str | None = None,
         timeout: float = 8.0,
         transport: httpx.BaseTransport | None = None,
+        token_auth_method: str | None = None,
     ) -> None:
         raw_domain = (domain or os.getenv("AUTH0_BRIDGE_DOMAIN", "")).strip()
         self.client_id = client_id or os.getenv("AUTH0_BRIDGE_CLIENT_ID", "")
@@ -40,8 +41,9 @@ class Auth0ReadOnlyClient:
         self.base_url = f"https://{raw_domain}"
         self.timeout = timeout
         self._transport = transport
-        self.token_auth_method = os.getenv(
-            "AUTH0_BRIDGE_TOKEN_AUTH_METHOD", "client_secret_basic"
+        self.token_auth_method = (
+            token_auth_method
+            or os.getenv("AUTH0_BRIDGE_TOKEN_AUTH_METHOD", "client_secret_basic")
         ).strip()
         if self.token_auth_method not in {"client_secret_basic", "client_secret_post"}:
             raise Auth0BridgeError("Auth0 bridge token authentication method is invalid.")
