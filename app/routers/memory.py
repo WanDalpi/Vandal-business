@@ -21,7 +21,11 @@ from app.schemas.memory import (
     BusinessMemoryFactReview,
     ConversationSummaryResponse,
 )
-from app.security.authorization import get_current_user, require_company_permission
+from app.security.authorization import (
+    get_current_user,
+    require_company_permission,
+    restore_authenticated_user_context,
+)
 from app.services.memory import (
     MemoryProviderError,
     MemoryProviderNotConfigured,
@@ -152,6 +156,7 @@ def generate_conversation_summary(
 
     # The earlier commit released the transaction before the model call,
     # so revalidate membership and restore transaction-local RLS context.
+    restore_authenticated_user_context(db, current_user)
     company, membership = require_company_permission(
         db=db, user=current_user, company_id=company_id, permission="memory:propose"
     )

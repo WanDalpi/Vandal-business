@@ -91,6 +91,13 @@ def get_current_user(
     return user
 
 
+def restore_authenticated_user_context(db: Session, user: User) -> None:
+    """Restore transaction-local identity GUCs after an explicit commit."""
+    _set_rls_context(db, setting="app.oidc_issuer", value=user.issuer)
+    _set_rls_context(db, setting="app.oidc_subject", value=user.subject)
+    _set_rls_context(db, setting="app.user_id", value=str(user.id))
+
+
 def resolve_company_membership(
     *,
     db: Session,

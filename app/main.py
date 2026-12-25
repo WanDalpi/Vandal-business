@@ -304,6 +304,7 @@ def draft_reply(
     # db.commit() above released the connection before the model call and
     # cleared transaction-local RLS context. Revalidate membership and restore
     # company/user GUCs before writing the conversation turn.
+    restore_authenticated_user_context(db, current_user)
     company, membership = require_company_permission(
         db=db,
         user=current_user,
