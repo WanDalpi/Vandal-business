@@ -39,8 +39,8 @@ def scan_with_clamav(data: bytes) -> None:
         port = int(os.getenv("CLAMAV_PORT", "3310"))
         if not 1 <= port <= 65535:
             raise ValueError("Invalid ClamAV port.")
-        with socket.create_connection((host, port), timeout=3) as connection:
-            connection.settimeout(3)
+        with socket.create_connection((host, port), timeout=5) as connection:
+            connection.settimeout(10)
             connection.sendall(b"zINSTREAM\0")
             for offset in range(0, len(data), 64 * 1024):
                 block = data[offset : offset + 64 * 1024]
@@ -66,7 +66,8 @@ def _safe_filename(filename: str | None) -> str:
 
 
 def _check_declared_type(declared: str | None, expected: str) -> None:
-    if declared and declared not in {expected, "application/octet-stream"}:
+    normalized = declared.split(";", 1)[0].strip().lower() if declared else None
+    if normalized and normalized not in {expected, "application/octet-stream"}:
         raise UploadValidationError("File content does not match the declared media type.")
 
 
