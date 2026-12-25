@@ -150,6 +150,11 @@ def generate_conversation_summary(
     except MemoryProviderError:
         raise HTTPException(status_code=502, detail="Conversation summary could not be generated safely.") from None
 
+    # The earlier commit released the transaction before the model call,
+    # so revalidate membership and restore transaction-local RLS context.
+    company, membership = require_company_permission(
+        db=db, user=current_user, company_id=company_id, permission="memory:propose"
+    )
     now = datetime.now(timezone.utc)
     thread = db.scalar(
         select(ConversationThread).where(

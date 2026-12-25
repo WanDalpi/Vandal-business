@@ -301,6 +301,15 @@ def draft_reply(
             detail="VANDAL could not safely prepare a draft. Please try again.",
         ) from None
 
+    # db.commit() above released the connection before the model call and
+    # cleared transaction-local RLS context. Revalidate membership and restore
+    # company/user GUCs before writing the conversation turn.
+    company, membership = require_company_permission(
+        db=db,
+        user=current_user,
+        company_id=company.id,
+        permission="draft:generate",
+    )
     now = datetime.now(timezone.utc)
     try:
         if payload.conversation_id is not None:
