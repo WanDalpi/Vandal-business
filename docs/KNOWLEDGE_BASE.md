@@ -39,3 +39,10 @@ A DBA must provision the vector extension before applying the migration. The app
 2. Add document listing, archive/delete lifecycle, re-embedding/versioning and stronger ingestion audit events.
 3. Evaluate retrieval quality with multilingual fixtures and add calibrated relevance thresholds/reranking.
 4. Only then consider approved external web search, with allowlisted sources, freshness metadata and prompt-injection isolation.
+
+
+## Document lifecycle (PR #41)
+- Tenant-scoped document listing and detail endpoints expose active documents to employees and archived records only to Owner/Admin.
+- Owner/Admin can update titles, archive, and restore documents. Each state or metadata change writes an append-only company audit event.
+- PostgreSQL RLS applies the same role boundary to both document rows and their chunks; archived chunks are not directly selectable by employees.
+- Hard deletion is not exposed. Version history and secure file upload are separate follow-up modules.
