@@ -188,7 +188,7 @@ class Auth0ReadOnlyClient:
             raise Auth0BridgeError("Event search window must be within the last 7 days.")
         raw = self._get("logs", {
             "q": f'client_id:"{client_id}" AND date:[{start.astimezone(timezone.utc).isoformat()} TO *]',
-            "sort": "date:1", "per_page": limit,
+            "sort": "date:-1", "per_page": limit,
         })
         if not isinstance(raw, list):
             raise Auth0BridgeError("Auth0 returned an unexpected event list.")
