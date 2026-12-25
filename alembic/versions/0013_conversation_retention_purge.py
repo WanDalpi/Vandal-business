@@ -215,11 +215,21 @@ def upgrade() -> None:
                 END IF;
             END LOOP;
 
+            -- Bound each independent expiry queue. Conversation-linked rows are
+            -- already removed with their expired thread above; this handles
+            -- expired manual facts and summaries whose source thread remains.
             WITH RECURSIVE expired_fact_chain(id) AS (
                 SELECT f.id
                   FROM public.business_memory_facts AS f
                  WHERE f.company_id = p_company_id
-                   AND f.expires_at <= now()
+                   AND f.id IN (
+                       SELECT root.id
+                         FROM public.business_memory_facts AS root
+                        WHERE root.company_id = p_company_id
+                          AND root.expires_at <= now()
+                        ORDER BY root.expires_at, root.id
+                        LIMIT p_batch_size
+                   )
                 UNION
                 SELECT child.id
                   FROM public.business_memory_facts AS child
@@ -230,12 +240,25 @@ def upgrade() -> None:
 
             DELETE FROM public.business_memory_facts
              WHERE company_id = p_company_id
-               AND expires_at <= now();
+               AND id IN (
+                   SELECT root.id
+                     FROM public.business_memory_facts AS root
+                    WHERE root.company_id = p_company_id
+                      AND root.expires_at <= now()
+                    ORDER BY root.expires_at, root.id
+                    LIMIT p_batch_size
+               );
             facts_deleted := facts_deleted + expired_fact_count;
 
             DELETE FROM public.conversation_summaries
-             WHERE company_id = p_company_id
-               AND expires_at <= now();
+             WHERE id IN (
+                 SELECT summary.id
+                   FROM public.conversation_summaries AS summary
+                  WHERE summary.company_id = p_company_id
+                    AND summary.expires_at <= now()
+                  ORDER BY summary.expires_at, summary.id
+                  LIMIT p_batch_size
+             );
             GET DIAGNOSTICS expired_summaries = ROW_COUNT;
             summaries_deleted := summaries_deleted + expired_summaries;
 
