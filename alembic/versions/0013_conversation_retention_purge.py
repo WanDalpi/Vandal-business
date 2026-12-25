@@ -178,7 +178,7 @@ def upgrade() -> None:
             messages_deleted integer := 0;
             summaries_deleted integer := 0;
             facts_deleted integer := 0;
-            manual_fact_count integer := 0;
+            expired_fact_count integer := 0;
             expired_summaries integer := 0;
             has_more boolean := false;
         BEGIN
@@ -226,12 +226,12 @@ def upgrade() -> None:
                   JOIN expired_fact_chain AS parent ON child.supersedes_fact_id = parent.id
                  WHERE child.company_id = p_company_id
             )
-            SELECT count(*) INTO manual_fact_count FROM expired_fact_chain;
+            SELECT count(*) INTO expired_fact_count FROM expired_fact_chain;
 
             DELETE FROM public.business_memory_facts
              WHERE company_id = p_company_id
                AND expires_at <= now();
-            facts_deleted := facts_deleted + manual_fact_count;
+            facts_deleted := facts_deleted + expired_fact_count;
 
             DELETE FROM public.conversation_summaries
              WHERE company_id = p_company_id
