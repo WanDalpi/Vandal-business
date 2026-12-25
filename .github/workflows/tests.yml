@@ -11,6 +11,7 @@ on:
       - feature/api-access-security
       - feature/user-authentication
       - "security/**"
+      - "security/audit-log-foundation"
 
 permissions:
   contents: read
