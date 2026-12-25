@@ -166,8 +166,11 @@ def upgrade() -> None:
                 REVOKE ALL ON TABLE operator_audit_events FROM vandal_app;
             END IF;
             IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'vandal_operator') THEN
+                REVOKE ALL PRIVILEGES ON TABLE operator_audit_events FROM vandal_operator;
+                REVOKE ALL PRIVILEGES ON TABLE users FROM vandal_operator;
+                REVOKE ALL PRIVILEGES (id, issuer, subject, email, display_name, status, created_at, updated_at, token_valid_after)
+                    ON TABLE users FROM vandal_operator;
                 GRANT SELECT ON TABLE operator_audit_events TO vandal_operator;
-                REVOKE INSERT, UPDATE, DELETE ON TABLE operator_audit_events FROM vandal_operator;
                 GRANT SELECT (id, status) ON TABLE users TO vandal_operator;
                 GRANT UPDATE (status, token_valid_after) ON TABLE users TO vandal_operator;
             END IF;
