@@ -59,6 +59,12 @@ append-only, tenant-scoped `audit_events` table with forced RLS. Migration
   production. The runtime role must never be a superuser, table owner, or have
   `BYPASSRLS`; PostgreSQL superusers and bypass roles are not constrained by RLS.
 
+**Important boundary:** this invitation milestone does not yet provide
+database-wide RLS. The global `users` identity directory remains an explicit
+pre-production gap until its own self/authorized-member policies and
+PostgreSQL tests are integrated in the next security milestone. Do not use
+this intermediate state with real customer data.
+
 ## First owner bootstrap
 
 Run from a trusted operator environment with `BOOTSTRAP_DATABASE_URL` set:
@@ -94,8 +100,4 @@ company UUID in secure company admin records.
 - Draft company context is loaded from the authorized database company, not
   supplied by the request.
 
-PostgreSQL RLS, invitation policy/trigger enforcement, and migration upgrade/downgrade are covered by a dedicated PostgreSQL CI service and a restricted application role. RLS tests must run
-against PostgreSQL, never SQLite or a superuser connection. Audit metadata
-must be deliberately allowlisted: never store access tokens, credentials,
-raw customer messages, payment data, or unnecessary personal information.
-Audit retention, export, backup, monitoring, invitation delivery UX, and tamper-evident external archival remain operational work before production.
+PostgreSQL RLS, invitation policy/trigger enforcement, and migration upgrade/downgrade are covered by a dedicated PostgreSQL CI service and a restricted application role. RLS tests must run against PostgreSQL, never SQLite or a superuser connection. Audit metadata must be deliberately allowlisted: never store access tokens, credentials, raw customer messages, payment data, or unnecessary personal information. Audit retention, export, backup, monitoring, invitation delivery UX, and tamper-evident external archival remain operational work before production.
