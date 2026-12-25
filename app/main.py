@@ -11,7 +11,9 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session
 
-from app.db.models import AuditEvent, Company, Invitation, Membership, User
+from app.db.models import (
+    AuditEvent, Company, ConversationMessage, ConversationThread, Invitation, Membership, User,
+)
 from app.db.session import get_db
 from app.schemas.membership import MemberCreateRequest, MemberUpdateRequest, MemberResponse
 from app.schemas.invitation import (
@@ -28,6 +30,8 @@ from app.security.rate_limit import enforce_rate_limit, close_rate_limit_client
 from app.security.token_revocation import TokenRevocationUnavailable, revoke_token
 from app.security.transport import application_environment
 from app.routers.knowledge import router as knowledge_router
+from app.routers.conversations import router as conversations_router
+from app.services.conversation_history import conversation_retention_days
 from app.schemas.knowledge import KnowledgeSearchHit
 from app.services.knowledge import (
     KnowledgeProviderError,
@@ -59,6 +63,7 @@ app = FastAPI(
 
 
 app.include_router(knowledge_router)
+app.include_router(conversations_router)
 
 
 class DraftReplyRequest(BaseModel):
@@ -69,6 +74,7 @@ class DraftReplyRequest(BaseModel):
     reply_language: str = Field(default="de", max_length=20)
     operator_language: str = Field(default="pl", max_length=20)
     company_id: UUID | None = None
+    conversation_id: UUID | None = None
 
 
 class DraftReplyResponse(BaseModel):
@@ -80,6 +86,7 @@ class DraftReplyResponse(BaseModel):
     requires_human_approval: bool = True
     sent: bool = False
     knowledge_sources: list[KnowledgeSearchHit] = Field(default_factory=list)
+    conversation_id: str | None = None
 
 
 def _commit_membership_and_audit(db: Session, event: AuditEvent) -> None:
@@ -156,8 +163,51 @@ def draft_reply(
         permission="draft:generate",
     )
     company_context = company_context_from_model(company)
+    try:
+        retention_days = conversation_retention_days()
+    except ValueError:
+        raise HTTPException(status_code=503, detail="Conversation retention policy is not configured safely.") from None
     if not os.getenv("OPENAI_API_KEY"):
         raise HTTPException(status_code=503, detail="AI provider is not configured.")
+
+    conversation_history: list[dict[str, str]] = []
+    if payload.conversation_id is not None:
+        now = datetime.now(timezone.utc)
+        try:
+            thread = db.scalar(
+                select(ConversationThread).where(
+                    ConversationThread.id == payload.conversation_id,
+                    ConversationThread.company_id == company.id,
+                    ConversationThread.expires_at > now,
+                )
+            )
+            if thread is None:
+                raise HTTPException(status_code=404, detail="Conversation not found.")
+            previous = db.scalars(
+                select(ConversationMessage)
+                .where(
+                    ConversationMessage.thread_id == thread.id,
+                    ConversationMessage.company_id == company.id,
+                )
+                .order_by(ConversationMessage.sequence_number.desc())
+                .limit(20)
+            ).all()
+            remaining = 12000
+            selected: list[dict[str, str]] = []
+            for message in previous:
+                if remaining <= 0:
+                    break
+                content = message.content[:remaining]
+                selected.append({"role": message.sender_type, "content": content})
+                remaining -= len(content)
+            conversation_history = list(reversed(selected))
+        except HTTPException:
+            db.rollback()
+            raise
+        except SQLAlchemyError:
+            db.rollback()
+            raise HTTPException(status_code=503, detail="Conversation history is temporarily unavailable.") from None
+
     try:
         knowledge_sources = retrieve_knowledge(
             db,
@@ -191,6 +241,7 @@ def draft_reply(
             operator_language=payload.operator_language,
             company_context=company_context,
             knowledge_context=[source.model_dump() for source in knowledge_sources],
+            conversation_history=conversation_history,
         )
     except MissingAPIKeyError:
         raise HTTPException(
@@ -203,11 +254,88 @@ def draft_reply(
             detail="VANDAL could not safely prepare a draft. Please try again.",
         ) from None
 
+    now = datetime.now(timezone.utc)
+    try:
+        if payload.conversation_id is not None:
+            thread = db.scalar(
+                select(ConversationThread)
+                .where(
+                    ConversationThread.id == payload.conversation_id,
+                    ConversationThread.company_id == company.id,
+                    ConversationThread.expires_at > now,
+                )
+                .with_for_update()
+            )
+            if thread is None:
+                raise HTTPException(status_code=409, detail="Conversation expired while the draft was being prepared.")
+        else:
+            thread = ConversationThread(
+                id=uuid4(),
+                company_id=company.id,
+                created_by_user_id=current_user.id,
+                title=f"Conversation {now.strftime('%Y-%m-%d %H:%M UTC')}",
+                created_at=now,
+                expires_at=now + timedelta(days=retention_days),
+            )
+            db.add(thread)
+            db.flush()
+
+        last_sequence = db.scalar(
+            select(func.max(ConversationMessage.sequence_number)).where(
+                ConversationMessage.thread_id == thread.id,
+                ConversationMessage.company_id == company.id,
+            )
+        ) or 0
+        assistant_content = draft.model_dump_json()
+        if len(assistant_content) > 40000:
+            raise HTTPException(status_code=502, detail="Generated draft exceeded the safe history size.")
+        source_metadata = [source.model_dump() for source in knowledge_sources]
+        db.add_all([
+            ConversationMessage(
+                id=uuid4(), company_id=company.id, thread_id=thread.id,
+                actor_user_id=current_user.id, sender_type="customer",
+                sequence_number=last_sequence + 1, content=payload.customer_message,
+                metadata_json={"language": payload.customer_language},
+            ),
+            ConversationMessage(
+                id=uuid4(), company_id=company.id, thread_id=thread.id,
+                actor_user_id=current_user.id, sender_type="assistant",
+                sequence_number=last_sequence + 2, content=assistant_content,
+                metadata_json={
+                    "knowledge_sources": source_metadata,
+                    "reply_language": payload.reply_language,
+                    "operator_language": payload.operator_language,
+                },
+            ),
+        ])
+        db.add(
+            AuditEvent(
+                company_id=company.id,
+                actor_user_id=current_user.id,
+                event_type="conversation.turn_recorded",
+                target_type="conversation_thread",
+                target_id=str(thread.id),
+                details={
+                    "message_count": 2,
+                    "knowledge_source_ids": [source.document_id for source in knowledge_sources],
+                },
+            )
+        )
+        db.commit()
+        conversation_id = str(thread.id)
+    except HTTPException:
+        db.rollback()
+        raise
+    except SQLAlchemyError:
+        db.rollback()
+        raise HTTPException(status_code=503, detail="Conversation history could not be saved.") from None
+
     return DraftReplyResponse(
         **draft.model_dump(),
         requires_human_approval=True,
         sent=False,
         knowledge_sources=knowledge_sources,
+        conversation_id=conversation_id,
     )
 
 
