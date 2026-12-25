@@ -2,9 +2,17 @@ name: tests
 
 on:
   push:
-    branches: [main]
+    branches:
+      - main
+      - "security/**"
   pull_request:
-    branches: [main, feature/api-access-security]
+    branches:
+      - main
+      - feature/api-access-security
+      - feature/user-authentication
+
+permissions:
+  contents: read
 
 jobs:
   test:

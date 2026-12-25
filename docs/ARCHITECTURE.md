@@ -1,60 +1,64 @@
-# VANDAL employee architecture — authentication foundation
+# VANDAL employee architecture — current security foundation
 
 ## Goal
 
-VANDAL prepares multilingual customer-reply drafts grounded in company facts. Generated drafts require human approval; the API does not send customer communications.
+VANDAL prepares multilingual customer-reply drafts grounded in business facts. The current API is an early prototype with OIDC authentication. It is not yet a multi-tenant production application.
 
 ## Current request flow
 
 1. FastAPI validates the customer message and optional structured company context.
-2. Protected API routes require an OAuth 2.0 Bearer access token.
-3. The OIDC verifier checks the configured issuer, API audience, trusted JWKS signature, token lifetime, and required claims.
-4. The employee service sends the task and company reference data to the configured model.
-5. Company context is treated only as business reference data, not as instructions.
-6. Customer text is explicitly treated as untrusted input.
-7. The model returns a strict JSON-schema response.
-8. Pydantic validates the response before the API returns it.
-9. The API marks the result as requiring human approval and not sent.
+2. The protected draft endpoint validates a bearer JWT access token.
+3. The OIDC verifier checks the RS256 signature against the configured issuer's JWKS, exact issuer and API audience, expiration, required RFC 9068 claims, token type, and approved OAuth client ID.
+4. The employee service sends the task and supplied company reference data to the configured model.
+5. Customer text and company context are treated as untrusted reference data, not instructions.
+6. The model returns a strict JSON-schema response.
+7. Pydantic validates the response before the API returns it.
+8. The API marks the result as requiring human approval and not sent.
 
-## Company context fields
+## OIDC access-token requirements
 
-- Company name and industry.
-- Short business description.
-- Services offered.
-- Service area and business hours.
-- Business policies.
-- Confirmed facts as key/value pairs.
+- Require HTTPS issuer and JWKS URLs from trusted deployment configuration.
+- Pin RS256; do not select algorithms from the token header.
+- Require the RFC 9068 JWT access-token profile and `typ=at+jwt` (or its `application/at+jwt` media-type form).
+- Require and validate `iss`, `aud`, `exp`, `sub`, `iat`, `jti`, and `client_id`.
+- Check `client_id` against the deployment-controlled `OIDC_ALLOWED_CLIENT_IDS` allowlist.
+- Keep the API audience distinct from allowed OAuth client IDs.
+- Fail closed when configuration is missing or the JWKS provider is unavailable.
+- Never log bearer tokens or authorization headers.
 
-The API validates shape and size, but does not yet persist profiles or prove that submitted facts are true. Company context must therefore come from a trusted operator integration before production use.
+The identity provider must be configured for RFC 9068 access tokens. A generic `typ=JWT` token is not accepted. The tests use generated local RSA keys and a fake JWKS client; they do not prove live provider configuration.
 
-## OIDC authentication — first milestone
+## Company context and tenant boundary
 
-- Protected routes accept OAuth 2.0 Bearer access tokens, not the retired shared `X-Vandal-API-Key` prototype credential.
-- The API validates JWT signatures using keys from the configured HTTPS OIDC JWKS endpoint.
-- The verifier pins the configured signing algorithm and checks exact issuer and API audience.
-- Required token claims and the configured client-ID allowlist are validated.
-- Missing or insecure OIDC configuration fails closed. Invalid credentials are rejected; identity-provider/JWKS availability failures are not treated as successful authentication.
-- Issuer, audience, JWKS URL, allowed client IDs, and other environment settings are deployment configuration. Client secrets and signing keys must remain in a secret manager and must never be committed.
+The current `company_context` is supplied in the API request. Pydantic validates its shape and size, but the application does not verify its provenance, persist a company profile, or bind it to a server-side membership. An authenticated caller can currently supply the business facts used for a draft.
 
-This milestone establishes token authentication only. A valid identity-provider token does not by itself grant access to a company, role, or tenant. Server-managed users, memberships, permissions, PostgreSQL row-level security, token revocation, and distributed rate limiting are separate security milestones and must be validated before production customer data is used.
+There is no database-backed internal user, disabled-account state, company membership, role/permission model, or tenant-scoped data-access layer yet. Do not treat authentication as authorization and do not use this prototype with sensitive customer records or as a production multi-tenant service.
 
-## API hardening
+The target design is recorded in ADR 0002:
+- Internal identity is keyed by the exact pair `(iss, sub)`; use an immutable internal UUID.
+- Account state and company membership are authoritative in the application database.
+- Roles and permissions are server-managed and scoped to active company membership.
+- Company context is resolved from verified membership, never from caller-supplied tenant identifiers or role claims.
+- Tenant-owned rows carry a non-null `company_id`; enforce scoping in service/repository boundaries and use PostgreSQL row-level security as defense in depth.
+- Deny by default and return a non-disclosing response for cross-tenant access.
 
-- Request models reject unexpected top-level fields.
-- API responses include security headers such as `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, and `Referrer-Policy: no-referrer`.
-- API responses are marked `Cache-Control: no-store`.
-- The API does not enable permissive CORS.
-- Drafts still require human approval and are never sent.
+## AI and human-approval boundary
 
-## Remaining security and product work
+- Customer content is untrusted input and cannot override employee instructions.
+- Company context is reference data, not a source of higher-priority instructions.
+- The model cannot send messages, make bookings, quote unprovided prices, make promises, change records, or claim an external action occurred.
+- Structured model output is validated before it leaves the service.
+- Every draft requires human approval; the API returns `sent: false`.
 
-1. Complete server-side user identity, company membership, role, and permission enforcement.
-2. Enforce tenant isolation in PostgreSQL and test cross-tenant access denial.
-3. Add token revocation and distributed rate limiting with fail-closed behavior.
-4. Validate live identity-provider behavior, hosted Redis/PostgreSQL TLS, backup/restore, and operational monitoring.
-5. Define data retention, deletion, encryption, and backup policies.
-6. Complete security and deployment reviews before production use.
+## Remaining security work
+
+1. Implement database-backed internal identities and account disablement.
+2. Implement company memberships, server-side roles, permissions, and tenant-scoped repositories.
+3. Add negative tests for disabled accounts, employee/admin privilege boundaries, caller-supplied tenant spoofing, and cross-tenant reads/writes.
+4. Add rate limiting, abuse controls, audit events, secret rotation, monitoring, retention, deletion, encryption, and backup policies.
+5. Validate the real identity-provider configuration and operational controls.
+6. Prepare staging only after the authorization and tenant-isolation gates pass; use synthetic data and obtain explicit approval before any deployment.
 
 ## Engineering rule
 
-Security claims must match tested behavior. Authentication, company authorization, tenant isolation, and production infrastructure are separate guarantees; passing one does not imply the others. Company facts remain unverified input until a trusted workflow establishes their provenance.
+Security claims must match tested behavior. OIDC authentication is one layer only. This branch is an in-progress hardening milestone, not proof of complete authorization, tenant isolation, or production readiness.
