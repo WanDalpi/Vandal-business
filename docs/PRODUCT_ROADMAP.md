@@ -6,8 +6,8 @@ This roadmap describes priorities, not delivery promises. Dates and commercial m
 
 **Goal:** make the existing authenticated draft workflow predictable and testable.
 
-- Resolve the currently observed PostgreSQL end-to-end failure in the active full-stack development chain.
-- Re-run the complete test suite on a single recorded candidate commit.
+- Keep the integrated PostgreSQL end-to-end suite green on the exact stacked candidate commit (latest diagnostic snapshot: 254 passed).
+- Preserve the exact CI commit and test evidence while the stacked pull requests are reviewed; rerun after any rebase or code change.
 - Confirm API contracts, error handling and human-review behavior.
 - Keep the default branch and stacked pull-request chain understandable.
 
