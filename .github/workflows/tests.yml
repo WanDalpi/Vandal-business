@@ -5,12 +5,14 @@ on:
     branches:
       - main
       - "security/**"
+      - "feature/**"
   pull_request:
     branches:
       - main
       - feature/api-access-security
       - feature/user-authentication
       - "security/**"
+      - "feature/**"
 
 permissions:
   contents: read
