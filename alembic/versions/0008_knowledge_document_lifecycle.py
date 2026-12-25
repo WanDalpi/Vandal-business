@@ -32,19 +32,11 @@ def upgrade() -> None:
         ["id"],
         ondelete="RESTRICT",
     )
-    op.execute(
-        """
-        UPDATE knowledge_documents
-        SET archived_at = coalesce(archived_at, created_at)
-        WHERE status = 'archived'
-          AND archived_at IS NULL
-        """
-    )
     op.create_check_constraint(
         "ck_knowledge_documents_archive_metadata",
         "knowledge_documents",
         "(status = 'active' AND archived_at IS NULL AND archived_by_user_id IS NULL) "
-        "OR (status = 'archived' AND archived_at IS NOT NULL)",
+        "OR status = 'archived',
     )
     op.create_index(
         "ix_knowledge_documents_company_status_created",
@@ -131,8 +123,11 @@ def upgrade() -> None:
             END IF;
             IF NEW.status IS DISTINCT FROM OLD.status THEN
                 IF NEW.status = 'archived'
-                   AND NEW.archived_by_user_id IS DISTINCT FROM
-                       nullif(current_setting('app.user_id', true), '')::uuid THEN
+                   AND (
+                       NEW.archived_at IS NULL
+                       OR NEW.archived_by_user_id IS DISTINCT FROM
+                           nullif(current_setting('app.user_id', true), '')::uuid
+                   ) THEN
                     RAISE EXCEPTION 'Archiving actor must match the authenticated user context'
                         USING ERRCODE = 'check_violation';
                 END IF;
