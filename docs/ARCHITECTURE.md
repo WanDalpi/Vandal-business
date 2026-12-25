@@ -143,3 +143,7 @@ and Redis `rediss://`; unknown `APP_ENV` values fail closed. See
 [TRANSPORT_SECURITY.md](TRANSPORT_SECURITY.md) for deployment setup and the
 limits of these checks. These URL checks do not prove negotiated hybrid
 post-quantum TLS.
+
+## Access-token revocation and logout
+
+The OIDC dependency verifies the JWT signature and RFC 9068 claims, then checks the shared Redis revocation store using the verified `iss` and `jti` pair on every authenticated request. A revoked token receives HTTP 401. If the revocation store is unavailable, protected requests fail closed with HTTP 503; there is no in-process fallback. `POST /api/auth/logout` revokes the exact access token presented by the caller until its expiry plus the configured clock-skew allowance. This ends that API token, not the identity-provider browser session or refresh-token grant. Those provider-side actions remain separate. The account-wide `token_valid_after` cutoff remains an independent control. Because revocation is security state rather than a disposable cache, the selected Redis service must use a no-eviction policy, durable/HA storage appropriate to the token lifetime, capacity alerts, and a tested recovery procedure. A cache eviction or data-loss event could otherwise make a revoked token appear unrevoked until its JWT expires. See [IDENTITY_PROVIDER_AND_SESSION_REVOCATION.md](IDENTITY_PROVIDER_AND_SESSION_REVOCATION.md).
