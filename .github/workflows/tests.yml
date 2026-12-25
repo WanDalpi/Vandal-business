@@ -20,7 +20,7 @@ jobs:
     runs-on: ubuntu-latest
     services:
       postgres:
-        image: postgres:16
+        image: pgvector/pgvector:pg16
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: postgres
@@ -78,7 +78,7 @@ jobs:
         run: |
           psql "$PG_ADMIN_URL" -v ON_ERROR_STOP=1 \
             -c "CREATE ROLE vandal_operator LOGIN PASSWORD 'operator_test_password' NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT BYPASSRLS"
-      - name: Compile application and migrations
+      - name: Provision pgvector extension for migrations\n        run: psql "$PG_ADMIN_URL" -v ON_ERROR_STOP=1 -c "CREATE EXTENSION IF NOT EXISTS vector"\n      - name: Compile application and migrations
         run: python -m compileall -q app alembic
       - name: Validate migration graph
         run: alembic heads
