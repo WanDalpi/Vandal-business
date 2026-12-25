@@ -36,9 +36,9 @@ Set `APP_ENV` explicitly to one of `development`, `test`, `staging`, or
    data-loss event could otherwise make a revoked access token appear valid
    until its JWT expires. Verify these properties with the selected provider;
    a separate logical Redis database alone does not isolate memory eviction.
-4. Record actual negotiated TLS versions, cipher suites, certificate identity,
+5. Record actual negotiated TLS versions, cipher suites, certificate identity,
    and (where supported) key-exchange group from the live connections.
-5. For post-quantum readiness, separately verify whether the provider and TLS
+6. For post-quantum readiness, separately verify whether the provider and TLS
    implementation negotiate a standardized hybrid post-quantum key exchange.
    A `rediss://` URL or PostgreSQL `verify-full` setting means authenticated
    TLS, not post-quantum TLS.
