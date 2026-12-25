@@ -120,6 +120,7 @@ class Invitation(Base):
     revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utc_now)
 
+
 class OperatorAuditEvent(Base):
     __tablename__ = "operator_audit_events"
     __table_args__ = (
