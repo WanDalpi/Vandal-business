@@ -28,6 +28,7 @@ class Auth0ReadOnlyClient:
         timeout: float = 8.0,
         transport: httpx.BaseTransport | None = None,
         token_auth_method: str | None = None,
+        management_scopes: str | None = None,
     ) -> None:
         raw_domain = (domain or os.getenv("AUTH0_BRIDGE_DOMAIN", "")).strip()
         self.client_id = client_id or os.getenv("AUTH0_BRIDGE_CLIENT_ID", "")
@@ -47,6 +48,16 @@ class Auth0ReadOnlyClient:
         ).strip()
         if self.token_auth_method not in {"client_secret_basic", "client_secret_post"}:
             raise Auth0BridgeError("Auth0 bridge token authentication method is invalid.")
+        raw_scopes = management_scopes or os.getenv(
+            "AUTH0_BRIDGE_MGMT_SCOPES",
+            "read:clients read:resource_servers read:client_grants",
+        )
+        self.management_scopes = tuple(dict.fromkeys(raw_scopes.split()))
+        allowed_scopes = {
+            "read:clients", "read:resource_servers", "read:client_grants", "read:logs"
+        }
+        if not self.management_scopes or not set(self.management_scopes).issubset(allowed_scopes):
+            raise Auth0BridgeError("Auth0 bridge Management API scopes are invalid.")
 
     def _client(self) -> httpx.Client:
         return httpx.Client(
@@ -64,6 +75,7 @@ class Auth0ReadOnlyClient:
                 token_data = {
                     "grant_type": "client_credentials",
                     "audience": f"{self.base_url}/api/v2/",
+                    "scope": " ".join(self.management_scopes),
                 }
                 token_auth = None
                 if self.token_auth_method == "client_secret_basic":
