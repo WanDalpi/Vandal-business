@@ -192,7 +192,7 @@ def test_oidc_rejects_unsigned_or_unsupported_algorithm():
             "iat": now,
             "exp": now + timedelta(minutes=5),
         },
-        "not-a-valid-rsa-key",
+        "test-only-secret-key-material-longer-than-thirty-two-bytes",
         algorithm="HS256",
         headers={"kid": "test-key"},
     )
