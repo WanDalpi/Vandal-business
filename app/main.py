@@ -272,7 +272,6 @@ def draft_reply(
                         if membership.role == "employee" else []
                     ),
                 )
-                .with_for_update()
             )
             if thread is None:
                 raise HTTPException(status_code=409, detail="Conversation expired while the draft was being prepared.")
@@ -334,6 +333,9 @@ def draft_reply(
     except HTTPException:
         db.rollback()
         raise
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="Conversation changed concurrently; retry the draft.") from None
     except SQLAlchemyError:
         db.rollback()
         raise HTTPException(status_code=503, detail="Conversation history could not be saved.") from None
