@@ -52,11 +52,11 @@ def scan_with_clamav(data: bytes) -> None:
                 if not block:
                     break
                 response_bytes.extend(block)
-                if b"\\0" in block:
+                if b"\0" in block:
                     break
-            if b"\\0" not in response_bytes:
+            if b"\0" not in response_bytes:
                 raise MalwareScannerUnavailable("Malware scanner response was incomplete.")
-            response = bytes(response_bytes).split(b"\\0", 1)[0].decode("utf-8", "replace")
+            response = bytes(response_bytes).split(b"\0", 1)[0].decode("utf-8", "replace")
     except Exception as exc:
         raise MalwareScannerUnavailable("Malware scanner is unavailable; upload is blocked.") from exc
     if "FOUND" in response:
