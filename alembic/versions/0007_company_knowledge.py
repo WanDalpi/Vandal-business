@@ -6,6 +6,7 @@ from typing import Sequence, Union
 from alembic import op
 import sqlalchemy as sa
 from sqlalchemy.dialects import postgresql
+from pgvector.sqlalchemy import Vector
 
 revision: str = "0007_company_knowledge"
 down_revision: Union[str, None] = "0006_operator_account_lifecycle"
@@ -49,7 +50,7 @@ def upgrade() -> None:
         sa.Column("chunk_index", sa.Integer(), nullable=False),
         sa.Column("content", sa.Text(), nullable=False),
         sa.Column("language", sa.String(20), nullable=False, server_default="und"),
-        sa.Column("embedding", sa.Text(), nullable=False),
+        sa.Column("embedding", Vector(1536), nullable=False),
         sa.Column("created_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.func.now()),
         sa.ForeignKeyConstraint(["company_id"], ["companies.id"], ondelete="RESTRICT"),
         sa.ForeignKeyConstraint(["document_id"], ["knowledge_documents.id"], ondelete="CASCADE"),
@@ -57,7 +58,6 @@ def upgrade() -> None:
         sa.CheckConstraint("chunk_index >= 0", name="ck_knowledge_chunks_index"),
         sa.CheckConstraint("length(content) BETWEEN 1 AND 12000", name="ck_knowledge_chunks_content"),
     )
-    op.execute("ALTER TABLE knowledge_chunks ALTER COLUMN embedding TYPE vector(1536) USING embedding::vector(1536)")
     op.create_index("ix_knowledge_chunks_company_id", "knowledge_chunks", ["company_id"])
     op.create_index("ix_knowledge_chunks_document_id", "knowledge_chunks", ["document_id"])
     op.execute("CREATE INDEX ix_knowledge_chunks_embedding_hnsw ON knowledge_chunks USING hnsw (embedding vector_cosine_ops)")
