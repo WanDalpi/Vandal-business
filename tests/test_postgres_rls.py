@@ -1287,62 +1287,104 @@ def test_employee_cannot_insert_knowledge_document_version(tenant_records):
 def test_uploaded_file_bytes_are_private_to_owner_and_admin(tenant_records):
     admin_engine = create_engine(ADMIN_URL)
     app_engine = create_engine(APP_URL)
-    file_bytes = b"private fixture file"
-    file_hash = "d" * 64
+    file_a = b"private tenant A fixture file"
+    file_b = b"private tenant B fixture file"
     with Session(admin_engine) as db:
-        db.execute(
-            text("SELECT set_config('app.user_id', :user_id, true)"),
-            {"user_id": str(tenant_records["user_a"])},
-        )
-        db.add(
+        db.add_all([
             KnowledgeDocumentVersion(
                 company_id=tenant_records["company_a"],
                 document_id=tenant_records["knowledge_doc_a"],
                 version_number=2,
-                title="Uploaded version",
+                title="Tenant A uploaded version",
                 source_type="file_upload",
                 language="en",
-                content_text="Private fixture file text",
+                content_text="Private A file text",
                 content_sha256="c" * 64,
                 created_by_user_id=tenant_records["user_a"],
                 change_note="Upload fixture",
-                original_filename="private.txt",
+                original_filename="private-a.txt",
                 media_type="text/plain",
-                file_size_bytes=len(file_bytes),
-                file_sha256=file_hash,
-            )
-        )
+                file_size_bytes=len(file_a),
+                file_sha256="d" * 64,
+            ),
+            KnowledgeDocumentVersion(
+                company_id=tenant_records["company_b"],
+                document_id=tenant_records["knowledge_doc_b"],
+                version_number=2,
+                title="Tenant B uploaded version",
+                source_type="file_upload",
+                language="en",
+                content_text="Private B file text",
+                content_sha256="e" * 64,
+                created_by_user_id=tenant_records["user_b"],
+                change_note="Upload fixture",
+                original_filename="private-b.txt",
+                media_type="text/plain",
+                file_size_bytes=len(file_b),
+                file_sha256="f" * 64,
+            ),
+        ])
         db.flush()
-        document = db.get(KnowledgeDocument, tenant_records["knowledge_doc_a"])
-        document.current_version_number = 2
+        document_a = db.get(KnowledgeDocument, tenant_records["knowledge_doc_a"])
+        document_b = db.get(KnowledgeDocument, tenant_records["knowledge_doc_b"])
+        document_a.current_version_number = 2
+        document_b.current_version_number = 2
         db.flush()
-        db.add(
+        db.add_all([
             KnowledgeDocumentFile(
                 company_id=tenant_records["company_a"],
                 document_id=tenant_records["knowledge_doc_a"],
                 version_number=2,
-                content=file_bytes,
-            )
-        )
+                content=file_a,
+            ),
+            KnowledgeDocumentFile(
+                company_id=tenant_records["company_b"],
+                document_id=tenant_records["knowledge_doc_b"],
+                version_number=2,
+                content=file_b,
+            ),
+        ])
         db.commit()
 
+    # An employee in tenant A cannot see file bytes.
     with Session(app_engine) as db:
         _set_context(db, user_id=tenant_records["coworker"], company_id=tenant_records["company_a"])
         assert db.scalars(select(KnowledgeDocumentFile)).all() == []
         db.rollback()
 
+    # Owner and Admin can read tenant A files, but neither can cross into tenant B.
+    for actor_id in (tenant_records["user_a"], tenant_records["admin"]):
+        with Session(app_engine) as db:
+            _set_context(db, user_id=actor_id, company_id=tenant_records["company_a"])
+            files = db.scalars(select(KnowledgeDocumentFile)).all()
+            assert len(files) == 1
+            assert files[0].content == file_a
+            assert db.scalars(
+                select(KnowledgeDocumentFile).where(
+                    KnowledgeDocumentFile.company_id == tenant_records["company_b"]
+                )
+            ).all() == []
+            with pytest.raises(DBAPIError):
+                db.execute(
+                    update(KnowledgeDocumentFile)
+                    .where(KnowledgeDocumentFile.document_id == tenant_records["knowledge_doc_a"])
+                    .values(content=b"tampered")
+                )
+            db.rollback()
+
+    # Tenant B's owner can see only tenant B's original file.
     with Session(app_engine) as db:
-        _set_context(db, user_id=tenant_records["user_a"], company_id=tenant_records["company_a"])
+        _set_context(db, user_id=tenant_records["user_b"], company_id=tenant_records["company_b"])
         files = db.scalars(select(KnowledgeDocumentFile)).all()
         assert len(files) == 1
-        assert files[0].content == file_bytes
-        with pytest.raises(DBAPIError):
-            db.execute(
-                update(KnowledgeDocumentFile)
-                .where(KnowledgeDocumentFile.document_id == tenant_records["knowledge_doc_a"])
-                .values(content=b"tampered")
+        assert files[0].content == file_b
+        assert db.scalars(
+            select(KnowledgeDocumentFile).where(
+                KnowledgeDocumentFile.company_id == tenant_records["company_a"]
             )
+        ).all() == []
         db.rollback()
+
     admin_engine.dispose()
     app_engine.dispose()
 
