@@ -70,7 +70,28 @@ def auth0_access_token():
             },
             headers={"Content-Type": "application/x-www-form-urlencoded"},
         )
-        token_response.raise_for_status()
+        if token_response.is_error:
+            # Report only Auth0's machine-readable OAuth error code. Never expose
+            # the response body, client secret, or access token in CI logs.
+            try:
+                oauth_error = token_response.json().get("error", "")
+            except ValueError:
+                oauth_error = ""
+            if not isinstance(oauth_error, str) or not oauth_error.isascii():
+                oauth_error = ""
+            safe_error = (
+                oauth_error
+                if oauth_error and all(
+                    char.isalnum() or char in "._-" for char in oauth_error
+                )
+                else "unknown"
+            )
+            raise AssertionError(
+                "Auth0 token endpoint rejected the M2M client "
+                f"(HTTP {token_response.status_code}; OAuth error: {safe_error}). "
+                "Check the M2M client credentials and token endpoint "
+                "authentication method in the non-production configuration."
+            ) from None
         token_payload = token_response.json()
 
     assert token_payload.get("token_type", "").lower() == "bearer"
