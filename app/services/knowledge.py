@@ -1,4 +1,5 @@
 """Company-scoped knowledge ingestion and retrieval helpers."""
+import math
 import os
 import re
 from collections.abc import Sequence
@@ -16,6 +17,7 @@ EMBEDDING_DIMENSIONS = 1536
 MAX_CHUNKS = 100
 CHUNK_SIZE = 1800
 CHUNK_OVERLAP = 200
+DEFAULT_MIN_SIMILARITY = 0.70
 
 
 class KnowledgeProviderNotConfigured(Exception):
@@ -26,8 +28,20 @@ class KnowledgeProviderError(Exception):
     """Raised when embeddings cannot be generated safely."""
 
 
+def _minimum_similarity() -> float:
+    """Return a validated cosine-similarity floor; invalid config fails closed."""
+    raw_value = os.getenv("KNOWLEDGE_MIN_SIMILARITY", str(DEFAULT_MIN_SIMILARITY))
+    try:
+        value = float(raw_value)
+    except (TypeError, ValueError):
+        raise KnowledgeProviderError("Knowledge retrieval threshold is invalid.") from None
+    if not math.isfinite(value) or not -1.0 <= value <= 1.0:
+        raise KnowledgeProviderError("Knowledge retrieval threshold is invalid.")
+    return value
+
+
 def split_text(text: str) -> list[str]:
-    normalized = re.sub(r"\r\n?", "\n", text).strip()
+    normalized = re.sub(r"\\r\\n?", "\\n", text).strip()
     if not normalized:
         return []
     chunks: list[str] = []
@@ -35,7 +49,7 @@ def split_text(text: str) -> list[str]:
     while start < len(normalized):
         end = min(start + CHUNK_SIZE, len(normalized))
         if end < len(normalized):
-            boundary = normalized.rfind("\n", start + CHUNK_SIZE // 2, end)
+            boundary = normalized.rfind("\\n", start + CHUNK_SIZE // 2, end)
             if boundary > start:
                 end = boundary
         chunk = normalized[start:end].strip()
@@ -70,7 +84,6 @@ def embed_texts(texts: Sequence[str]) -> list[list[float]]:
     return vectors
 
 
-
 def retrieve_knowledge(
     db: Session,
     *,
@@ -78,16 +91,28 @@ def retrieve_knowledge(
     query: str,
     limit: int = 5,
 ) -> list[KnowledgeSearchHit]:
-    """Retrieve relevant passages only from the already-authorized company."""
-    chunk_count = db.scalar(
+    """Retrieve sufficiently relevant active passages from the authorized company only."""
+    # Count only active documents. An empty or archived-only corpus must not
+    # trigger an external embedding request.
+    active_chunk_count = db.scalar(
         select(func.count())
         .select_from(KnowledgeChunk)
-        .where(KnowledgeChunk.company_id == company_id)
+        .join(KnowledgeDocument, KnowledgeDocument.id == KnowledgeChunk.document_id)
+        .where(
+            KnowledgeChunk.company_id == company_id,
+            KnowledgeDocument.company_id == company_id,
+            KnowledgeDocument.status == "active",
+        )
     )
-    if not chunk_count:
+    if not active_chunk_count:
         return []
 
-    query_vector = embed_texts([query])[0]
+    minimum_similarity = _minimum_similarity()
+    query_vectors = embed_texts([query])
+    if len(query_vectors) != 1 or len(query_vectors[0]) != EMBEDDING_DIMENSIONS:
+        raise KnowledgeProviderError("Embedding provider returned an unexpected query vector.")
+    query_vector = query_vectors[0]
+
     distance = KnowledgeChunk.embedding.cosine_distance(query_vector)
     rows = db.execute(
         select(KnowledgeChunk, KnowledgeDocument, distance.label("distance"))
@@ -101,13 +126,18 @@ def retrieve_knowledge(
         .limit(max(1, min(limit, 10)))
     ).all()
 
-    return [
-        KnowledgeSearchHit(
-            document_id=str(document.id),
-            title=document.title,
-            excerpt=chunk.content,
-            similarity=round(1.0 - float(distance_value), 4),
-            chunk_index=chunk.chunk_index,
+    hits: list[KnowledgeSearchHit] = []
+    for chunk, document, distance_value in rows:
+        similarity = 1.0 - float(distance_value)
+        if not math.isfinite(similarity) or similarity < minimum_similarity:
+            continue
+        hits.append(
+            KnowledgeSearchHit(
+                document_id=str(document.id),
+                title=document.title,
+                excerpt=chunk.content,
+                similarity=round(similarity, 4),
+                chunk_index=chunk.chunk_index,
+            )
         )
-        for chunk, document, distance_value in rows
-    ]
+    return hits
