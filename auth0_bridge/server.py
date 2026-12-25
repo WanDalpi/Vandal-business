@@ -76,6 +76,9 @@ def create_server() -> MCPServer:
         issuer_url=AnyHttpUrl(issuer),
         resource_server_url=AnyHttpUrl(public_url),
         required_scopes=["auth0:read"],
+        # Enforce the MCP resource/audience binding at the SDK boundary too.
+        # The custom verifier independently validates the exact JWT audience.
+        validate_token_resource=True,
     )
     mcp = MCPServer(
         "VANDAL Auth0 Read-only Bridge",
