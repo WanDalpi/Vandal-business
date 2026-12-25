@@ -74,6 +74,11 @@ def _extract_docx(data: bytes) -> str:
     try:
         with zipfile.ZipFile(io.BytesIO(data)) as archive:
             entries = archive.infolist()
+            names = [item.filename for item in entries]
+            if len(set(names)) != len(names):
+                raise UploadValidationError("DOCX archive contains duplicate entry names.")
+            if "[Content_Types].xml" not in names or "word/document.xml" not in names:
+                raise UploadValidationError("DOCX archive is missing required Office document parts.")
             if len(entries) > MAX_ZIP_ENTRIES:
                 raise UploadValidationError("DOCX archive contains too many entries.")
             total = sum(item.file_size for item in entries)

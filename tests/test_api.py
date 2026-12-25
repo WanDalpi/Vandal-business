@@ -1842,6 +1842,7 @@ def test_upload_rejects_mime_mismatch_and_zip_bombs():
     import zipfile
     buffer = io.BytesIO()
     with zipfile.ZipFile(buffer, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+        archive.writestr("[Content_Types].xml", b"<Types/>")
         archive.writestr("word/document.xml", b"<w:document>" + (b"A" * (51 * 1024 * 1024)) + b"</w:document>")
     with pytest.raises(UploadValidationError):
         validate_and_extract(
@@ -1857,6 +1858,7 @@ def test_docx_extraction_rejects_external_relationships_and_extracts_text():
 
     safe_buffer = io.BytesIO()
     with zipfile.ZipFile(safe_buffer, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+        archive.writestr("[Content_Types].xml", b"<Types/>")
         archive.writestr(
             "word/document.xml",
             b'<w:document xmlns:w="urn:test"><w:p><w:r><w:t>Internal policy</w:t></w:r></w:p></w:document>',
@@ -1872,6 +1874,7 @@ def test_docx_extraction_rejects_external_relationships_and_extracts_text():
 
     unsafe_buffer = io.BytesIO()
     with zipfile.ZipFile(unsafe_buffer, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+        archive.writestr("[Content_Types].xml", b"<Types/>")
         archive.writestr("word/document.xml", b"<w:document/>")
         archive.writestr(
             "word/_rels/document.xml.rels",
