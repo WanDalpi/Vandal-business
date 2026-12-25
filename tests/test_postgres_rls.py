@@ -1138,3 +1138,84 @@ def test_knowledge_document_insert_requires_admin_membership_and_selected_tenant
             db.flush()
         db.rollback()
     engine.dispose()
+
+
+def test_retrieval_service_cannot_return_a_foreign_tenant_even_if_its_vector_is_closer(tenant_records, monkeypatch):
+    from app.services.knowledge import retrieve_knowledge
+
+    query_vector = [1.0] + [0.0] * 1535
+    tenant_a_vector = [0.0, 1.0] + [0.0] * 1534
+
+    admin_engine = create_engine(ADMIN_URL)
+    with Session(admin_engine) as admin_db:
+        admin_db.execute(
+            update(KnowledgeChunk)
+            .where(KnowledgeChunk.company_id == tenant_records["company_a"])
+            .values(embedding=tenant_a_vector)
+        )
+        admin_db.execute(
+            update(KnowledgeChunk)
+            .where(KnowledgeChunk.company_id == tenant_records["company_b"])
+            .values(embedding=query_vector)
+        )
+        admin_db.commit()
+    admin_engine.dispose()
+
+    monkeypatch.setattr(
+        "app.services.knowledge.embed_texts",
+        lambda _texts: [query_vector],
+    )
+    engine = create_engine(APP_URL)
+    try:
+        with Session(engine) as db:
+            _set_context(
+                db,
+                user_id=tenant_records["user_a"],
+                company_id=tenant_records["company_a"],
+            )
+            hits = retrieve_knowledge(
+                db,
+                company_id=tenant_records["company_a"],
+                query="A query matching the foreign tenant's vector",
+            )
+            assert len(hits) == 1
+            assert hits[0].document_id == str(tenant_records["knowledge_doc_a"])
+            assert hits[0].excerpt == "Private A facts"
+            db.rollback()
+    finally:
+        engine.dispose()
+
+
+def test_retrieval_service_skips_embedding_when_company_has_only_archived_documents(tenant_records, monkeypatch):
+    from app.services.knowledge import retrieve_knowledge
+
+    admin_engine = create_engine(ADMIN_URL)
+    with Session(admin_engine) as admin_db:
+        admin_db.execute(
+            update(KnowledgeDocument)
+            .where(KnowledgeDocument.id == tenant_records["knowledge_doc_a"])
+            .values(status="archived")
+        )
+        admin_db.commit()
+    admin_engine.dispose()
+
+    def unexpected_embedding_call(_texts):
+        raise AssertionError("Archived-only knowledge must not trigger embedding.")
+
+    monkeypatch.setattr("app.services.knowledge.embed_texts", unexpected_embedding_call)
+    engine = create_engine(APP_URL)
+    try:
+        with Session(engine) as db:
+            _set_context(
+                db,
+                user_id=tenant_records["user_a"],
+                company_id=tenant_records["company_a"],
+            )
+            assert retrieve_knowledge(
+                db,
+                company_id=tenant_records["company_a"],
+                query="Opening hours",
+            ) == []
+            db.rollback()
+    finally:
+        engine.dispose()
