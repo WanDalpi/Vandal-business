@@ -623,12 +623,12 @@ def test_retention_purge_bounds_expired_manual_facts_and_summaries(two_tenants):
 
         asyncio.run(run())
         with Session(admin_engine) as db:
-            assert db.scalar(
-                select(func.count()).select_from(BusinessMemoryFact).where(BusinessMemoryFact.id.in_(fact_ids))
-            ) == 0
-            assert db.scalar(
-                select(func.count()).select_from(ConversationSummary).where(ConversationSummary.id.in_(summary_ids))
-            ) == 0
+            assert db.scalars(
+                select(BusinessMemoryFact.id).where(BusinessMemoryFact.id.in_(fact_ids))
+            ).all() == []
+            assert db.scalars(
+                select(ConversationSummary.id).where(ConversationSummary.id.in_(summary_ids))
+            ).all() == []
     finally:
         with Session(admin_engine) as db:
             db.execute(delete(BusinessMemoryFact).where(BusinessMemoryFact.id.in_(fact_ids)))
