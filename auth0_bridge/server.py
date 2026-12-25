@@ -115,12 +115,13 @@ def create_server() -> MCPServer:
         """Read API audiences and scopes granted to one Auth0 application."""
         return management.list_client_grants(client_id)
 
-    @mcp.tool()
-    def auth0_list_recent_auth_events(
-        client_id: str, since: str, limit: int = 20
-    ) -> list[dict]:
-        """Read redacted authentication event metadata from the last seven days."""
-        return management.list_recent_auth_events(client_id, since, limit=limit)
+    if "read:logs" in management.management_scopes:
+        @mcp.tool()
+        def auth0_list_recent_auth_events(
+            client_id: str, since: str, limit: int = 20
+        ) -> list[dict]:
+            """Read redacted authentication event metadata from the last seven days."""
+            return management.list_recent_auth_events(client_id, since, limit=limit)
 
     return mcp
 
