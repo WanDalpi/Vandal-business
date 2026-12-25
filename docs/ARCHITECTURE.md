@@ -65,14 +65,11 @@ The PostgreSQL 16 integration workflow passed on 2026-12-22 for the RLS foundati
 
 ## Remaining security work before Staging
 
-1. Integrate live identity-provider session/refresh-token revocation with the trusted operator workflow; the current operator CLI invalidates existing API access tokens but cannot revoke external IdP sessions.
-2. Add rate limiting, abuse controls, secret rotation, monitoring, retention/deletion, encryption and backup/restore procedures.
-3. Validate live OIDC provider configuration and verified-email claim mapping with the chosen identity provider.
+1. Integrate or operationally automate identity-provider browser-session and refresh-token revocation. Current API logout revokes the exact access token; provider sessions remain a separate action.
+2. Add account- and tenant-aware abuse controls beyond the current per-IP Redis rate limits, plus monitoring, alerting, secret rotation, retention/deletion, and backup/restore drills.
+3. Validate the selected provider's live RFC 9068 configuration, JWKS rotation, verified-email mapping, and refresh-token behavior using synthetic accounts.
 4. Complete invitation delivery UX and audit-log retention/export controls.
-5. Obtain explicit approval before provisioning any hosted database or deploying Staging.
-
-Security claims must match tested behavior. The current branch is an implementation milestone, not proof of complete production readiness.
-
+5. Obtain explicit approval before provisioning hosted Staging infrastructure or deploying any environment.
 
 ## Audited membership administration
 
