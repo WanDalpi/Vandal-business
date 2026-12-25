@@ -17,7 +17,9 @@ _REQUIRED_CLAIMS = ["exp", "iss", "aud", "sub"]
 def _jwks_client(jwks_url: str) -> PyJWKClient:
     return PyJWKClient(
         jwks_url,
-        cache_keys=True,
+        # Do not cache individual keys indefinitely: a revoked signing key
+        # must stop validating after the bounded JWKS-set cache expires.
+        cache_keys=False,
         cache_jwk_set=True,
         lifespan=300,
         timeout=5,
