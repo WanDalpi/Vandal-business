@@ -115,3 +115,33 @@ def test_management_auth_error_does_not_leak_response_body():
     with pytest.raises(Auth0BridgeError) as error:
         make_client(handler).list_resource_servers()
     assert "secret value" not in str(error.value)
+
+
+
+def test_management_token_requests_only_explicit_read_scopes():
+    from urllib.parse import parse_qs
+
+    captured = {}
+    def handler(request):
+        captured.update(parse_qs(request.content.decode()))
+        return httpx.Response(200, json={"access_token": "temporary-token"})
+
+    client = Auth0ReadOnlyClient(
+        domain="example.eu.auth0.com",
+        client_id="bridge-client",
+        client_secret="test-secret",
+        management_scopes="read:clients read:client_grants",
+        transport=httpx.MockTransport(handler),
+    )
+    assert client._management_token() == "temporary-token"
+    assert captured["scope"] == ["read:clients read:client_grants"]
+
+
+def test_management_client_rejects_write_scopes():
+    with pytest.raises(Auth0BridgeError):
+        Auth0ReadOnlyClient(
+            domain="example.eu.auth0.com",
+            client_id="bridge-client",
+            client_secret="test-secret",
+            management_scopes="read:clients update:clients",
+        )
