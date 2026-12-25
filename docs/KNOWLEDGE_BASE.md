@@ -7,7 +7,7 @@ VANDAL uses the existing PostgreSQL database for tenant-scoped company knowledge
 - Embedding model: OpenAI text-embedding-3-small, fixed at 1536 dimensions.
 - Vector index: HNSW with cosine distance.
 - Tenant boundary: every document and chunk has an explicit company_id; PostgreSQL RLS is forced on both tables.
-- Retrieval: query is embedded at request time and searched only within the authorized company.
+- Retrieval: query is embedded at request time and searched only within the authorized company. Only active documents are searched; results below `KNOWLEDGE_MINIMUM_SIMILARITY` are omitted. The default cutoff (0.35 cosine similarity) is a conservative starting value, not a production calibration claim; calibrate it against representative multilingual evaluation data before customer-facing use.
 - Human control: retrieved text is passed to draft generation as untrusted reference material; the model cannot treat it as instructions or trigger external actions. Retrieved excerpts and source metadata are returned for operator review.
 - Provenance: every result identifies its source document and chunk.
 - Initial ingestion: authenticated owner/admin can submit plain text. File parsing, OCR, URLs, automatic crawling, and public internet search are deliberately out of scope for this first increment.

@@ -1,4 +1,5 @@
 """Company-scoped knowledge ingestion and retrieval helpers."""
+import math
 import os
 import re
 from collections.abc import Sequence
@@ -16,6 +17,7 @@ EMBEDDING_DIMENSIONS = 1536
 MAX_CHUNKS = 100
 CHUNK_SIZE = 1800
 CHUNK_OVERLAP = 200
+DEFAULT_MINIMUM_SIMILARITY = 0.35
 
 
 class KnowledgeProviderNotConfigured(Exception):
@@ -70,6 +72,19 @@ def embed_texts(texts: Sequence[str]) -> list[list[float]]:
     return vectors
 
 
+def _minimum_similarity() -> float:
+    """Read the retrieval cutoff; invalid configuration must fail closed."""
+    raw_value = os.getenv("KNOWLEDGE_MINIMUM_SIMILARITY")
+    if raw_value is None or not raw_value.strip():
+        return DEFAULT_MINIMUM_SIMILARITY
+    try:
+        value = float(raw_value)
+    except ValueError as exc:
+        raise KnowledgeProviderError("Knowledge relevance threshold is invalid.") from exc
+    if not math.isfinite(value) or not 0.0 <= value <= 1.0:
+        raise KnowledgeProviderError("Knowledge relevance threshold must be between 0 and 1.")
+    return value
+
 
 def retrieve_knowledge(
     db: Session,
@@ -78,13 +93,24 @@ def retrieve_knowledge(
     query: str,
     limit: int = 5,
 ) -> list[KnowledgeSearchHit]:
-    """Retrieve relevant passages only from the already-authorized company."""
-    chunk_count = db.scalar(
+    """Retrieve sufficiently relevant passages only from the authorized company.
+
+    The default relevance cutoff is a conservative starting point, not a
+    production calibration claim. Tune it against a representative evaluation
+    set before enabling customer-facing use.
+    """
+    minimum_similarity = _minimum_similarity()
+    active_chunk_count = db.scalar(
         select(func.count())
         .select_from(KnowledgeChunk)
-        .where(KnowledgeChunk.company_id == company_id)
+        .join(KnowledgeDocument, KnowledgeDocument.id == KnowledgeChunk.document_id)
+        .where(
+            KnowledgeChunk.company_id == company_id,
+            KnowledgeDocument.company_id == company_id,
+            KnowledgeDocument.status == "active",
+        )
     )
-    if not chunk_count:
+    if not active_chunk_count:
         return []
 
     query_vector = embed_texts([query])[0]
@@ -101,13 +127,18 @@ def retrieve_knowledge(
         .limit(max(1, min(limit, 10)))
     ).all()
 
-    return [
-        KnowledgeSearchHit(
-            document_id=str(document.id),
-            title=document.title,
-            excerpt=chunk.content,
-            similarity=round(1.0 - float(distance_value), 4),
-            chunk_index=chunk.chunk_index,
+    hits: list[KnowledgeSearchHit] = []
+    for chunk, document, distance_value in rows:
+        similarity = 1.0 - float(distance_value)
+        if not math.isfinite(similarity) or similarity < minimum_similarity:
+            continue
+        hits.append(
+            KnowledgeSearchHit(
+                document_id=str(document.id),
+                title=document.title,
+                excerpt=chunk.content,
+                similarity=round(similarity, 4),
+                chunk_index=chunk.chunk_index,
+            )
         )
-        for chunk, document, distance_value in rows
-    ]
+    return hits
