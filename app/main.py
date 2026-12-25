@@ -24,6 +24,8 @@ from app.schemas.invitation import (
 from app.security.authorization import company_context_from_model, get_current_user, require_company_permission
 from app.security.oidc import require_authenticated_operator
 from app.security.rate_limit import enforce_rate_limit, close_rate_limit_client
+from app.security.token_revocation import TokenRevocationUnavailable, revoke_token
+from app.security.transport import application_environment
 from app.services.employee import (
     EmployeeGenerationError,
     MissingAPIKeyError,
@@ -32,7 +34,8 @@ from app.services.employee import (
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
-    """Release shared async clients when the application process shuts down."""
+    """Validate runtime environment and release shared async clients."""
+    application_environment()
     try:
         yield
     finally:
@@ -99,6 +102,20 @@ async def add_security_headers(request: Request, call_next):
     if request.url.path.startswith("/api/"):
         response.headers["Cache-Control"] = "no-store"
     return response
+
+
+@app.post("/api/auth/logout")
+async def logout(claims: dict = Depends(require_authenticated_operator)):
+    """Revoke the presented access token in the shared store."""
+    try:
+        await revoke_token(claims)
+    except TokenRevocationUnavailable:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Logout could not be completed. Please retry.",
+            headers={"Cache-Control": "no-store", "Retry-After": "5"},
+        ) from None
+    return {"logged_out": True}
 
 
 @app.get("/")
