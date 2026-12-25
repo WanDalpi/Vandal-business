@@ -864,6 +864,7 @@ async def upload_knowledge_document_version(
     company, _membership = require_company_permission(
         db=db, user=current_user, company_id=company_id, permission="knowledge:manage"
     )
+    filename, _media_type, extracted, raw, metadata = await _read_and_scan_upload(file)
     document = db.scalar(
         select(KnowledgeDocument)
         .where(KnowledgeDocument.id == document_id, KnowledgeDocument.company_id == company.id)
@@ -873,7 +874,6 @@ async def upload_knowledge_document_version(
         raise HTTPException(status_code=404, detail="Knowledge document not found.")
     if document.status != "active":
         raise HTTPException(status_code=409, detail="Archived documents cannot receive new versions.")
-    filename, _media_type, extracted, raw, metadata = await _read_and_scan_upload(file)
     version_title = title.strip() if title is not None else filename
     if not version_title:
         raise HTTPException(status_code=422, detail="A version title is required.")
