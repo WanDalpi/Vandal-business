@@ -2,7 +2,7 @@ from datetime import datetime
 from typing import Any, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 
 MemoryCategory = Literal["service", "pricing", "hours", "policy", "contact", "operations", "other"]
@@ -30,6 +30,13 @@ class BusinessMemoryFactCreate(BaseModel):
     valid_from: datetime | None = None
     valid_until: datetime | None = None
     supersedes_fact_id: UUID | None = None
+
+    @field_validator("valid_from", "valid_until")
+    @classmethod
+    def require_timezone_aware_dates(cls, value):
+        if value is not None and (value.tzinfo is None or value.utcoffset() is None):
+            raise ValueError("Memory fact dates must include a timezone.")
+        return value
 
 
 class BusinessMemoryFactReview(BaseModel):
