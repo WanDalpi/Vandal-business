@@ -75,8 +75,13 @@ INSERT INTO audit_events (
 SQL
 
 # Preserve both the database archive and the cluster-level role definitions.
-pg_dump --format=custom --file="$dump_file" "$PG_ADMIN_URL"
-pg_dumpall --globals-only --dbname="$PG_ADMIN_URL" > "$globals_file"
+docker run --rm --network host \
+  -e PG_ADMIN_URL="$PG_ADMIN_URL" \
+  -v "$RUNNER_TEMP:/backup" \
+  postgres:16-alpine sh -ec '
+    pg_dump --format=custom --file=/backup/vandal-postgres-backup.dump "$PG_ADMIN_URL"
+    pg_dumpall --globals-only --dbname="$PG_ADMIN_URL" > /backup/vandal-postgres-globals.sql
+  '
 
 for role in vandal_app vandal_migrator vandal_operator vandal_bootstrap; do
   if ! grep -Eq "^CREATE ROLE $role;" "$globals_file"; then
@@ -90,7 +95,11 @@ psql "$PG_ADMIN_URL" -v ON_ERROR_STOP=1 \
   -c "DROP DATABASE IF EXISTS $restore_db WITH (FORCE)"
 psql "$PG_ADMIN_URL" -v ON_ERROR_STOP=1 \
   -c "CREATE DATABASE $restore_db"
-pg_restore --exit-on-error --dbname="$RESTORE_DATABASE_URL" "$dump_file"
+docker run --rm --network host \
+  -e RESTORE_DATABASE_URL="$RESTORE_DATABASE_URL" \
+  -v "$RUNNER_TEMP:/backup" \
+  postgres:16-alpine \
+  pg_restore --exit-on-error --dbname="$RESTORE_DATABASE_URL" /backup/vandal-postgres-backup.dump
 
 assert_sql() {
   local expected="$1"
