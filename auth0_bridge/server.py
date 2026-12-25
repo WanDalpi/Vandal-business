@@ -7,6 +7,7 @@ from urllib.parse import urlparse
 from pydantic import AnyHttpUrl
 from mcp.server.auth.settings import AuthSettings
 from mcp.server.mcpserver import MCPServer
+from mcp.server.transport_security import TransportSecuritySettings
 
 from auth0_bridge.auth import Auth0JWTVerifier
 from auth0_bridge.client import Auth0ReadOnlyClient
@@ -101,8 +102,16 @@ def create_server() -> MCPServer:
 
 # Required values are injected only by the isolated runtime's secret manager.
 # Missing configuration prevents the ASGI application from starting.
+public_host = urlparse(_required("AUTH0_BRIDGE_PUBLIC_URL")).hostname
+if not public_host:
+    raise RuntimeError("AUTH0_BRIDGE_PUBLIC_URL must include a valid host.")
+
 app = create_server().streamable_http_app(
     json_response=True,
     stateless_http=True,
     host="0.0.0.0",
+    transport_security=TransportSecuritySettings(
+        allowed_hosts=[public_host, f"{public_host}:443"],
+        allowed_origins=[],
+    ),
 )
