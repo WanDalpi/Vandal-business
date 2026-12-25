@@ -936,7 +936,7 @@ def test_operator_audit_is_append_only_even_for_table_owner(tenant_records):
         reason="append-only trigger test",
     )
     event_id = event.id
-    with Session(admin_engine) as db
+    with Session(admin_engine) as db:
         db.add(event)
         db.commit()
     with admin_engine.connect() as connection:
