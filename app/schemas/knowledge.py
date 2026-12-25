@@ -71,3 +71,7 @@ class KnowledgeDocumentVersionSummary(BaseModel):
     created_at: datetime
     change_note: str | None = None
     is_current: bool
+    original_filename: str | None = None
+    media_type: str | None = None
+    file_size_bytes: int | None = None
+    file_sha256: str | None = None
