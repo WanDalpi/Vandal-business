@@ -4,6 +4,11 @@ Our own multilingual digital employee for business workflows.
 
 VANDAL is being built as a product with its own employee logic, structured outputs, safety boundaries, and later tool integrations. It is not a finished autonomous agent yet.
 
+## Project guide
+
+- [`docs/PRODUCT_SCOPE.md`](docs/PRODUCT_SCOPE.md): product vision, first workflow, supported languages, safety principles, and scope boundaries.
+- [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md): current technical architecture and next engineering milestones.
+
 ## Current capability
 
 The first employee workflow accepts a customer message and prepares:
@@ -25,7 +30,6 @@ German, Polish, English, Turkish, Arabic, and Ukrainian. Arabic right-to-left in
 - `app/schemas/employee.py`: strict structured employee result.
 - `app/services/employee.py`: service boundary for employee generation.
 - `tests/`: automated API and output-validation tests.
-- `docs/ARCHITECTURE.md`: current architecture and next milestones.
 
 ## Requirements
 
