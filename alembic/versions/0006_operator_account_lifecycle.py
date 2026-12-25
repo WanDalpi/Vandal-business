@@ -117,7 +117,7 @@ def upgrade() -> None:
         LANGUAGE plpgsql
         SECURITY DEFINER
         SET search_path = pg_catalog, public
-        AS $
+        AS $$
         DECLARE
             reason_code_value text;
             reason_value text;
