@@ -18,11 +18,11 @@ def test_server_builds_authenticated_streamable_http_app(monkeypatch):
     module = importlib.reload(module)
 
     assert module.app is not None
-    assert module.create_server is not None
+    server = module.create_server()
+    assert server.settings.auth.validate_token_resource is True
 
 
 def test_server_fails_closed_when_required_configuration_is_missing(monkeypatch):
-    import os
     import pytest
 
     for key in (
@@ -39,7 +39,6 @@ def test_server_fails_closed_when_required_configuration_is_missing(monkeypatch)
 
     with pytest.raises(RuntimeError):
         server.create_server()
-
 
 
 def test_auth_log_tool_is_hidden_without_read_logs_scope(monkeypatch):
