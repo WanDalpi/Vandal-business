@@ -145,6 +145,15 @@ def generate_conversation_summary(
         raise HTTPException(status_code=502, detail="Conversation summary could not be generated safely.") from None
 
     now = datetime.now(timezone.utc)
+    thread = db.scalar(
+        select(ConversationThread).where(
+            ConversationThread.id == conversation_id,
+            ConversationThread.company_id == company.id,
+            ConversationThread.expires_at > now,
+        )
+    )
+    if thread is None:
+        raise HTTPException(status_code=409, detail="Conversation expired while the summary was being generated.")
     summary = ConversationSummary(
         id=uuid4(),
         company_id=company.id,
@@ -302,8 +311,11 @@ def propose_business_memory_fact(
         source_type = "manual"
         expires_at = now + timedelta(days=365)
 
-    if payload.valid_until is not None and payload.valid_until <= (payload.valid_from or now):
+    effective_valid_from = payload.valid_from or now
+    if payload.valid_until is not None and payload.valid_until <= effective_valid_from:
         raise HTTPException(status_code=422, detail="valid_until must be later than valid_from.")
+    if effective_valid_from >= expires_at:
+        raise HTTPException(status_code=422, detail="valid_from must be earlier than the memory retention expiry.")
 
     if payload.supersedes_fact_id is not None:
         old_fact = db.scalar(
@@ -329,7 +341,7 @@ def propose_business_memory_fact(
         confidence=payload.confidence,
         created_by_user_id=current_user.id,
         supersedes_fact_id=payload.supersedes_fact_id,
-        valid_from=payload.valid_from or now,
+        valid_from=effective_valid_from,
         valid_until=payload.valid_until,
         created_at=now,
         expires_at=expires_at,

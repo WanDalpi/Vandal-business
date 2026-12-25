@@ -31,6 +31,14 @@ class BusinessMemoryFactCreate(BaseModel):
     valid_until: datetime | None = None
     supersedes_fact_id: UUID | None = None
 
+    @field_validator("fact_text", "scope")
+    @classmethod
+    def trim_required_text(cls, value):
+        value = value.strip()
+        if not value:
+            raise ValueError("Text fields cannot be blank.")
+        return value
+
     @field_validator("valid_from", "valid_until")
     @classmethod
     def require_timezone_aware_dates(cls, value):
