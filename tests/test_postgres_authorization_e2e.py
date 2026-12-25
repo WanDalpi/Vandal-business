@@ -362,7 +362,7 @@ def test_conversation_delete_and_expiry_purge_remove_all_dependent_memory(two_te
         )
         assert fact.status_code == 201, fact.text
 
-        employee_token = make_token(sub=employee_subject)
+        employee_token = make_token(employee_subject)
         denied = await send(
             "DELETE",
             f"/api/companies/{two_tenants['company_a']}/conversations/{deleted_conversation_id}",
