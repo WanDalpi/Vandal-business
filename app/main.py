@@ -12,7 +12,7 @@ from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app.db.models import (
-    AuditEvent, Company, ConversationMessage, ConversationThread, Invitation, Membership, User,
+    AuditEvent, BusinessMemoryFact, Company, ConversationMessage, ConversationSummary, ConversationThread, Invitation, Membership, User,
 )
 from app.db.session import get_db
 from app.schemas.membership import MemberCreateRequest, MemberUpdateRequest, MemberResponse
@@ -88,6 +88,7 @@ class DraftReplyResponse(BaseModel):
     requires_human_approval: bool = True
     sent: bool = False
     knowledge_sources: list[KnowledgeSearchHit] = Field(default_factory=list)
+    business_memory_facts: list[dict] = Field(default_factory=list)
     conversation_id: str | None = None
 
 
@@ -173,6 +174,7 @@ def draft_reply(
         raise HTTPException(status_code=503, detail="AI provider is not configured.")
 
     conversation_history: list[dict[str, str]] = []
+    approved_conversation_summary = None
     if payload.conversation_id is not None:
         now = datetime.now(timezone.utc)
         try:
@@ -207,6 +209,17 @@ def draft_reply(
                 selected.append({"role": message.sender_type, "content": content})
                 remaining -= len(content)
             conversation_history = list(reversed(selected))
+            approved_conversation_summary = db.scalar(
+                select(ConversationSummary)
+                .where(
+                    ConversationSummary.company_id == company.id,
+                    ConversationSummary.conversation_id == payload.conversation_id,
+                    ConversationSummary.status == "approved",
+                    ConversationSummary.expires_at > now,
+                )
+                .order_by(ConversationSummary.created_at.desc())
+                .limit(1)
+            )
         except HTTPException:
             db.rollback()
             raise
@@ -215,6 +228,32 @@ def draft_reply(
             raise HTTPException(status_code=503, detail="Conversation history is temporarily unavailable.") from None
 
     try:
+        approved_memory_rows = db.scalars(
+            select(BusinessMemoryFact)
+            .where(
+                BusinessMemoryFact.company_id == company.id,
+                BusinessMemoryFact.status == "approved",
+                BusinessMemoryFact.expires_at > datetime.now(timezone.utc),
+                BusinessMemoryFact.valid_from <= datetime.now(timezone.utc),
+                (BusinessMemoryFact.valid_until.is_(None) | (BusinessMemoryFact.valid_until > datetime.now(timezone.utc))),
+            )
+            .order_by(BusinessMemoryFact.created_at.desc())
+            .limit(30)
+        ).all()
+        business_memory_facts = [
+            {
+                "fact_id": str(fact.id),
+                "fact_text": fact.fact_text,
+                "category": fact.category,
+                "scope": fact.scope,
+                "valid_from": fact.valid_from.isoformat(),
+                "valid_until": fact.valid_until.isoformat() if fact.valid_until else None,
+                "source_type": fact.source_type,
+                "source_conversation_id": str(fact.source_conversation_id) if fact.source_conversation_id else None,
+                "source_message_ids": [str(value) for value in (fact.source_message_ids or [])],
+            }
+            for fact in approved_memory_rows
+        ]
         knowledge_sources = retrieve_knowledge(
             db,
             company_id=company.id,
@@ -248,6 +287,8 @@ def draft_reply(
             company_context=company_context,
             knowledge_context=[source.model_dump() for source in knowledge_sources],
             conversation_history=conversation_history,
+            conversation_summary=approved_conversation_summary.summary_text if approved_conversation_summary else None,
+            approved_memory_facts=business_memory_facts,
         )
     except MissingAPIKeyError:
         raise HTTPException(
@@ -314,6 +355,8 @@ def draft_reply(
                     "knowledge_sources": source_metadata,
                     "reply_language": payload.reply_language,
                     "operator_language": payload.operator_language,
+                    "conversation_summary_id": str(approved_conversation_summary.id) if approved_conversation_summary else None,
+                    "business_memory_fact_ids": [fact["fact_id"] for fact in business_memory_facts],
                 },
             ),
         ])
@@ -327,6 +370,8 @@ def draft_reply(
                 details={
                     "message_count": 2,
                     "knowledge_source_ids": [source.document_id for source in knowledge_sources],
+                    "business_memory_fact_ids": [fact["fact_id"] for fact in business_memory_facts],
+                    "conversation_summary_id": str(approved_conversation_summary.id) if approved_conversation_summary else None,
                 },
             )
         )
@@ -347,6 +392,7 @@ def draft_reply(
         requires_human_approval=True,
         sent=False,
         knowledge_sources=knowledge_sources,
+        business_memory_facts=business_memory_facts,
         conversation_id=conversation_id,
     )
 
