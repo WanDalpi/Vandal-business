@@ -111,7 +111,7 @@ Account enable/disable is deliberately not exposed through the public API or
 company owner/admin endpoints. Run the operator CLI only from a controlled
 operator environment. It requires a separate `OPERATOR_DATABASE_URL` that
 connects as the dedicated `vandal_operator` role. This role is a non-superuser
-with `BYPASSRLS`, and is intentionally more privileged than the runtime role.
+with `BYPASSRLS`, and is intentionally more privileged than the runtime role. It must have no superuser, database/role creation, replication, inheritance, or role-membership privileges.
 It receives SELECT only on the `id` and `status` columns of users, UPDATE
 only on the `status` and `token_valid_after` columns, and SELECT on the operator audit table. Only a fixed-search-path
 `SECURITY DEFINER` database trigger may insert audit rows; the operator cannot
