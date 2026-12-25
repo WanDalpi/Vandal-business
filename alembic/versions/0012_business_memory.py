@@ -166,7 +166,7 @@ def upgrade() -> None:
             AND expires_at <= created_at + interval '365 days'
             AND (
                 (source_type = 'manual' AND json_array_length(source_message_ids) = 0)
-                OR (source_type = 'conversation' AND json_array_length(source_message_ids) > 0)
+                OR (source_type = 'conversation' AND json_array_length(source_message_ids) BETWEEN 1 AND 20)
             )
             AND EXISTS (
                 SELECT 1 FROM public.memberships AS m
@@ -260,8 +260,8 @@ def upgrade() -> None:
             expected_count := json_array_length(NEW.source_message_ids);
 
             IF TG_TABLE_NAME = 'conversation_summaries' THEN
-                IF expected_count < 1 THEN
-                    RAISE EXCEPTION 'Conversation summaries require source messages';
+                IF expected_count < 1 OR expected_count > 20 THEN
+                    RAISE EXCEPTION 'Conversation summaries require 1 to 20 source messages';
                 END IF;
                 SELECT count(*), max(cm.sequence_number)
                   INTO found_count, max_sequence
@@ -280,8 +280,8 @@ def upgrade() -> None:
                         RAISE EXCEPTION 'Manual facts cannot claim conversation message provenance';
                     END IF;
                 ELSIF NEW.source_type = 'conversation' THEN
-                    IF NEW.source_conversation_id IS NULL OR expected_count < 1 THEN
-                        RAISE EXCEPTION 'Conversation facts require source messages';
+                    IF NEW.source_conversation_id IS NULL OR expected_count < 1 OR expected_count > 20 THEN
+                        RAISE EXCEPTION 'Conversation facts require 1 to 20 source messages';
                     END IF;
                     SELECT count(*)
                       INTO found_count
