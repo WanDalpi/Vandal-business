@@ -1,24 +1,70 @@
 # VANDAL BUSINESS
 
-VANDAL is a multilingual digital employee for business workflows. It prepares structured customer-reply drafts for a human operator; it does not autonomously send messages or perform external actions.
+**A multilingual AI operations assistant for customer-facing teams.**
 
-## Current backend capability
+VANDAL helps a business turn incoming customer messages and company knowledge into structured reply drafts for a human operator. The product direction is a practical multilingual workspace for small and medium-sized businesses, starting with Berlin's diverse business market.
+
+> **Product principle:** AI prepares; a person decides. VANDAL does not autonomously send customer messages or execute external actions.
+
+## At a glance
+
+| | |
+|---|---|
+| Product | Multilingual AI-assisted customer communication and business knowledge workflows |
+| Initial market focus | Berlin-based and DACH small and medium-sized businesses |
+| Primary users | Owners, administrators and customer-facing employees |
+| Current technical foundation | Python, FastAPI, PostgreSQL, SQLAlchemy, OIDC |
+| AI workflow | Structured drafts with human review |
+| Project stage | Early product development; production readiness not yet established |
+
+## The problem
+
+Small businesses handle customer communication across languages, channels and staff members. Important service details are often scattered across messages, documents and individual employees' knowledge. This creates repetitive work, inconsistent answers and avoidable misunderstandings.
+
+VANDAL is being built to give teams a shared, permission-aware workflow: use company-approved information to prepare clear customer replies, while keeping people in control of decisions and sending.
+
+## Product direction
+
+- **Multilingual communication:** support customer, reply and operator languages in one workflow.
+- **Company-specific context:** ground drafts in a business's verified profile and approved knowledge.
+- **Team workflows:** separate owner, administrator and employee permissions.
+- **Conversation continuity:** retain relevant context with explicit retention and deletion controls.
+- **Human approval:** keep generated content reviewable; no autonomous sending.
+- **Responsible knowledge management:** preserve sources, review status and document history as these capabilities are completed and validated.
+
+The language roadmap is intended to serve German, Turkish, Arabic, Polish, English, Ukrainian and other languages relevant to the local market. This is a product direction, not a claim that every language workflow is production-ready today.
+
+## Current implementation baseline
+
+The default branch currently documents and provides the following backend foundation:
 
 - FastAPI API with strict request/response validation.
-- OIDC JWT access-token verification using RS256, trusted JWKS, exact issuer/API audience, RFC 9068 token profile, and an approved OAuth client-ID allowlist.
-- Database-backed internal identity keyed by the exact pair `(iss, sub)`.
-- Active/disabled account checks and server-managed company memberships with owner/admin/employee roles.
-- Company-scoped API access; company profile facts are loaded from the authorized database record, not from request payloads.
-- Every generated draft remains subject to human approval; responses include `requires_human_approval: true` and `sent: false`.
+- OIDC access-token verification with RS256, trusted JWKS, issuer and API-audience checks, RFC 9068 access-token profile and approved client-ID allowlist.
+- Internal identity mapping by the exact `(iss, sub)` pair.
+- Active-account and server-managed company-membership checks.
+- Company-scoped access and role-aware authorization.
+- Structured AI-generated reply drafts that require human approval and are not sent by the application.
+
+Additional product and security capabilities are being developed in separate, stacked pull requests. A feature described in an open pull request is **not** considered part of the default-branch release until it has been reviewed, merged and validated. See [development status](docs/DEVELOPMENT_STATUS.md).
 
 ## Technology
 
 - Python 3.11+
-- FastAPI / Pydantic
-- PostgreSQL via SQLAlchemy 2.x and psycopg 3
-- Alembic database migrations
-- PyJWT with cryptographic signature verification
+- FastAPI and Pydantic
+- PostgreSQL, SQLAlchemy 2.x and psycopg 3
+- Alembic migrations
+- PyJWT and cryptographic signature verification
 - OpenAI Responses API for draft generation
+
+## Repository guide
+
+| Document | What it covers |
+|---|---|
+| [Investor overview](docs/INVESTOR_OVERVIEW.md) | Product thesis, target market, differentiation and current stage |
+| [Development status](docs/DEVELOPMENT_STATUS.md) | What is on the default branch versus under development |
+| [Architecture and security](docs/ARCHITECTURE_AND_SECURITY.md) | System boundaries, trust model and validation requirements |
+| [Roadmap](docs/PRODUCT_ROADMAP.md) | Staged product and engineering priorities |
+| [Database setup](app/db/README.md) | Database roles, migrations and setup guidance |
 
 ## Local development
 
@@ -28,7 +74,7 @@ Install dependencies:
 python -m pip install -r requirements.txt
 ```
 
-The application requires a PostgreSQL database for authenticated routes. Set the following values in an untracked local `.env` file or environment variables:
+Set the required values in an untracked local `.env` file or environment variables:
 
 ```dotenv
 OPENAI_API_KEY=...
@@ -40,15 +86,20 @@ OIDC_JWKS_URL=https://YOUR_TENANT/.well-known/jwks.json
 OIDC_ALLOWED_CLIENT_IDS=YOUR_APPROVED_CLIENT_ID
 ```
 
-Use a provider-supported TLS database connection. The database URL is a secret and must never be committed. The SQLAlchemy URL must use the `postgresql+psycopg://` driver. Authentication requires the identity provider to issue RFC 9068 JWT access tokens with `typ=at+jwt` (or `application/at+jwt`); generic `typ=JWT` tokens are intentionally rejected.
+Use a provider-supported TLS database connection. Never commit credentials, tokens, private keys or production connection strings. The SQLAlchemy URL must use the `postgresql+psycopg://` driver. Authentication requires RFC 9068 JWT access tokens with `typ=at+jwt` (or `application/at+jwt`); generic `typ=JWT` tokens are intentionally rejected.
 
 Run migrations before starting the API:
 
 ```bash
 alembic upgrade head
+uvicorn app.main:app --reload
 ```
 
-Create the first company owner from a trusted admin environment, after the identity provider is configured and the database is migrated:
+Open `http://127.0.0.1:8000/docs` for local API documentation.
+
+### Bootstrap the first company owner
+
+Only from a trusted administrator environment, after the identity provider is configured and the database is migrated:
 
 ```bash
 python -m app.admin.bootstrap_owner \
@@ -58,67 +109,44 @@ python -m app.admin.bootstrap_owner \
   --industry "Your industry"
 ```
 
-The bootstrap command requires interactive confirmation and only works while the users table is empty. The issuer and subject must be copied from the identity provider's trusted admin console. Do not identify users by email. See [database setup](app/db/README.md).
+The command requires interactive confirmation and only works while the users table is empty. Use the exact issuer and subject from the identity provider's trusted admin console; do not identify users by email.
 
-Start the API:
-
-```bash
-uvicorn app.main:app --reload
-```
-
-Open `http://127.0.0.1:8000/docs` for the local API documentation.
-
-## API
+## API overview
 
 ### `POST /api/draft-reply`
 
-Request:
-
-```json
-{
-  "customer_message": "Guten Tag, wann kommt mein Monteur?",
-  "customer_language": "de",
-  "reply_language": "de",
-  "operator_language": "pl",
-  "company_id": "OPTIONAL-UUID-WHEN-USER-HAS-MULTIPLE-COMPANIES"
-}
-```
-
-When the user has exactly one active company membership, the server resolves it automatically. If there are multiple active memberships, `company_id` is required and must match an active server-side membership. The caller cannot provide company facts, tenant roles, or permissions. VANDAL loads the company's context from PostgreSQL after authorization.
+Accepts a customer message and language preferences, then returns a structured draft for operator review. Company context and permissions are resolved server-side. The caller cannot supply trusted company facts, tenant roles or permissions.
 
 ### Company endpoints
 
 - `GET /api/companies/{company_id}`: read the authorized company profile.
-- `GET /api/companies/{company_id}/members`: owner/admin only; returns the active member IDs and roles, not email addresses or profile data.
+- `GET /api/companies/{company_id}/members`: owner/admin access to the active member roster.
 
-## Authorization rules
+## Authorization principles
 
-- An external identity maps to an internal user by exact `(iss, sub)`; email is mutable metadata only.
-- Users must be provisioned by an administrator. There is no public self-registration.
-- Disabled users are denied even if their OIDC token is still valid.
-- Active company membership is required for every company-scoped route.
-- Owner/admin can read the company member roster; employees cannot.
-- A caller-supplied foreign company ID returns 404, without disclosing whether that company exists.
-- Role claims and tenant identifiers in JWTs or request bodies are not authorization sources.
-- Missing database or invalid database configuration fails closed.
+- External identity is mapped by exact `(iss, sub)`; email is mutable metadata, not an identity key.
+- Users are provisioned by an administrator; there is no public self-registration.
+- Disabled users are denied even if an access token has not expired.
+- Active company membership is required for company-scoped access.
+- A foreign company identifier returns 404 to avoid disclosing another tenant's existence.
+- JWT role claims and caller-supplied tenant identifiers are not authorization sources.
+- Missing or invalid database configuration fails closed.
 
-## Tests
+## Tests and validation
 
 ```bash
 python -m compileall -q app alembic
 python -m pytest -q
 ```
 
-Automated tests use an isolated in-memory SQLite database and generated RSA keys. They exercise application authorization logic, but they do not prove a live PostgreSQL migration, production database TLS, or a real identity-provider configuration.
+Automated tests provide useful regression coverage, but a passing unit-test suite alone does not prove production readiness. PostgreSQL integration, real identity-provider validation, deployment controls, backup/restore and operational exercises must be assessed separately. See [development status](docs/DEVELOPMENT_STATUS.md).
 
-## Remaining security work
+## Stage and limitations
 
-This is an authorization foundation, not a production-ready multi-tenant service. Still required before Staging:
-- Validate Alembic migrations against an actual disposable PostgreSQL instance.
-- Add PostgreSQL Row-Level Security after transaction-scoped tenant context is implemented.
-- Keep the runtime database role separate from the migration/owner role; it must not own tenant tables or have `BYPASSRLS` privileges when RLS is enabled.
-- Add audited administrative workflows for disabling users, changing memberships/roles, and inviting employees.
-- Add rate limiting, audit events, secret rotation, retention/deletion policy, backup/restore drills, and operational monitoring.
-- Verify Auth0 RFC 9068 configuration and all staging controls using synthetic accounts/data.
+VANDAL is an early-stage software project. The repository is an engineering work-in-progress, not evidence of commercial traction, paying customers, audited security certification or production service-level commitments. No revenue, customer count, market share or investment return is claimed here.
 
-No Staging or Production deployment is performed by this repository change. No hosted database is provisioned automatically.
+The immediate objective is to complete a reliable, isolated staging validation path before any production launch. Production deployment is not implied by this documentation.
+
+## Contact and collaboration
+
+For technical review, product discussion or collaboration, open a GitHub issue or pull request in this repository. Do not post secrets, personal customer data or confidential business documents in public issues.
