@@ -126,6 +126,10 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
+    # Temporarily remove FORCE so the restricted migration owner can detect
+    # every row before deciding whether destructive downgrade is permitted.
+    op.execute("ALTER TABLE conversation_messages NO FORCE ROW LEVEL SECURITY")
+    op.execute("ALTER TABLE conversation_threads NO FORCE ROW LEVEL SECURITY")
     has_history = op.get_bind().execute(
         sa.text("SELECT EXISTS (SELECT 1 FROM conversation_threads) OR EXISTS (SELECT 1 FROM conversation_messages)")
     ).scalar()
