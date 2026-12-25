@@ -89,3 +89,23 @@ class ConversationPurgeResponse(BaseModel):
     summaries_deleted: int
     facts_deleted: int
     has_more: bool
+
+
+class ConversationDeletionResponse(BaseModel):
+    conversation_id: str
+    deleted: bool
+    messages_deleted: int
+    summaries_deleted: int
+    facts_deleted: int
+
+
+class ConversationPurgeRequest(BaseModel):
+    batch_size: int = Field(default=100, ge=1, le=500)
+
+
+class ConversationPurgeResponse(BaseModel):
+    threads_deleted: int
+    messages_deleted: int
+    summaries_deleted: int
+    facts_deleted: int
+    has_more: bool

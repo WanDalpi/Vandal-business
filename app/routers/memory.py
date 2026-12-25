@@ -590,3 +590,105 @@ def purge_expired_company_conversations(
         facts_deleted=int(result.get("facts_deleted", 0)),
         has_more=bool(result.get("has_more", False)),
     )
+
+
+@router.delete(
+    "/api/companies/{company_id}/conversations/{conversation_id}",
+    response_model=ConversationDeletionResponse,
+)
+def delete_conversation(
+    company_id: UUID,
+    conversation_id: UUID,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    company, _membership = require_company_permission(
+        db=db, user=current_user, company_id=company_id, permission="conversation:delete"
+    )
+    try:
+        result = db.execute(
+            text("SELECT public.delete_conversation(:company_id, :thread_id)"),
+            {"company_id": company.id, "thread_id": conversation_id},
+        ).scalar_one_or_none()
+        if not result or not result.get("deleted"):
+            db.rollback()
+            raise HTTPException(status_code=404, detail="Conversation not found.")
+        db.add(
+            AuditEvent(
+                company_id=company.id,
+                actor_user_id=current_user.id,
+                event_type="conversation.deleted",
+                target_type="conversation",
+                target_id=str(conversation_id),
+                details={
+                    "messages_deleted": int(result.get("messages_deleted", 0)),
+                    "summaries_deleted": int(result.get("summaries_deleted", 0)),
+                    "facts_deleted": int(result.get("facts_deleted", 0)),
+                },
+            )
+        )
+        db.commit()
+    except HTTPException:
+        raise
+    except SQLAlchemyError:
+        db.rollback()
+        raise HTTPException(status_code=503, detail="Conversation deletion is temporarily unavailable.") from None
+    return ConversationDeletionResponse(
+        conversation_id=str(conversation_id),
+        deleted=True,
+        messages_deleted=int(result.get("messages_deleted", 0)),
+        summaries_deleted=int(result.get("summaries_deleted", 0)),
+        facts_deleted=int(result.get("facts_deleted", 0)),
+    )
+
+
+@router.post(
+    "/api/companies/{company_id}/conversations/purge-expired",
+    response_model=ConversationPurgeResponse,
+)
+def purge_expired_company_conversations(
+    company_id: UUID,
+    payload: ConversationPurgeRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    company, _membership = require_company_permission(
+        db=db, user=current_user, company_id=company_id, permission="memory:manage"
+    )
+    try:
+        result = db.execute(
+            text("SELECT public.purge_expired_conversations(:company_id, :batch_size)"),
+            {"company_id": company.id, "batch_size": payload.batch_size},
+        ).scalar_one_or_none()
+        if result is None:
+            db.rollback()
+            raise HTTPException(status_code=403, detail="Retention purge is not authorized.")
+        db.add(
+            AuditEvent(
+                company_id=company.id,
+                actor_user_id=current_user.id,
+                event_type="conversation.retention_purge",
+                target_type="company",
+                target_id=str(company.id),
+                details={
+                    "threads_deleted": int(result.get("threads_deleted", 0)),
+                    "messages_deleted": int(result.get("messages_deleted", 0)),
+                    "summaries_deleted": int(result.get("summaries_deleted", 0)),
+                    "facts_deleted": int(result.get("facts_deleted", 0)),
+                    "has_more": bool(result.get("has_more", False)),
+                },
+            )
+        )
+        db.commit()
+    except HTTPException:
+        raise
+    except SQLAlchemyError:
+        db.rollback()
+        raise HTTPException(status_code=503, detail="Retention purge is temporarily unavailable.") from None
+    return ConversationPurgeResponse(
+        threads_deleted=int(result.get("threads_deleted", 0)),
+        messages_deleted=int(result.get("messages_deleted", 0)),
+        summaries_deleted=int(result.get("summaries_deleted", 0)),
+        facts_deleted=int(result.get("facts_deleted", 0)),
+        has_more=bool(result.get("has_more", False)),
+    )
