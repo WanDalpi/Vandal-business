@@ -23,7 +23,12 @@ from app.schemas.invitation import (
     InvitationCreatedResponse,
     InvitationListItem,
 )
-from app.security.authorization import company_context_from_model, get_current_user, require_company_permission
+from app.security.authorization import (
+    company_context_from_model,
+    get_current_user,
+    require_company_permission,
+    restore_authenticated_user_context,
+)
 from app.security.email import normalize_email_address
 from app.security.oidc import require_authenticated_operator
 from app.security.rate_limit import enforce_rate_limit, close_rate_limit_client
