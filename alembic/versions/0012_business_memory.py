@@ -243,6 +243,76 @@ def upgrade() -> None:
         FOR EACH ROW EXECUTE FUNCTION public.enforce_memory_review_transition()
     """)
 
+    op.execute("""
+        CREATE FUNCTION public.validate_memory_source_provenance()
+        RETURNS trigger
+        LANGUAGE plpgsql
+        SET search_path = pg_catalog
+        AS $
+        DECLARE
+            expected_count integer;
+            found_count integer;
+            max_sequence integer;
+        BEGIN
+            IF json_typeof(NEW.source_message_ids) IS DISTINCT FROM 'array' THEN
+                RAISE EXCEPTION 'Memory source message IDs must be a JSON array';
+            END IF;
+            expected_count := json_array_length(NEW.source_message_ids);
+
+            IF TG_TABLE_NAME = 'conversation_summaries' THEN
+                IF expected_count < 1 THEN
+                    RAISE EXCEPTION 'Conversation summaries require source messages';
+                END IF;
+                SELECT count(*), max(cm.sequence_number)
+                  INTO found_count, max_sequence
+                  FROM public.conversation_messages AS cm
+                 WHERE cm.company_id = NEW.company_id
+                   AND cm.thread_id = NEW.conversation_id
+                   AND cm.id::text IN (
+                       SELECT value FROM json_array_elements_text(NEW.source_message_ids)
+                   );
+                IF found_count <> expected_count OR max_sequence <> NEW.source_through_sequence THEN
+                    RAISE EXCEPTION 'Summary source messages do not match the cited conversation and sequence';
+                END IF;
+            ELSIF TG_TABLE_NAME = 'business_memory_facts' THEN
+                IF NEW.source_type = 'manual' THEN
+                    IF NEW.source_conversation_id IS NOT NULL OR expected_count <> 0 THEN
+                        RAISE EXCEPTION 'Manual facts cannot claim conversation message provenance';
+                    END IF;
+                ELSIF NEW.source_type = 'conversation' THEN
+                    IF NEW.source_conversation_id IS NULL OR expected_count < 1 THEN
+                        RAISE EXCEPTION 'Conversation facts require source messages';
+                    END IF;
+                    SELECT count(*)
+                      INTO found_count
+                      FROM public.conversation_messages AS cm
+                     WHERE cm.company_id = NEW.company_id
+                       AND cm.thread_id = NEW.source_conversation_id
+                       AND cm.id::text IN (
+                           SELECT value FROM json_array_elements_text(NEW.source_message_ids)
+                       );
+                    IF found_count <> expected_count THEN
+                        RAISE EXCEPTION 'Fact source messages do not belong to the cited conversation';
+                    END IF;
+                ELSE
+                    RAISE EXCEPTION 'Unsupported memory fact source type';
+                END IF;
+            END IF;
+            RETURN NEW;
+        END
+        $
+    """)
+    op.execute("""
+        CREATE TRIGGER conversation_summaries_source_guard
+        BEFORE INSERT ON conversation_summaries
+        FOR EACH ROW EXECUTE FUNCTION public.validate_memory_source_provenance()
+    """)
+    op.execute("""
+        CREATE TRIGGER business_memory_facts_source_guard
+        BEFORE INSERT ON business_memory_facts
+        FOR EACH ROW EXECUTE FUNCTION public.validate_memory_source_provenance()
+    """)
+
     op.execute("REVOKE ALL ON TABLE conversation_summaries, business_memory_facts FROM PUBLIC")
     op.execute("""
         DO $$
@@ -264,6 +334,9 @@ def downgrade() -> None:
     ).scalar()
     if has_memory:
         raise RuntimeError("Cannot downgrade while business memory exists; export or purge it first.")
+    op.execute("DROP TRIGGER IF EXISTS business_memory_facts_source_guard ON business_memory_facts")
+    op.execute("DROP TRIGGER IF EXISTS conversation_summaries_source_guard ON conversation_summaries")
+    op.execute("DROP FUNCTION IF EXISTS public.validate_memory_source_provenance()")
     op.execute("DROP TRIGGER IF EXISTS business_memory_facts_review_guard ON business_memory_facts")
     op.execute("DROP TRIGGER IF EXISTS conversation_summaries_review_guard ON conversation_summaries")
     op.execute("DROP FUNCTION IF EXISTS public.enforce_memory_review_transition()")
