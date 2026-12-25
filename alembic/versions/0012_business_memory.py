@@ -181,6 +181,7 @@ def upgrade() -> None:
                     WHERE t.id = business_memory_facts.source_conversation_id
                       AND t.company_id = business_memory_facts.company_id
                       AND t.expires_at > now()
+                      AND business_memory_facts.expires_at <= t.expires_at
                 )
             )
         )

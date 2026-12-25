@@ -112,18 +112,23 @@ def generate_conversation_summary(
         if not messages:
             raise HTTPException(status_code=422, detail="Conversation has no messages to summarize.")
         remaining = 12000
-        summary_input = []
-        for message in messages:
+        selected_messages = []
+        for message in reversed(messages):
             if remaining <= 0:
                 break
             content = message.content[:remaining]
-            summary_input.append({
+            selected_messages.append((message, content))
+            remaining -= len(content)
+        selected_messages.reverse()
+        summary_input = [
+            {
                 "sequence": message.sequence_number,
                 "sender": message.sender_type,
                 "content": content,
-            })
-            remaining -= len(content)
-        source_messages = messages[-len(summary_input):]
+            }
+            for message, content in selected_messages
+        ]
+        source_messages = [message for message, _content in selected_messages]
         db.commit()
     except HTTPException:
         db.rollback()
