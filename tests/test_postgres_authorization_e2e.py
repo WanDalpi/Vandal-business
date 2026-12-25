@@ -2,7 +2,7 @@
 import asyncio
 import os
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 
 import httpx
@@ -12,7 +12,7 @@ from cryptography.hazmat.primitives.asymmetric import rsa
 from sqlalchemy import create_engine, delete, select
 from sqlalchemy.orm import Session
 
-from app.db.models import AuditEvent, Company, ConversationMessage, ConversationSummary, ConversationThread, Membership, User
+from app.db.models import AuditEvent, BusinessMemoryFact, Company, ConversationMessage, ConversationSummary, ConversationThread, Membership, User
 from app.main import app
 from app.security import oidc
 from app.security.rate_limit import close_rate_limit_client
@@ -114,6 +114,8 @@ def two_tenants(monkeypatch):
     yield {
         "company_a": company_a_id,
         "company_b": company_b_id,
+        "user_a": user_a_id,
+        "user_b": user_b_id,
         "token_a": make_token(subject_a),
         "token_b": make_token(subject_b),
     }
@@ -228,42 +230,46 @@ def test_draft_and_summary_restore_rls_context_after_model_calls(two_tenants, mo
     )
 
     async def run():
-        first = await send(
-            "POST",
-            "/api/draft-reply",
-            two_tenants["token_a"],
-            json={"customer_message": "Can you come next week?"},
-        )
-        assert first.status_code == 200, first.text
-        conversation_id = first.json()["conversation_id"]
+        try:
+            first = await send(
+                "POST",
+                "/api/draft-reply",
+                two_tenants["token_a"],
+                json={"customer_message": "Can you come next week?"},
+            )
+            assert first.status_code == 200, first.text
+            conversation_id = first.json()["conversation_id"]
 
-        summary = await send(
-            "POST",
-            f"/api/companies/{two_tenants['company_a']}/conversations/{conversation_id}/summaries/generate",
-            two_tenants["token_a"],
-        )
-        assert summary.status_code == 201, summary.text
-        assert summary.json()["status"] == "pending_review"
+            summary = await send(
+                "POST",
+                f"/api/companies/{two_tenants['company_a']}/conversations/{conversation_id}/summaries/generate",
+                two_tenants["token_a"],
+            )
+            assert summary.status_code == 201, summary.text
+            assert summary.json()["status"] == "pending_review"
 
-        continued = await send(
-            "POST",
-            "/api/draft-reply",
-            two_tenants["token_a"],
-            json={
-                "conversation_id": conversation_id,
-                "customer_message": "What about Wednesday?",
-            },
-        )
-        assert continued.status_code == 200, continued.text
-        assert continued.json()["conversation_id"] == conversation_id
+            continued = await send(
+                "POST",
+                "/api/draft-reply",
+                two_tenants["token_a"],
+                json={
+                    "conversation_id": conversation_id,
+                    "customer_message": "What about Wednesday?",
+                },
+            )
+            assert continued.status_code == 200, continued.text
+            assert continued.json()["conversation_id"] == conversation_id
 
-        read = await send(
-            "GET",
-            f"/api/companies/{two_tenants['company_a']}/conversations/{conversation_id}",
-            two_tenants["token_a"],
-        )
-        assert read.status_code == 200
-        assert len(read.json()["messages"]) == 4
+            read = await send(
+                "GET",
+                f"/api/companies/{two_tenants['company_a']}/conversations/{conversation_id}",
+                two_tenants["token_a"],
+            )
+            assert read.status_code == 200
+            assert len(read.json()["messages"]) == 4
+        finally:
+            # Close the shared async Redis client before this event loop exits.
+            await close_rate_limit_client()
 
     try:
         asyncio.run(run())
@@ -292,5 +298,225 @@ def test_draft_and_summary_restore_rls_context_after_model_calls(two_tenants, mo
                     )
                 )
             db.execute(delete(AuditEvent).where(AuditEvent.company_id == two_tenants["company_a"]))
+            db.commit()
+        admin_engine.dispose()
+
+
+def test_conversation_delete_and_expiry_purge_remove_all_dependent_memory(two_tenants, monkeypatch):
+    from app.schemas.employee import EmployeeDraft
+    from uuid import uuid4
+
+    monkeypatch.setenv("OPENAI_API_KEY", "test-key")
+    monkeypatch.setattr("app.main.retrieve_knowledge", lambda *args, **kwargs: [])
+    monkeypatch.setattr(
+        "app.main.create_employee_draft",
+        lambda **kwargs: EmployeeDraft(
+            understanding="Customer asks about service availability.",
+            suggested_reply="We will confirm availability.",
+            operator_note="Check the schedule.",
+            missing_information=[],
+            risk_flags=[],
+        ),
+    )
+    monkeypatch.setattr(
+        "app.routers.memory.create_conversation_summary",
+        lambda messages: "Customer asked about availability; no commitment was made.",
+    )
+
+    employee_id = uuid4()
+    employee_subject = f"auth0|retention-employee-{employee_id}"
+    deleted_conversation_id = None
+    expired_thread_id = uuid4()
+    expired_message_id = uuid4()
+
+    async def run():
+        try:
+            nonlocal deleted_conversation_id
+            first = await send(
+                "POST",
+                "/api/draft-reply",
+                two_tenants["token_a"],
+                json={"customer_message": "Can you come next week?"},
+            )
+            assert first.status_code == 200, first.text
+            deleted_conversation_id = first.json()["conversation_id"]
+
+            detail = await send(
+                "GET",
+                f"/api/companies/{two_tenants['company_a']}/conversations/{deleted_conversation_id}",
+                two_tenants["token_a"],
+            )
+            source_ids = [message["message_id"] for message in detail.json()["messages"]]
+
+            summary = await send(
+                "POST",
+                f"/api/companies/{two_tenants['company_a']}/conversations/{deleted_conversation_id}/summaries/generate",
+                two_tenants["token_a"],
+            )
+            assert summary.status_code == 201, summary.text
+
+            fact = await send(
+                "POST",
+                f"/api/companies/{two_tenants['company_a']}/memory/facts",
+                two_tenants["token_a"],
+                json={
+                    "fact_text": "The company offers furniture assembly in Berlin.",
+                    "category": "service",
+                    "scope": "Berlin service area",
+                    "source_conversation_id": deleted_conversation_id,
+                    "source_message_ids": source_ids,
+                },
+            )
+            assert fact.status_code == 201, fact.text
+
+            employee_token = make_token(employee_subject)
+            denied = await send(
+                "DELETE",
+                f"/api/companies/{two_tenants['company_a']}/conversations/{deleted_conversation_id}",
+                employee_token,
+            )
+            assert denied.status_code == 404
+
+            deleted = await send(
+                "DELETE",
+                f"/api/companies/{two_tenants['company_a']}/conversations/{deleted_conversation_id}",
+                two_tenants["token_a"],
+            )
+            assert deleted.status_code == 200, deleted.text
+            assert deleted.json()["deleted"] is True
+            assert deleted.json()["messages_deleted"] == 2
+            assert deleted.json()["summaries_deleted"] == 1
+            assert deleted.json()["facts_deleted"] == 1
+
+            missing = await send(
+                "GET",
+                f"/api/companies/{two_tenants['company_a']}/conversations/{deleted_conversation_id}",
+                two_tenants["token_a"],
+            )
+            assert missing.status_code == 404
+
+            purge = await send(
+                "POST",
+                f"/api/companies/{two_tenants['company_a']}/conversations/purge-expired",
+                two_tenants["token_a"],
+                json={"batch_size": 1},
+            )
+            assert purge.status_code == 200, purge.text
+            assert purge.json()["threads_deleted"] == 1
+            assert purge.json()["messages_deleted"] == 1
+            assert purge.json()["summaries_deleted"] == 1
+            assert purge.json()["facts_deleted"] == 1
+            assert purge.json()["has_more"] is False
+        finally:
+            # Close the shared async Redis client before this event loop exits.
+            await close_rate_limit_client()
+
+    try:
+        admin_engine = create_engine(PG_ADMIN_URL)
+        now = datetime.now(timezone.utc)
+        with Session(admin_engine) as db:
+            db.add(
+                User(
+                    issuer=ISSUER,
+                    subject=employee_subject,
+                    status="active",
+                    id=employee_id,
+                )
+            )
+            # Persist the referenced user before inserting its membership.
+            # This makes the FK dependency explicit and deterministic.
+            db.flush()
+            db.add(
+                Membership(
+                    user_id=employee_id,
+                    company_id=two_tenants["company_a"],
+                    role="employee",
+                    is_active=True,
+                )
+            )
+            db.add(
+                ConversationThread(
+                    id=expired_thread_id,
+                    company_id=two_tenants["company_a"],
+                    created_by_user_id=two_tenants["user_a"],
+                    title="Expired conversation for purge",
+                    created_at=now - timedelta(days=40),
+                    expires_at=now - timedelta(days=10),
+                )
+            )
+            db.flush()
+            db.add(
+                ConversationMessage(
+                    id=expired_message_id,
+                    company_id=two_tenants["company_a"],
+                    thread_id=expired_thread_id,
+                    actor_user_id=two_tenants["user_a"],
+                    sender_type="customer",
+                    sequence_number=1,
+                    content="Expired source message",
+                    created_at=now - timedelta(days=35),
+                )
+            )
+            db.flush()
+            db.add(
+                ConversationSummary(
+                    company_id=two_tenants["company_a"],
+                    conversation_id=expired_thread_id,
+                    summary_text="Expired summary.",
+                    source_message_ids=[str(expired_message_id)],
+                    source_through_sequence=1,
+                    status="pending_review",
+                    created_by_user_id=two_tenants["user_a"],
+                    created_at=now - timedelta(days=35),
+                    expires_at=now - timedelta(days=10),
+                )
+            )
+            db.add(
+                BusinessMemoryFact(
+                    company_id=two_tenants["company_a"],
+                    fact_text="Expired conversation fact.",
+                    category="service",
+                    scope="company",
+                    status="pending_review",
+                    source_type="conversation",
+                    source_conversation_id=expired_thread_id,
+                    source_message_ids=[str(expired_message_id)],
+                    confidence=0.8,
+                    created_by_user_id=two_tenants["user_a"],
+                    valid_from=now - timedelta(days=35),
+                    created_at=now - timedelta(days=35),
+                    expires_at=now - timedelta(days=10),
+                )
+            )
+            db.commit()
+        asyncio.run(run())
+        with Session(admin_engine) as db:
+            assert db.scalar(select(ConversationThread.id).where(ConversationThread.id == expired_thread_id)) is None
+            assert db.scalar(select(ConversationMessage.id).where(ConversationMessage.id == expired_message_id)) is None
+            assert db.scalar(select(ConversationSummary.id).where(ConversationSummary.conversation_id == expired_thread_id)) is None
+            assert db.scalar(select(BusinessMemoryFact.id).where(BusinessMemoryFact.source_conversation_id == expired_thread_id)) is None
+            db.execute(delete(AuditEvent).where(AuditEvent.company_id == two_tenants["company_a"]))
+            db.execute(delete(Membership).where(Membership.user_id == employee_id))
+            db.execute(delete(User).where(User.id == employee_id))
+            db.commit()
+        admin_engine.dispose()
+    finally:
+        admin_engine = create_engine(PG_ADMIN_URL)
+        with Session(admin_engine) as db:
+            db.execute(
+                delete(BusinessMemoryFact).where(BusinessMemoryFact.company_id == two_tenants["company_a"])
+            )
+            db.execute(
+                delete(ConversationSummary).where(ConversationSummary.company_id == two_tenants["company_a"])
+            )
+            db.execute(
+                delete(ConversationMessage).where(ConversationMessage.company_id == two_tenants["company_a"])
+            )
+            db.execute(
+                delete(ConversationThread).where(ConversationThread.company_id == two_tenants["company_a"])
+            )
+            db.execute(delete(AuditEvent).where(AuditEvent.company_id == two_tenants["company_a"]))
+            db.execute(delete(Membership).where(Membership.user_id == employee_id))
+            db.execute(delete(User).where(User.id == employee_id))
             db.commit()
         admin_engine.dispose()

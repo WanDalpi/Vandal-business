@@ -1642,6 +1642,15 @@ def test_business_memory_is_reviewed_tenant_scoped_and_creator_scoped(tenant_rec
         db.commit()
 
     try:
+        # The runtime role cannot bypass the checked SECURITY DEFINER deletion API.
+        with Session(app_engine) as db:
+            _set_context(db, user_id=tenant_records["user_a"], company_id=tenant_records["company_a"])
+            with pytest.raises(DBAPIError):
+                db.execute(
+                    delete(ConversationThread).where(ConversationThread.id == owner_thread)
+                )
+            db.rollback()
+
         # A caller cannot attach a message from another thread as provenance.
         with Session(app_engine) as db:
             _set_context(db, user_id=tenant_records["user_a"], company_id=tenant_records["company_a"])
