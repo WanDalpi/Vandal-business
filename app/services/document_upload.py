@@ -41,7 +41,7 @@ def scan_with_clamav(data: bytes) -> None:
             raise ValueError("Invalid ClamAV port.")
         with socket.create_connection((host, port), timeout=3) as connection:
             connection.settimeout(3)
-            connection.sendall(b"zINSTREAM\\0")
+            connection.sendall(b"zINSTREAM\0")
             for offset in range(0, len(data), 64 * 1024):
                 block = data[offset : offset + 64 * 1024]
                 connection.sendall(struct.pack("!I", len(block)) + block)
@@ -56,7 +56,7 @@ def scan_with_clamav(data: bytes) -> None:
 
 
 def _safe_filename(filename: str | None) -> str:
-    raw = (filename or "").replace("\\\\", "/")
+    raw = (filename or "").replace("\\", "/")
     name = PurePosixPath(raw).name
     if not name or name in {".", ".."} or len(name) > 255:
         raise UploadValidationError("Invalid file name.")
@@ -131,7 +131,7 @@ def validate_and_extract(filename: str | None, declared_type: str | None, data: 
     elif extension == "docx":
         media_type = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
         _check_declared_type(declared_type, media_type)
-        if not data.startswith(b"PK\\x03\\x04"):
+        if not data.startswith(b"PK\x03\x04"):
             raise UploadValidationError("Invalid DOCX signature.")
         text = _extract_docx(data)
     elif extension == "txt":
@@ -141,7 +141,7 @@ def validate_and_extract(filename: str | None, declared_type: str | None, data: 
             text = data.decode("utf-8-sig", "strict")
         except UnicodeDecodeError as exc:
             raise UploadValidationError("TXT files must use UTF-8 encoding.") from exc
-        if "\\x00" in text or any(ord(ch) < 32 and ch not in "\\t\\n\\r" for ch in text):
+        if "\x00" in text or any(ord(ch) < 32 and ch not in "\t\n\r" for ch in text):
             raise UploadValidationError("TXT contains binary or unsupported control characters.")
     else:
         raise UploadValidationError("Only PDF, DOCX, and TXT files are accepted.")
