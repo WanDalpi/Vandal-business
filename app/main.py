@@ -26,7 +26,7 @@ from app.security.oidc import require_authenticated_operator
 from app.security.rate_limit import enforce_rate_limit, close_rate_limit_client
 from app.security.token_revocation import TokenRevocationUnavailable, revoke_token
 from app.security.transport import application_environment
-from app.services.employee import (
+from app.routers.knowledge import router as knowledge_router\nfrom app.services.employee import (
     EmployeeGenerationError,
     MissingAPIKeyError,
     create_employee_draft,
