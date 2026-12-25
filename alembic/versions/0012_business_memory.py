@@ -50,7 +50,7 @@ def upgrade() -> None:
         sa.Column("created_by_user_id", postgresql.UUID(as_uuid=True), sa.ForeignKey("users.id", ondelete="RESTRICT"), nullable=False),
         sa.Column("reviewed_by_user_id", postgresql.UUID(as_uuid=True), sa.ForeignKey("users.id", ondelete="RESTRICT"), nullable=True),
         sa.Column("reviewed_at", sa.DateTime(timezone=True), nullable=True),
-        sa.Column("supersedes_fact_id", postgresql.UUID(as_uuid=True), sa.ForeignKey("business_memory_facts.id", ondelete="RESTRICT"), nullable=True),
+        sa.Column("supersedes_fact_id", postgresql.UUID(as_uuid=True), nullable=True),
         sa.Column("valid_from", sa.DateTime(timezone=True), nullable=False, server_default=sa.func.now()),
         sa.Column("valid_until", sa.DateTime(timezone=True), nullable=True),
         sa.Column("created_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.func.now()),
@@ -63,6 +63,9 @@ def upgrade() -> None:
         sa.CheckConstraint("confidence >= 0 AND confidence <= 1", name="ck_business_memory_facts_confidence"),
         sa.CheckConstraint("expires_at > created_at", name="ck_business_memory_facts_expiry"),
         sa.CheckConstraint("valid_until IS NULL OR valid_until > valid_from", name="ck_business_memory_facts_validity"),
+        sa.CheckConstraint("supersedes_fact_id IS NULL OR supersedes_fact_id <> id", name="ck_business_memory_facts_not_self_superseding"),
+        sa.UniqueConstraint("id", "company_id", name="uq_business_memory_facts_id_company"),
+        sa.ForeignKeyConstraint(["supersedes_fact_id", "company_id"], ["business_memory_facts.id", "business_memory_facts.company_id"], ondelete="RESTRICT", name="fk_business_memory_facts_supersedes_company"),
         sa.CheckConstraint("(source_type = 'conversation' AND source_conversation_id IS NOT NULL) OR (source_type = 'manual' AND source_conversation_id IS NULL)", name="ck_business_memory_facts_source"),
     )
     op.create_index("ix_business_memory_facts_company_status", "business_memory_facts", ["company_id", "status", "expires_at"])
@@ -100,6 +103,7 @@ def upgrade() -> None:
             company_id = nullif(current_setting('app.company_id', true), '')::uuid
             AND created_by_user_id = nullif(current_setting('app.user_id', true), '')::uuid
             AND status = 'pending_review'
+            AND json_array_length(source_message_ids) > 0
             AND EXISTS (
                 SELECT 1 FROM public.conversation_threads AS t
                 WHERE t.id = conversation_summaries.conversation_id
@@ -160,6 +164,10 @@ def upgrade() -> None:
             AND created_by_user_id = nullif(current_setting('app.user_id', true), '')::uuid
             AND status = 'pending_review'
             AND expires_at <= created_at + interval '365 days'
+            AND (
+                (source_type = 'manual' AND json_array_length(source_message_ids) = 0)
+                OR (source_type = 'conversation' AND json_array_length(source_message_ids) > 0)
+            )
             AND EXISTS (
                 SELECT 1 FROM public.memberships AS m
                 WHERE m.company_id = business_memory_facts.company_id

@@ -365,6 +365,13 @@ class ConversationSummary(Base):
 class BusinessMemoryFact(Base):
     __tablename__ = "business_memory_facts"
     __table_args__ = (
+        UniqueConstraint("id", "company_id", name="uq_business_memory_facts_id_company"),
+        ForeignKeyConstraint(
+            ["supersedes_fact_id", "company_id"],
+            ["business_memory_facts.id", "business_memory_facts.company_id"],
+            ondelete="RESTRICT",
+            name="fk_business_memory_facts_supersedes_company",
+        ),
         CheckConstraint("length(fact_text) BETWEEN 1 AND 2000", name="ck_business_memory_facts_text"),
         CheckConstraint("category IN ('service', 'pricing', 'hours', 'policy', 'contact', 'operations', 'other')", name="ck_business_memory_facts_category"),
         CheckConstraint("length(scope) BETWEEN 1 AND 120", name="ck_business_memory_facts_scope"),
@@ -373,6 +380,7 @@ class BusinessMemoryFact(Base):
         CheckConstraint("confidence >= 0 AND confidence <= 1", name="ck_business_memory_facts_confidence"),
         CheckConstraint("expires_at > created_at", name="ck_business_memory_facts_expiry"),
         CheckConstraint("valid_until IS NULL OR valid_until > valid_from", name="ck_business_memory_facts_validity"),
+        CheckConstraint("supersedes_fact_id IS NULL OR supersedes_fact_id <> id", name="ck_business_memory_facts_not_self_superseding"),
         CheckConstraint("(source_type = 'conversation' AND source_conversation_id IS NOT NULL) OR (source_type = 'manual' AND source_conversation_id IS NULL)", name="ck_business_memory_facts_source"),
         Index("ix_business_memory_facts_company_status", "company_id", "status", "expires_at"),
         Index("ix_business_memory_facts_source_conversation", "source_conversation_id"),
@@ -391,7 +399,7 @@ class BusinessMemoryFact(Base):
     created_by_user_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), ForeignKey("users.id", ondelete="RESTRICT"), nullable=False)
     reviewed_by_user_id: Mapped[uuid.UUID | None] = mapped_column(Uuid(as_uuid=True), ForeignKey("users.id", ondelete="RESTRICT"), nullable=True)
     reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
-    supersedes_fact_id: Mapped[uuid.UUID | None] = mapped_column(Uuid(as_uuid=True), ForeignKey("business_memory_facts.id", ondelete="RESTRICT"), nullable=True)
+    supersedes_fact_id: Mapped[uuid.UUID | None] = mapped_column(Uuid(as_uuid=True), nullable=True)
     valid_from: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utc_now)
     valid_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utc_now)
