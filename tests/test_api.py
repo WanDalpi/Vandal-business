@@ -1176,6 +1176,7 @@ def test_invitation_list_rejects_unbounded_limit():
     )
     assert response.status_code == 422
 
+
 def test_account_status_cutoff_rejects_access_tokens_issued_before_reactivation():
     with TEST_SESSION_FACTORY() as db:
         user = db.get(User, TEST_USER_ID)
