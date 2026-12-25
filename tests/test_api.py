@@ -16,7 +16,7 @@ from jwt.exceptions import PyJWKClientConnectionError, PyJWKClientError
 
 from app.agent.employee import EmployeeGenerationError, parse_employee_output
 from app.main import app
-from app.db.models import AuditEvent, Base, Company, Invitation, KnowledgeChunk, KnowledgeDocument, KnowledgeDocumentVersion, Membership, User
+from app.db.models import AuditEvent, Base, Company, Invitation, KnowledgeChunk, KnowledgeDocument, KnowledgeDocumentFile, KnowledgeDocumentVersion, Membership, User
 from app.db.session import get_db
 from app.schemas.company import CompanyContext
 from app.schemas.employee import EmployeeDraft
@@ -1747,6 +1747,108 @@ def test_employee_sees_only_current_document_version_and_cannot_create_one(monke
         json={"content": "Employee must not change this."},
     )
     assert denied.status_code == 403
+
+def test_secure_text_upload_stores_private_file_and_downloads_as_attachment(monkeypatch):
+    monkeypatch.setattr("app.routers.knowledge.scan_with_clamav", lambda data: None)
+    monkeypatch.setattr(
+        "app.routers.knowledge.embed_texts",
+        lambda texts: [[0.04] * 1536 for _ in texts],
+    )
+    raw = b"Opening hours are Monday to Friday."
+    uploaded = request(
+        "POST",
+        f"/api/companies/{TEST_COMPANY_ID}/knowledge/documents/upload",
+        files={"file": ("hours.txt", raw, "text/plain")},
+        data={"title": "Opening hours", "language": "en"},
+    )
+    assert uploaded.status_code == 201
+    document_id = uploaded.json()["document_id"]
+    assert uploaded.json()["source_type"] == "file_upload"
+    assert uploaded.json()["current_version_number"] == 1
+
+    history = request(
+        "GET", f"/api/companies/{TEST_COMPANY_ID}/knowledge/documents/{document_id}/versions"
+    )
+    assert history.status_code == 200
+    version = history.json()[0]
+    assert version["source_type"] == "file_upload"
+    assert version["original_filename"] == "hours.txt"
+    assert version["media_type"] == "text/plain"
+    assert version["file_size_bytes"] == len(raw)
+    assert len(version["file_sha256"]) == 64
+
+    download = request(
+        "GET",
+        f"/api/companies/{TEST_COMPANY_ID}/knowledge/documents/{document_id}/versions/1/file",
+    )
+    assert download.status_code == 200
+    assert download.content == raw
+    assert download.headers["content-disposition"].startswith("attachment;")
+    assert download.headers["x-content-type-options"] == "nosniff"
+    assert download.headers["cache-control"] == "no-store"
+
+    employee_id = uuid4()
+    with TEST_SESSION_FACTORY() as db:
+        db.add(User(issuer=TEST_ISSUER, subject="auth0|file-employee-test", status="active", id=employee_id))
+        db.add(Membership(user_id=employee_id, company_id=TEST_COMPANY_ID, role="employee", is_active=True))
+        db.commit()
+    employee_download = request(
+        "GET",
+        f"/api/companies/{TEST_COMPANY_ID}/knowledge/documents/{document_id}/versions/1/file",
+        token=make_token(sub="auth0|file-employee-test"),
+    )
+    assert employee_download.status_code == 403
+
+    with TEST_SESSION_FACTORY() as db:
+        stored = db.scalar(
+            select(KnowledgeDocumentFile).where(
+                KnowledgeDocumentFile.document_id == UUID(document_id),
+                KnowledgeDocumentFile.version_number == 1,
+            )
+        )
+        assert stored is not None
+        assert stored.content == raw
+
+
+def test_upload_fails_closed_when_malware_scanner_is_unavailable(monkeypatch):
+    from app.services.document_upload import MalwareScannerUnavailable
+
+    def unavailable(_data):
+        raise MalwareScannerUnavailable("scanner unavailable")
+
+    monkeypatch.setattr("app.routers.knowledge.scan_with_clamav", unavailable)
+    before = len(
+        request("GET", f"/api/companies/{TEST_COMPANY_ID}/knowledge/documents").json()
+    )
+    response = request(
+        "POST",
+        f"/api/companies/{TEST_COMPANY_ID}/knowledge/documents/upload",
+        files={"file": ("blocked.txt", b"Not scanned.", "text/plain")},
+        data={"language": "en"},
+    )
+    assert response.status_code == 503
+    after = len(
+        request("GET", f"/api/companies/{TEST_COMPANY_ID}/knowledge/documents").json()
+    )
+    assert after == before
+
+
+def test_upload_rejects_mime_mismatch_and_zip_bombs():
+    from app.services.document_upload import UploadValidationError, validate_and_extract
+
+    with pytest.raises(UploadValidationError):
+        validate_and_extract("notes.txt", "application/pdf", b"ordinary text")
+    import io
+    import zipfile
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+        archive.writestr("word/document.xml", b"<w:document>" + (b"A" * (51 * 1024 * 1024)) + b"</w:document>")
+    with pytest.raises(UploadValidationError):
+        validate_and_extract(
+            "bomb.docx",
+            "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            buffer.getvalue(),
+        )
 def test_draft_reply_uses_retrieved_company_knowledge(monkeypatch):
     monkeypatch.setenv("OPENAI_API_KEY", "test-key")
     from app.schemas.knowledge import KnowledgeSearchHit
