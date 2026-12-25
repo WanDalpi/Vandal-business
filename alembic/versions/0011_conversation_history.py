@@ -65,13 +65,20 @@ def upgrade() -> None:
         ON conversation_threads FOR SELECT USING (
             company_id = nullif(current_setting('app.company_id', true), '')::uuid
             AND expires_at > now()
+            AND EXISTS (
+                SELECT 1 FROM public.memberships AS active_member
+                WHERE active_member.company_id = conversation_threads.company_id
+                  AND active_member.user_id = nullif(current_setting('app.user_id', true), '')::uuid
+                  AND active_member.is_active IS TRUE
+            )
             AND (
                 created_by_user_id = nullif(current_setting('app.user_id', true), '')::uuid
                 OR EXISTS (
-                    SELECT 1 FROM public.memberships AS m
-                    WHERE m.company_id = conversation_threads.company_id
-                      AND m.user_id = nullif(current_setting('app.user_id', true), '')::uuid
-                      AND m.is_active IS TRUE AND m.role IN ('owner', 'admin')
+                    SELECT 1 FROM public.memberships AS admin_member
+                    WHERE admin_member.company_id = conversation_threads.company_id
+                      AND admin_member.user_id = nullif(current_setting('app.user_id', true), '')::uuid
+                      AND admin_member.is_active IS TRUE
+                      AND admin_member.role IN ('owner', 'admin')
                 )
             )
         )
