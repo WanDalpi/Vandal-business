@@ -2,7 +2,7 @@
 import asyncio
 import os
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 
 import httpx
@@ -490,8 +490,20 @@ def test_conversation_delete_and_expiry_purge_remove_all_dependent_memory(two_te
     finally:
         admin_engine = create_engine(PG_ADMIN_URL)
         with Session(admin_engine) as db:
-            if deleted_conversation_id is not None:
-                db.execute(delete(AuditEvent).where(AuditEvent.company_id == two_tenants["company_a"]))
+            db.execute(
+                delete(BusinessMemoryFact).where(BusinessMemoryFact.company_id == two_tenants["company_a"])
+            )
+            db.execute(
+                delete(ConversationSummary).where(ConversationSummary.company_id == two_tenants["company_a"])
+            )
+            db.execute(
+                delete(ConversationMessage).where(ConversationMessage.company_id == two_tenants["company_a"])
+            )
+            db.execute(
+                delete(ConversationThread).where(ConversationThread.company_id == two_tenants["company_a"])
+            )
             db.execute(delete(AuditEvent).where(AuditEvent.company_id == two_tenants["company_a"]))
+            db.execute(delete(Membership).where(Membership.user_id == employee_id))
+            db.execute(delete(User).where(User.id == employee_id))
             db.commit()
         admin_engine.dispose()
