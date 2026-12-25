@@ -1787,6 +1787,23 @@ def test_secure_text_upload_stores_private_file_and_downloads_as_attachment(monk
     assert download.headers["x-content-type-options"] == "nosniff"
     assert download.headers["cache-control"] == "no-store"
 
+    updated_raw = b"Updated hours are Monday to Saturday."
+    uploaded_version = request(
+        "POST",
+        f"/api/companies/{TEST_COMPANY_ID}/knowledge/documents/{document_id}/versions/upload",
+        files={"file": ("hours-update.txt", updated_raw, "text/plain")},
+        data={"language": "en", "change_note": "Updated opening hours"},
+    )
+    assert uploaded_version.status_code == 201
+    assert uploaded_version.json()["version_number"] == 2
+    assert uploaded_version.json()["source_type"] == "file_upload"
+    updated_download = request(
+        "GET",
+        f"/api/companies/{TEST_COMPANY_ID}/knowledge/documents/{document_id}/versions/2/file",
+    )
+    assert updated_download.status_code == 200
+    assert updated_download.content == updated_raw
+
     employee_id = uuid4()
     with TEST_SESSION_FACTORY() as db:
         db.add(User(issuer=TEST_ISSUER, subject="auth0|file-employee-test", status="active", id=employee_id))
