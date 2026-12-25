@@ -19,7 +19,7 @@ ROLE_PERMISSIONS: dict[str, frozenset[str]] = {
         "company:update",
         "company:members:read",
         "company:members:manage",
-        "company:audit:read",
+        "company:audit:read",\n        "knowledge:read",\n        "knowledge:manage",\n        "knowledge:read",\n        "knowledge:manage",
     }),
     "admin": frozenset({
         "draft:generate",
