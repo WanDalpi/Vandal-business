@@ -26,6 +26,11 @@ def create_server() -> FastMCP:
         raise RuntimeError("AUTH0_BRIDGE_ISSUER must be an HTTPS Auth0 issuer URL.")
     if parsed_public.scheme != "https" or not parsed_public.hostname or parsed_public.path != "/mcp":
         raise RuntimeError("AUTH0_BRIDGE_PUBLIC_URL must be the canonical HTTPS /mcp URL.")
+    if audience != public_url:
+        raise RuntimeError(
+            "AUTH0_BRIDGE_API_AUDIENCE must exactly match AUTH0_BRIDGE_PUBLIC_URL "
+            "for Auth0's MCP resource-parameter profile."
+        )
 
     verifier = Auth0JWTVerifier(issuer=issuer, audience=audience, allowed_client_ids=allowed_ids)
     auth_settings = AuthSettings(
