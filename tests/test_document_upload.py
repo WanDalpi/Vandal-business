@@ -34,9 +34,9 @@ def _fake_clamd(monkeypatch, response: bytes):
             connection, _address = listener.accept()
             with connection:
                 command = bytearray()
-                while not command.endswith(b"\\0"):
+                while not command.endswith(b"\0"):
                     command.extend(connection.recv(1))
-                assert command == b"zINSTREAM\\0"
+                assert command == b"zINSTREAM\0"
                 while True:
                     length = struct.unpack("!I", _read_exact(connection, 4))[0]
                     if length == 0:
@@ -56,7 +56,7 @@ def _fake_clamd(monkeypatch, response: bytes):
 
 
 def test_clamav_instream_protocol_accepts_clean_file(monkeypatch):
-    thread, received, errors = _fake_clamd(monkeypatch, b"stream: OK\\0")
+    thread, received, errors = _fake_clamd(monkeypatch, b"stream: OK\0")
     scan_with_clamav(b"small test file")
     thread.join(timeout=3)
     assert not thread.is_alive()
@@ -65,7 +65,7 @@ def test_clamav_instream_protocol_accepts_clean_file(monkeypatch):
 
 
 def test_clamav_instream_protocol_rejects_detected_malware(monkeypatch):
-    thread, received, errors = _fake_clamd(monkeypatch, b"stream: Eicar-Test-Signature FOUND\\0")
+    thread, received, errors = _fake_clamd(monkeypatch, b"stream: Eicar-Test-Signature FOUND\0")
     with pytest.raises(MalwareDetected):
         scan_with_clamav(b"malicious sample")
     thread.join(timeout=3)
