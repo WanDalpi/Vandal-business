@@ -92,7 +92,7 @@ No revenue, ARR, customer count, conversion rate or financial forecast is assert
 - This is an early-stage build, not a launched or revenue-generating business claim.
 - The repository is public and the engineering work is actively evolving.
 - Several capabilities are in open, stacked pull requests and are not yet part of the default-branch release.
-- The current CI evidence includes a PostgreSQL end-to-end failure in the active diagnostic stack; this must be resolved before claiming that full-stack validation is green.
+- The latest integrated diagnostic snapshot (temporary PR #53, commit `7d31c38dffb05da96be4679d8d5d19b5ec983bc9`) passed 254 tests in GitHub CI, with dependency audit and CodeQL completing successfully. This snapshot remains in open, stacked pull requests and is not merged into the default branch. Live Auth0, staging TLS/scanner operation, scheduled retention and backup/restore evidence remain outstanding.
 - No production deployment, independent security certification, customer traction or investment return is claimed.
 
 ## Open questions for diligence
