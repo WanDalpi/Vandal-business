@@ -39,6 +39,7 @@ from app.services.employee import (
     MissingAPIKeyError,
     create_employee_draft,
 )
+from app.security.request_limits import UploadRequestBodyLimitMiddleware
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
@@ -99,6 +100,9 @@ def _commit_membership_and_audit(db: Session, event: AuditEvent) -> None:
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="Membership change could not be saved.",
         ) from None
+
+
+app.add_middleware(UploadRequestBodyLimitMiddleware)
 
 
 @app.middleware("http")
