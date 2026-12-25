@@ -165,6 +165,8 @@ def draft_reply(
             query=payload.customer_message,
             limit=5,
         )
+        # Release the DB transaction/connection before the external model call.
+        db.commit()
     except KnowledgeProviderNotConfigured:
         raise HTTPException(
             status_code=503,
