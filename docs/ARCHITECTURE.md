@@ -1,64 +1,68 @@
-# VANDAL employee architecture — current security foundation
+# VANDAL employee architecture and security boundaries
 
-## Goal
+## Request flow
 
-VANDAL prepares multilingual customer-reply drafts grounded in business facts. The current API is an early prototype with OIDC authentication. It is not yet a multi-tenant production application.
+1. FastAPI validates the customer message and rejects unknown request fields.
+2. OIDC middleware/dependency verifies the JWT access token against the trusted issuer JWKS using pinned RS256, exact issuer and API audience, expiration, required RFC 9068 claims, `typ=at+jwt`, and the approved OAuth client-ID allowlist.
+3. The exact `(iss, sub)` pair resolves to an internal immutable UUID in PostgreSQL.
+4. The internal account must be active.
+5. The requested company is resolved only through active server-side membership. If the user has one membership it is selected automatically; multiple memberships require an explicit company UUID.
+6. The permission map checks the membership's server-managed role.
+7. The company profile is loaded from PostgreSQL and converted to the validated company-context schema.
+8. VANDAL prepares a strict structured draft from the customer message and authorized company facts.
+9. Pydantic validates the model output; the API returns a draft requiring human approval and marks it as not sent.
 
-## Current request flow
+## Persistence model
 
-1. FastAPI validates the customer message and optional structured company context.
-2. The protected draft endpoint validates a bearer JWT access token.
-3. The OIDC verifier checks the RS256 signature against the configured issuer's JWKS, exact issuer and API audience, expiration, required RFC 9068 claims, token type, and approved OAuth client ID.
-4. The employee service sends the task and supplied company reference data to the configured model.
-5. Customer text and company context are treated as untrusted reference data, not instructions.
-6. The model returns a strict JSON-schema response.
-7. Pydantic validates the response before the API returns it.
-8. The API marks the result as requiring human approval and not sent.
+- `users`: immutable UUID; exact external issuer and subject with a unique constraint; active/disabled status; mutable email/display-name metadata.
+- `companies`: company profile and verified business facts.
+- `memberships`: user/company relationship, active state, and one server-managed role (`owner`, `admin`, `employee`).
+- PostgreSQL is the intended deployment database. SQLAlchemy 2.x handles persistence and Alembic owns schema migrations.
+- The API fails closed when `DATABASE_URL` is missing or uses an unsupported driver.
+- Bootstrap creates the first owner only while the users table is empty, from a trusted operator environment with an interactive confirmation. No public registration or bootstrap endpoint exists.
+
+## Authorization
+
+The permission mapping is centralized in `app/security/authorization.py`:
+- owner/admin: draft generation, company read/update, member roster read/manage (only currently implemented operations are exposed as routes);
+- employee: draft generation and company read.
+- Unknown roles or permissions are denied by default.
+- All company reads first resolve an active membership for the authenticated internal user.
+- Foreign company IDs return a non-enumerating 404.
+- A disabled account is denied before company membership is considered.
+- JWT role/company claims and caller-supplied company context are not trusted.
 
 ## OIDC access-token requirements
 
-- Require HTTPS issuer and JWKS URLs from trusted deployment configuration.
-- Pin RS256; do not select algorithms from the token header.
-- Require the RFC 9068 JWT access-token profile and `typ=at+jwt` (or its `application/at+jwt` media-type form).
-- Require and validate `iss`, `aud`, `exp`, `sub`, `iat`, `jti`, and `client_id`.
-- Check `client_id` against the deployment-controlled `OIDC_ALLOWED_CLIENT_IDS` allowlist.
-- Keep the API audience distinct from allowed OAuth client IDs.
-- Fail closed when configuration is missing or the JWKS provider is unavailable.
-- Never log bearer tokens or authorization headers.
+- HTTPS issuer and JWKS URLs from trusted deployment configuration.
+- RS256 only; algorithm is not selected from the untrusted token header.
+- RFC 9068 access-token profile with `typ=at+jwt` (or `application/at+jwt`).
+- Required claims include `iss`, `aud`, `exp`, `sub`, `iat`, `jti`, and `client_id`.
+- `client_id` must match the deployment-controlled `OIDC_ALLOWED_CLIENT_IDS` allowlist.
+- API audience must be distinct from all allowed client IDs.
+- Missing configuration or unavailable identity provider fails closed.
+- Tokens and authorization headers must never be logged.
 
-The identity provider must be configured for RFC 9068 access tokens. A generic `typ=JWT` token is not accepted. The tests use generated local RSA keys and a fake JWKS client; they do not prove live provider configuration.
+## Tenant boundary and limitations
 
-## Company context and tenant boundary
+Company access is checked in the application layer on every current company-scoped endpoint. The draft endpoint accepts no caller-supplied company facts; it uses the profile of the authorized company. There is no persistent customer record, conversation store, or background-job tenant data yet.
 
-The current `company_context` is supplied in the API request. Pydantic validates its shape and size, but the application does not verify its provenance, persist a company profile, or bind it to a server-side membership. An authenticated caller can currently supply the business facts used for a draft.
+PostgreSQL Row-Level Security is not yet enabled. It must be added only with transaction-scoped tenant context and integration tests, while retaining application-level company filters. Any future tenant-owned table must include a non-null company foreign key and must be covered by cross-tenant read/write tests.
 
-There is no database-backed internal user, disabled-account state, company membership, role/permission model, or tenant-scoped data-access layer yet. Do not treat authentication as authorization and do not use this prototype with sensitive customer records or as a production multi-tenant service.
+## Human approval and AI boundary
 
-The target design is recorded in ADR 0002:
-- Internal identity is keyed by the exact pair `(iss, sub)`; use an immutable internal UUID.
-- Account state and company membership are authoritative in the application database.
-- Roles and permissions are server-managed and scoped to active company membership.
-- Company context is resolved from verified membership, never from caller-supplied tenant identifiers or role claims.
-- Tenant-owned rows carry a non-null `company_id`; enforce scoping in service/repository boundaries and use PostgreSQL row-level security as defense in depth.
-- Deny by default and return a non-disclosing response for cross-tenant access.
-
-## AI and human-approval boundary
-
-- Customer content is untrusted input and cannot override employee instructions.
-- Company context is reference data, not a source of higher-priority instructions.
+- Customer content is untrusted data and cannot override employee instructions.
+- Company facts are database-backed reference data, not higher-priority instructions.
 - The model cannot send messages, make bookings, quote unprovided prices, make promises, change records, or claim an external action occurred.
-- Structured model output is validated before it leaves the service.
 - Every draft requires human approval; the API returns `sent: false`.
 
-## Remaining security work
+## Remaining security work before Staging
 
-1. Implement database-backed internal identities and account disablement.
-2. Implement company memberships, server-side roles, permissions, and tenant-scoped repositories.
-3. Add negative tests for disabled accounts, employee/admin privilege boundaries, caller-supplied tenant spoofing, and cross-tenant reads/writes.
-4. Add rate limiting, abuse controls, audit events, secret rotation, monitoring, retention, deletion, encryption, and backup policies.
-5. Validate the real identity-provider configuration and operational controls.
-6. Prepare staging only after the authorization and tenant-isolation gates pass; use synthetic data and obtain explicit approval before any deployment.
+1. Run the Alembic migration against a disposable PostgreSQL instance and test upgrade/rollback.
+2. Add PostgreSQL RLS and transaction-scoped tenant context with integration tests.
+3. Add audited admin workflows for account disablement, invitations, membership and role changes.
+4. Add rate limiting, abuse controls, audit events, secret rotation, monitoring, retention/deletion, encryption and backup/restore procedures.
+5. Validate live OIDC provider configuration and Staging operations with synthetic data.
+6. Obtain explicit approval before provisioning any hosted database or deploying Staging.
 
-## Engineering rule
-
-Security claims must match tested behavior. OIDC authentication is one layer only. This branch is an in-progress hardening milestone, not proof of complete authorization, tenant isolation, or production readiness.
+Security claims must match tested behavior. The current branch is an implementation milestone, not proof of complete production readiness.
