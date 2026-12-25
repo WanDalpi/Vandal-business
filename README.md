@@ -99,6 +99,10 @@ Tests use generated signing keys and a fake JWKS client; they do not require liv
 - Keep tenant data isolated when persistence is introduced.
 - Do not claim a capability is implemented until it has been tested.
 
+## Staging and production gates
+
+Do not deploy or process real customer data until server-managed identities and memberships, permission enforcement, PostgreSQL tenant isolation, Redis-backed rate limiting and token revocation, provider/JWKS behavior, TLS verification, backup restoration, and operational monitoring have been tested in an isolated staging environment with synthetic data. A green unit-test suite alone is not production certification.
+
 ## Project direction
 
 Build a dependable digital employee in small, testable layers: understand a task, prepare a structured result, validate it, resolve server-side identity and authorization, request approval, and only later add carefully scoped integrations.
