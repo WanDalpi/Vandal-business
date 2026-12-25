@@ -76,7 +76,7 @@ def _extract_docx(data: bytes) -> str:
         with zipfile.ZipFile(io.BytesIO(data)) as archive:
             entries = archive.infolist()
             names = [item.filename for item in entries]
-            normalized_names = [name.replace("\\\\", "/").casefold() for name in names]
+            normalized_names = [name.replace("\\", "/").casefold() for name in names]
             if len(set(normalized_names)) != len(normalized_names):
                 raise UploadValidationError("DOCX archive contains duplicate or ambiguous entry names.")
             if "[Content_Types].xml" not in names or "word/document.xml" not in names:
@@ -90,7 +90,7 @@ def _extract_docx(data: bytes) -> str:
                 path = PurePosixPath(item.filename)
                 if (
                     path.is_absolute()
-                    or "\\\\" in item.filename
+                    or "\\" in item.filename
                     or ".." in path.parts
                     or item.file_size > MAX_ZIP_UNCOMPRESSED
                 ):
