@@ -33,11 +33,13 @@ def make_token(**overrides) -> str:
         "iss": TEST_ISSUER,
         "aud": TEST_AUDIENCE,
         "sub": "auth0|operator-test",
+        "client_id": "vandal-web-test",
         "iat": now,
+        "jti": "test-token-id",
         "exp": now + timedelta(minutes=5),
     }
     claims.update(overrides)
-    return jwt.encode(claims, _PRIVATE_KEY, algorithm="RS256", headers={"kid": "test-key"})
+    return jwt.encode(claims, _PRIVATE_KEY, algorithm="RS256", headers={"kid": "test-key", "typ": "at+jwt"})
 
 
 @pytest.fixture(autouse=True)
@@ -45,6 +47,7 @@ def configure_oidc(monkeypatch):
     monkeypatch.setenv("OIDC_ISSUER", TEST_ISSUER)
     monkeypatch.setenv("OIDC_AUDIENCE", TEST_AUDIENCE)
     monkeypatch.setenv("OIDC_JWKS_URL", TEST_JWKS_URL)
+    monkeypatch.setenv("OIDC_ALLOWED_CLIENT_IDS", "vandal-web-test")
     monkeypatch.setattr(
         "app.security.oidc._jwks_client",
         lambda jwks_url: FakeJwksClient(),
@@ -77,6 +80,85 @@ def test_health_check():
         "version": "0.4.0",
     }
 
+
+
+@pytest.mark.parametrize("token_type", [None, "JWT", "application/jwt", "id+jwt"])
+def test_oidc_rejects_wrong_or_missing_token_type(token_type):
+    now = datetime.now(timezone.utc)
+    claims = {
+        "iss": TEST_ISSUER,
+        "aud": TEST_AUDIENCE,
+        "sub": "auth0|id-token-test",
+        "client_id": "vandal-web-test",
+        "iat": now,
+        "exp": now + timedelta(minutes=5),
+    }
+    headers = {"kid": "test-key"}
+    if token_type is not None:
+        headers["typ"] = token_type
+    token = jwt.encode(claims, _PRIVATE_KEY, algorithm="RS256", headers=headers)
+    response = request("POST", "/api/draft-reply", token=token, json={"customer_message": "Hallo"})
+    assert response.status_code == 401
+
+
+@pytest.mark.parametrize("missing_claim", ["iat", "jti"])
+def test_oidc_rejects_access_tokens_missing_rfc9068_claims(missing_claim):
+    now = datetime.now(timezone.utc)
+    claims = {
+        "iss": TEST_ISSUER,
+        "aud": TEST_AUDIENCE,
+        "sub": "auth0|operator-test",
+        "client_id": "vandal-web-test",
+        "iat": now,
+        "jti": "test-token-id",
+        "exp": now + timedelta(minutes=5),
+    }
+    claims.pop(missing_claim)
+    token = jwt.encode(
+        claims,
+        _PRIVATE_KEY,
+        algorithm="RS256",
+        headers={"kid": "test-key", "typ": "at+jwt"},
+    )
+    response = request(
+        "POST",
+        "/api/draft-reply",
+        token=token,
+        json={"customer_message": "Hallo"},
+    )
+    assert response.status_code == 401
+
+
+def test_oidc_rejects_unapproved_oauth_client(monkeypatch):
+    token = make_token(client_id="unapproved-client")
+    response = request("POST", "/api/draft-reply", token=token, json={"customer_message": "Hallo"})
+    assert response.status_code == 401
+
+
+@pytest.mark.parametrize(
+    ("claim", "value"),
+    [
+        ("client_id", 123),
+        ("client_id", ["vandal-web-test"]),
+        ("jti", 123),
+        ("jti", "   "),
+    ],
+)
+def test_oidc_rejects_invalid_rfc9068_claim_types(claim, value):
+    token = make_token(**{claim: value})
+    response = request(
+        "POST",
+        "/api/draft-reply",
+        token=token,
+        json={"customer_message": "Hallo"},
+    )
+    assert response.status_code == 401
+
+
+def test_oidc_fails_closed_without_allowed_client_ids(monkeypatch):
+    monkeypatch.delenv("OIDC_ALLOWED_CLIENT_IDS", raising=False)
+    response = request("POST", "/api/draft-reply", json={"customer_message": "Hallo"})
+    assert response.status_code == 503
 
 def test_draft_reply_requires_openai_key(monkeypatch):
     monkeypatch.delenv("OPENAI_API_KEY", raising=False)
@@ -166,12 +248,13 @@ def test_oidc_rejects_invalid_signature():
             "iss": TEST_ISSUER,
             "aud": TEST_AUDIENCE,
             "sub": "attacker",
+            "client_id": "vandal-web-test",
             "iat": now,
             "exp": now + timedelta(minutes=5),
         },
         other_key,
         algorithm="RS256",
-        headers={"kid": "test-key"},
+        headers={"kid": "test-key", "typ": "at+jwt"},
     )
     response = request(
         "POST",
