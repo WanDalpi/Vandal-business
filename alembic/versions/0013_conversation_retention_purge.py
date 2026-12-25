@@ -205,7 +205,6 @@ def upgrade() -> None:
                    AND t.expires_at <= now()
                  ORDER BY t.expires_at, t.id
                  LIMIT p_batch_size
-                 FOR UPDATE SKIP LOCKED
             LOOP
                 result := public.delete_conversation(p_company_id, item.id);
                 IF result IS NOT NULL AND coalesce((result->>'deleted')::boolean, false) THEN
