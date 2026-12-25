@@ -12,6 +12,10 @@ CHUNK_SIZE = 1800
 CHUNK_OVERLAP = 200
 
 
+class KnowledgeProviderNotConfigured(Exception):
+    """Raised when the embedding provider is not configured."""
+
+
 class KnowledgeProviderError(Exception):
     """Raised when embeddings cannot be generated safely."""
 
