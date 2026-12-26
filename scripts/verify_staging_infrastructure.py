@@ -1,0 +1,86 @@
+"""Read-only live staging checks for PostgreSQL TLS and Upstash Redis TLS.
+
+Upstash persistence and eviction are provider-managed. They cannot be proven
+through Redis OSS AOF/RDB or CONFIG introspection. A protected GitHub Environment
+attestation records the owner's console verification; it is not an independent
+provider API check.
+"""
+import os
+import sys
+
+from redis import Redis
+from sqlalchemy import create_engine, text
+
+from app.security.transport import (
+    application_environment,
+    validate_database_transport,
+    validate_redis_transport,
+)
+
+
+def verify_upstash_redis(redis_url: str, durability_attested: str) -> None:
+    """Verify live TLS connectivity and require provider-control attestation."""
+    validate_redis_transport(redis_url)
+    if durability_attested.strip().lower() != "true":
+        raise RuntimeError(
+            "Upstash staging controls are not attested. In the provider console, "
+            "verify Durable Storage is active and Eviction is disabled; confirm "
+            "Auto Upgrade is disabled to prevent unexpected charges. Then set "
+            "GitHub Environment variable STAGING_REDIS_DURABILITY_ATTESTED=true."
+        )
+
+    client = Redis.from_url(
+        redis_url,
+        decode_responses=True,
+        socket_connect_timeout=5,
+        socket_timeout=5,
+        ssl_cert_reqs="required",
+        ssl_check_hostname=True,
+    )
+    try:
+        if client.ping() is not True:
+            raise RuntimeError("Upstash Redis PING did not return PONG.")
+        print("Upstash Redis TLS verified; certificate and hostname checks are required.")
+        print("Provider persistence/eviction settings attested by the staging owner.")
+    finally:
+        client.close()
+
+
+def main() -> int:
+    if application_environment() != "staging":
+        raise ValueError("This validation is restricted to APP_ENV=staging.")
+
+    database_url = os.getenv("DATABASE_URL", "").strip()
+    redis_url = os.getenv("REDIS_URL", "").strip()
+    durability_attested = os.getenv("STAGING_REDIS_DURABILITY_ATTESTED", "")
+    if not database_url or not redis_url:
+        raise ValueError("Staging database and Redis secrets are required.")
+
+    parsed = validate_database_transport(database_url)
+    validate_redis_transport(redis_url)
+
+    engine = create_engine(parsed, pool_pre_ping=True, connect_args={"connect_timeout": 5})
+    try:
+        with engine.connect() as connection:
+            tls = connection.execute(
+                text("SELECT ssl, version, cipher FROM pg_stat_ssl WHERE pid = pg_backend_pid()")
+            ).one()
+            if tls.ssl is not True or tls.version not in {"TLSv1.2", "TLSv1.3"}:
+                raise RuntimeError("PostgreSQL connection did not negotiate verified TLS 1.2+.")
+            print(f"PostgreSQL TLS verified: {tls.version}; cipher={tls.cipher}")
+    finally:
+        engine.dispose()
+
+    verify_upstash_redis(redis_url, durability_attested)
+    return 0
+
+
+if __name__ == "__main__":
+    try:
+        raise SystemExit(main())
+    except (ValueError, RuntimeError) as exc:
+        print(f"Staging validation failed: {exc}", file=sys.stderr)
+        raise SystemExit(1)
+    except Exception as exc:
+        print(f"Staging validation failed: {type(exc).__name__}", file=sys.stderr)
+        raise SystemExit(1)
