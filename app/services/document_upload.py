@@ -46,13 +46,25 @@ def scan_with_clamav(data: bytes) -> None:
                 block = data[offset : offset + 64 * 1024]
                 connection.sendall(struct.pack("!I", len(block)) + block)
             connection.sendall(struct.pack("!I", 0))
-            response = connection.recv(1024).decode("utf-8", "replace")
+            response_bytes = bytearray()
+            while len(response_bytes) < 1024:
+                block = connection.recv(min(256, 1024 - len(response_bytes)))
+                if not block:
+                    break
+                response_bytes.extend(block)
+                if b"\0" in block:
+                    break
+            if b"\0" not in response_bytes:
+                raise MalwareScannerUnavailable("Malware scanner response was incomplete.")
+            response = bytes(response_bytes).split(b"\0", 1)[0].decode("utf-8", "replace")
     except Exception as exc:
         raise MalwareScannerUnavailable("Malware scanner is unavailable; upload is blocked.") from exc
-    if "FOUND" in response:
+    response = response.strip()
+    if response == "stream: OK":
+        return
+    if response.startswith("stream: ") and response.endswith(" FOUND"):
         raise MalwareDetected("Malware was detected; upload rejected.")
-    if "OK" not in response:
-        raise MalwareScannerUnavailable("Malware scanner returned an invalid response; upload is blocked.")
+    raise MalwareScannerUnavailable("Malware scanner returned an invalid response; upload is blocked.")
 
 
 def _safe_filename(filename: str | None) -> str:
@@ -143,7 +155,7 @@ def validate_and_extract(filename: str | None, declared_type: str | None, data: 
                 raise UploadValidationError("Encrypted PDFs are not accepted.")
             if len(reader.pages) > MAX_PDF_PAGES:
                 raise UploadValidationError("PDF contains too many pages.")
-            text = "\\n".join(page.extract_text() or "" for page in reader.pages)
+            text = "\n".join(page.extract_text() or "" for page in reader.pages)
         except UploadValidationError:
             raise
         except Exception as exc:

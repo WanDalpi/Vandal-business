@@ -21,7 +21,7 @@ def _read_exact(connection: socket.socket, size: int) -> bytes:
     return bytes(parts)
 
 
-def _fake_clamd(monkeypatch, response: bytes):
+def _fake_clamd(monkeypatch, response: bytes, *, fragmented: bool = False):
     listener = socket.socket()
     listener.bind(("127.0.0.1", 0))
     listener.listen(1)
@@ -42,7 +42,11 @@ def _fake_clamd(monkeypatch, response: bytes):
                     if length == 0:
                         break
                     received.extend(_read_exact(connection, length))
-                connection.sendall(response)
+                if fragmented:
+                    for byte in response:
+                        connection.sendall(bytes([byte]))
+                else:
+                    connection.sendall(response)
         except Exception as exc:
             errors.append(exc)
         finally:
@@ -134,3 +138,38 @@ def test_docx_accepts_internal_relationships():
     assert filename == "internal.docx"
     assert media_type == "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
     assert extracted == "Safe text"
+
+
+def test_clamav_fragmented_response_is_read_until_terminator(monkeypatch):
+    thread, received, errors = _fake_clamd(monkeypatch, b"stream: OK\0", fragmented=True)
+    scan_with_clamav(b"fragmented response sample")
+    thread.join(timeout=3)
+    assert not thread.is_alive()
+    assert not errors
+    assert received == b"fragmented response sample"
+
+
+def test_clamav_malformed_not_ok_status_fails_closed(monkeypatch):
+    _fake_clamd(monkeypatch, b"stream: NOT OK\0")
+    with pytest.raises(MalwareScannerUnavailable):
+        scan_with_clamav(b"scanner returned an invalid status")
+
+
+
+def test_pdf_page_text_is_separated_by_real_newlines(monkeypatch):
+    from types import SimpleNamespace
+
+    from app.services import document_upload
+
+    class FakeReader:
+        is_encrypted = False
+        pages = [
+            SimpleNamespace(extract_text=lambda: "first page"),
+            SimpleNamespace(extract_text=lambda: "second page"),
+        ]
+
+    monkeypatch.setattr(document_upload, "PdfReader", lambda *_args, **_kwargs: FakeReader())
+    _filename, _media_type, extracted = document_upload.validate_and_extract(
+        "pages.pdf", "application/pdf", b"%PDF-1.4 synthetic fixture"
+    )
+    assert extracted == "first page\nsecond page"
