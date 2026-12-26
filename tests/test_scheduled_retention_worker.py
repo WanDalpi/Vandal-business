@@ -110,6 +110,8 @@ def test_scheduled_retention_worker_is_least_privilege_and_purges_expired_tenant
             assert audit.has_more is False
     finally:
         with admin_engine.begin() as db:
+            db.execute(text("DELETE FROM conversation_messages WHERE thread_id = :id"), {"id": thread_id})
+            db.execute(text("DELETE FROM conversation_threads WHERE id = :id"), {"id": thread_id})
             db.execute(text("DELETE FROM memberships WHERE company_id = :id"), {"id": company_id})
             db.execute(text("DELETE FROM companies WHERE id = :id"), {"id": company_id})
             db.execute(text("DELETE FROM users WHERE id = :id"), {"id": actor_id})
