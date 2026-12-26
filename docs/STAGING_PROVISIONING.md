@@ -64,7 +64,7 @@ Enter the prompted values directly in Render's protected environment-variable UI
 - `OIDC_ISSUER`, `OIDC_AUDIENCE`, `OIDC_JWKS_URL`, `OIDC_ALLOWED_CLIENT_IDS`: values from the non-production Auth0 API/client configuration;
 - `OPENAI_API_KEY`: a staging-only API key with a bounded project budget (optional until draft-generation testing).
 
-Do not put migration, bootstrap, backup, or retention-worker credentials in the web service. Apply database migrations through a separate reviewed operator workflow, not the web process startup command.
+Do not put migration, bootstrap, backup, or retention-worker credentials in the web service. Apply database migrations through a separate reviewed operator workflow, not the web process startup command. Before the first app deployment, run the reviewed Alembic upgrade from a trusted operator environment using the dedicated migration role; verify the target host/project is the staging database and capture the resulting Alembic revision. Never enable automatic schema migrations during Render startup.
 
 ## 4. Auth0 non-production
 
