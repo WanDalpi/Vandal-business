@@ -1,3 +1,4 @@
+from datetime import timezone
 from uuid import UUID
 
 from fastapi import Depends, HTTPException, status
@@ -19,6 +20,8 @@ ROLE_PERMISSIONS: dict[str, frozenset[str]] = {
         "company:members:read",
         "company:members:manage",
         "company:audit:read",
+        "knowledge:read",
+        "knowledge:manage",
     }),
     "admin": frozenset({
         "draft:generate",
@@ -27,10 +30,13 @@ ROLE_PERMISSIONS: dict[str, frozenset[str]] = {
         "company:members:read",
         "company:members:manage",
         "company:audit:read",
+        "knowledge:read",
+        "knowledge:manage",
     }),
     "employee": frozenset({
         "draft:generate",
         "company:read",
+        "knowledge:read",
     }),
 }
 
@@ -51,11 +57,26 @@ def get_current_user(
     if not isinstance(issuer, str) or not isinstance(subject, str) or not issuer or not subject:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid access token.")
     try:
+        _set_rls_context(db, setting="app.oidc_issuer", value=issuer)
+        _set_rls_context(db, setting="app.oidc_subject", value=subject)
         user = db.scalar(select(User).where(User.issuer == issuer, User.subject == subject))
         if user is None:
             raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Account is not provisioned.")
         if user.status != "active":
             raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Account is disabled.")
+        issued_at = claims.get("iat")
+        if not isinstance(issued_at, (int, float)) or isinstance(issued_at, bool):
+            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid access token.")
+        if user.token_valid_after is not None:
+            cutoff = user.token_valid_after
+            if cutoff.tzinfo is None:
+                cutoff = cutoff.replace(tzinfo=timezone.utc)
+            if float(issued_at) <= cutoff.timestamp():
+                raise HTTPException(
+                    status_code=status.HTTP_401_UNAUTHORIZED,
+                    detail="Access token predates the latest account status change.",
+                    headers={"WWW-Authenticate": "Bearer"},
+                )
         _set_rls_context(db, setting="app.user_id", value=str(user.id))
     except SQLAlchemyError:
         raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="Account authorization is temporarily unavailable.") from None

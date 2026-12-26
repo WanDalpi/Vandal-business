@@ -7,14 +7,16 @@ from sqlalchemy import create_engine, func, select, text, update, delete
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 
-from app.db.models import AuditEvent, Company, Invitation, Membership, User
+from app.db.models import AuditEvent, Company, Invitation, KnowledgeChunk, KnowledgeDocument, Membership, OperatorAuditEvent, User
 
 
-ADMIN_URL = os.getenv("MIGRATION_DATABASE_URL", "").strip()
+ADMIN_URL = os.getenv("PG_ADMIN_URL", "").strip()
+MIGRATION_URL = os.getenv("MIGRATION_DATABASE_URL", "").strip()
 APP_URL = os.getenv("DATABASE_URL", "").strip()
+BOOTSTRAP_URL = os.getenv("BOOTSTRAP_DATABASE_URL", "").strip()
 pytestmark = pytest.mark.skipif(
-    not ADMIN_URL or not APP_URL,
-    reason="PostgreSQL RLS integration test requires MIGRATION_DATABASE_URL and DATABASE_URL.",
+    not ADMIN_URL or not MIGRATION_URL or not APP_URL,
+    reason="PostgreSQL RLS integration test requires PG_ADMIN_URL, MIGRATION_DATABASE_URL, and DATABASE_URL.",
 )
 
 
@@ -32,6 +34,8 @@ def tenant_records():
     invitation_a_id = uuid.uuid4()
     invitation_b_id = uuid.uuid4()
     invitation_admin_id = uuid.uuid4()
+    knowledge_doc_a_id = uuid.uuid4()
+    knowledge_doc_b_id = uuid.uuid4()
 
     with Session(admin_engine) as db:
         company_a = Company(
@@ -87,6 +91,29 @@ def tenant_records():
                 token_hash="c" * 64, expires_at=datetime.now(timezone.utc) + timedelta(days=2),
             ),
         ])
+        db.add_all([
+            KnowledgeDocument(
+                id=knowledge_doc_a_id, company_id=company_a_id,
+                created_by_user_id=user_a_id, title="Tenant A knowledge",
+            ),
+            KnowledgeDocument(
+                id=knowledge_doc_b_id, company_id=company_b_id,
+                created_by_user_id=user_b_id, title="Tenant B knowledge",
+            ),
+        ])
+        db.flush()
+        db.add_all([
+            KnowledgeChunk(
+                company_id=company_a_id, document_id=knowledge_doc_a_id,
+                chunk_index=0, content="Private A facts", language="en",
+                embedding=[0.01] * 1536,
+            ),
+            KnowledgeChunk(
+                company_id=company_b_id, document_id=knowledge_doc_b_id,
+                chunk_index=0, content="Private B facts", language="en",
+                embedding=[0.02] * 1536,
+            ),
+        ])
         db.commit()
 
     yield {
@@ -101,9 +128,16 @@ def tenant_records():
         "invitation_a": invitation_a_id,
         "invitation_b": invitation_b_id,
         "invitation_admin": invitation_admin_id,
+        "knowledge_doc_a": knowledge_doc_a_id,
+        "knowledge_doc_b": knowledge_doc_b_id,
     }
 
     with Session(admin_engine) as db:
+        db.execute(text("ALTER TABLE operator_audit_events DISABLE TRIGGER operator_audit_events_append_only"))
+        db.execute(OperatorAuditEvent.__table__.delete().where(OperatorAuditEvent.target_user_id.in_([user_a_id, user_b_id, coworker_id, admin_id])))
+        db.execute(text("ALTER TABLE operator_audit_events ENABLE TRIGGER operator_audit_events_append_only"))
+        db.execute(KnowledgeChunk.__table__.delete().where(KnowledgeChunk.company_id.in_([company_a_id, company_b_id])))
+        db.execute(KnowledgeDocument.__table__.delete().where(KnowledgeDocument.company_id.in_([company_a_id, company_b_id])))
         db.execute(Invitation.__table__.delete().where(Invitation.company_id.in_([company_a_id, company_b_id])))
         db.execute(AuditEvent.__table__.delete().where(AuditEvent.company_id.in_([company_a_id, company_b_id])))
         db.execute(
@@ -177,9 +211,9 @@ def test_rls_company_context_limits_roster_and_blocks_cross_tenant_writes(tenant
         assert foreign_company is None
 
         result = db.execute(
-            update(Company)
-            .where(Company.id == tenant_records["company_b"])
-            .values(company_name="Compromised")
+            update(Membership)
+            .where(Membership.company_id == tenant_records["company_b"])
+            .values(is_active=False)
         )
         assert result.rowcount == 0
         db.rollback()
@@ -210,7 +244,7 @@ def test_rls_rejects_insert_outside_selected_tenant(tenant_records):
     engine.dispose()
 
 
-def test_audit_events_are_tenant_scoped_and_append_only(tenant_records):
+def test_audit_events_are_tenant_scoped_and_runtime_append_only(tenant_records):
     engine = create_engine(APP_URL)
     with Session(engine) as db:
         _set_context(
@@ -221,17 +255,18 @@ def test_audit_events_are_tenant_scoped_and_append_only(tenant_records):
         visible = db.scalars(select(AuditEvent)).all()
         assert [event.id for event in visible] == [tenant_records["audit_a"]]
 
-        changed = db.execute(
-            update(AuditEvent)
-            .where(AuditEvent.id == tenant_records["audit_a"])
-            .values(event_type="audit.tampered")
-        )
-        assert changed.rowcount == 0
-
-        removed = db.execute(
-            delete(AuditEvent).where(AuditEvent.id == tenant_records["audit_a"])
-        )
-        assert removed.rowcount == 0
+        with pytest.raises(DBAPIError):
+            with db.begin_nested():
+                db.execute(
+                    update(AuditEvent)
+                    .where(AuditEvent.id == tenant_records["audit_a"])
+                    .values(event_type="audit.tampered")
+                )
+        with pytest.raises(DBAPIError):
+            with db.begin_nested():
+                db.execute(
+                    delete(AuditEvent).where(AuditEvent.id == tenant_records["audit_a"])
+                )
         db.rollback()
     engine.dispose()
 
@@ -323,10 +358,11 @@ def test_invitation_update_is_company_scoped_and_delete_is_denied(tenant_records
         )
         assert foreign.rowcount == 0
 
-        removed = db.execute(
-            delete(Invitation).where(Invitation.id == tenant_records["invitation_a"])
-        )
-        assert removed.rowcount == 0
+        with pytest.raises(DBAPIError):
+            with db.begin_nested():
+                db.execute(
+                    delete(Invitation).where(Invitation.id == tenant_records["invitation_a"])
+                )
         db.rollback()
     engine.dispose()
 
@@ -567,5 +603,611 @@ def test_invitation_acceptance_requires_invitee_email_to_match_database_identity
                     accepted_by_user_id=tenant_records["user_b"],
                 )
             )
+        db.rollback()
+    engine.dispose()
+
+
+def test_users_are_hidden_without_context_and_resolved_by_exact_oidc_identity(tenant_records):
+    engine = create_engine(APP_URL)
+    with Session(engine) as db:
+        assert db.scalars(select(User)).all() == []
+        db.execute(select(func.set_config("app.oidc_issuer", "https://issuer.test/", True)))
+        db.execute(
+            select(func.set_config(
+                "app.oidc_subject",
+                f"user-a-{tenant_records['user_a']}",
+                True,
+            ))
+        )
+        visible = db.scalars(select(User)).all()
+        assert len(visible) == 1
+        assert visible[0].id == tenant_records["user_a"]
+        assert db.scalar(
+            select(User).where(User.id == tenant_records["user_b"])
+        ) is None
+        db.rollback()
+    engine.dispose()
+
+
+def test_user_lookup_by_target_id_requires_owner_or_admin_membership(tenant_records):
+    engine = create_engine(APP_URL)
+    with Session(engine) as db:
+        _set_context(
+            db,
+            user_id=tenant_records["user_a"],
+            company_id=tenant_records["company_a"],
+        )
+        db.execute(
+            select(func.set_config(
+                "app.target_user_id",
+                str(tenant_records["coworker"]),
+                True,
+            ))
+        )
+        assert db.scalar(
+            select(User).where(User.id == tenant_records["coworker"])
+        ) is not None
+        db.rollback()
+
+    with Session(engine) as db:
+        _set_context(
+            db,
+            user_id=tenant_records["coworker"],
+            company_id=tenant_records["company_a"],
+        )
+        db.execute(
+            select(func.set_config(
+                "app.target_user_id",
+                str(tenant_records["user_a"]),
+                True,
+            ))
+        )
+        assert db.scalar(
+            select(User).where(User.id == tenant_records["user_a"])
+        ) is None
+        db.rollback()
+    engine.dispose()
+
+
+def test_user_insert_requires_verified_invitation_identity_context(tenant_records):
+    engine = create_engine(APP_URL)
+    new_user_id = uuid.uuid4()
+    with Session(engine) as db:
+        db.execute(select(func.set_config("app.oidc_issuer", "https://issuer.test/", True)))
+        db.execute(select(func.set_config("app.oidc_subject", "new-invited-user", True)))
+        db.execute(select(func.set_config("app.invited_email", "new-invited@example.test", True)))
+        db.add(User(
+            id=new_user_id,
+            issuer="https://issuer.test/",
+            subject="new-invited-user",
+            email="new-invited@example.test",
+            status="active",
+        ))
+        db.commit()
+
+    with Session(engine) as db:
+        db.execute(select(func.set_config("app.oidc_issuer", "https://issuer.test/", True)))
+        db.execute(select(func.set_config("app.oidc_subject", "wrong-email-user", True)))
+        db.execute(select(func.set_config("app.invited_email", "verified@example.test", True)))
+        db.add(User(
+            id=uuid.uuid4(),
+            issuer="https://issuer.test/",
+            subject="wrong-email-user",
+            email="unverified@example.test",
+            status="active",
+        ))
+        with pytest.raises(DBAPIError):
+            db.flush()
+        db.rollback()
+    engine.dispose()
+
+
+def test_user_update_is_self_scoped_and_email_must_match_verified_context(tenant_records):
+    engine = create_engine(APP_URL)
+    with Session(engine) as db:
+        _set_context(db, user_id=tenant_records["user_a"])
+        db.execute(select(func.set_config("app.oidc_issuer", "https://issuer.test/", True)))
+        db.execute(
+            select(func.set_config(
+                "app.oidc_subject",
+                f"user-a-{tenant_records['user_a']}",
+                True,
+            ))
+        )
+        db.execute(select(func.set_config("app.invited_email", "changed@example.test", True)))
+        changed = db.execute(
+            update(User)
+            .where(User.id == tenant_records["user_a"])
+            .values(email="changed@example.test")
+        )
+        assert changed.rowcount == 1
+        db.commit()
+
+    with Session(engine) as db:
+        _set_context(db, user_id=tenant_records["user_a"])
+        db.execute(select(func.set_config("app.oidc_issuer", "https://issuer.test/", True)))
+        db.execute(
+            select(func.set_config(
+                "app.oidc_subject",
+                f"user-a-{tenant_records['user_a']}",
+                True,
+            ))
+        )
+        db.execute(select(func.set_config("app.invited_email", "changed@example.test", True)))
+        other = db.execute(
+            update(User)
+            .where(User.id == tenant_records["user_b"])
+            .values(email="changed@example.test")
+        )
+        assert other.rowcount == 0
+        db.rollback()
+    engine.dispose()
+
+
+def test_user_account_status_is_immutable_to_runtime_role(tenant_records):
+    engine = create_engine(APP_URL)
+    with Session(engine) as db:
+        _set_context(db, user_id=tenant_records["user_a"])
+        db.execute(select(func.set_config("app.oidc_issuer", "https://issuer.test/", True)))
+        db.execute(
+            select(func.set_config(
+                "app.oidc_subject",
+                f"user-a-{tenant_records['user_a']}",
+                True,
+            ))
+        )
+        db.execute(select(func.set_config("app.invited_email", "invitee-a@example.test", True)))
+        with pytest.raises(DBAPIError):
+            db.execute(
+                update(User)
+                .where(User.id == tenant_records["user_a"])
+                .values(status="disabled")
+            )
+        db.rollback()
+    engine.dispose()
+
+
+
+def test_user_token_validity_cutoff_is_immutable_to_runtime_role(tenant_records):
+    engine = create_engine(APP_URL)
+    with Session(engine) as db:
+        _set_context(db, user_id=tenant_records["user_a"])
+        db.execute(select(func.set_config("app.oidc_issuer", "https://issuer.test/", True)))
+        db.execute(
+            select(func.set_config(
+                "app.oidc_subject",
+                f"user-a-{tenant_records['user_a']}",
+                True,
+            ))
+        )
+        db.execute(select(func.set_config("app.invited_email", "invitee-a@example.test", True)))
+        with pytest.raises(DBAPIError):
+            db.execute(
+                update(User)
+                .where(User.id == tenant_records["user_a"])
+                .values(token_valid_after=datetime.now(timezone.utc))
+            )
+        db.rollback()
+    engine.dispose()
+
+
+
+def test_user_delete_is_denied_to_runtime_role(tenant_records):
+    engine = create_engine(APP_URL)
+    with Session(engine) as db:
+        _set_context(db, user_id=tenant_records["user_a"])
+        with pytest.raises(DBAPIError):
+            with db.begin_nested():
+                db.execute(delete(User).where(User.id == tenant_records["user_a"]))
+        db.rollback()
+    engine.dispose()
+
+OPERATOR_URL = os.getenv("OPERATOR_DATABASE_URL", "").strip()
+
+
+def test_operator_role_can_change_account_status_and_write_append_only_audit(tenant_records):
+    assert OPERATOR_URL, "OPERATOR_DATABASE_URL must be configured for PostgreSQL operator tests."
+    engine = create_engine(OPERATOR_URL)
+    changed_at = datetime.now(timezone.utc)
+    with engine.begin() as connection:
+        role = connection.execute(
+            text(
+                """
+                SELECT session_user, r.rolsuper, r.rolbypassrls
+                FROM pg_roles AS r WHERE r.rolname = session_user
+                """
+            )
+        ).mappings().one()
+        assert role["session_user"] == "vandal_operator"
+        assert role["rolsuper"] is False
+        assert role["rolbypassrls"] is True
+
+        previous = connection.execute(
+            text("SELECT status FROM users WHERE id = :user_id FOR UPDATE"),
+            {"user_id": tenant_records["user_a"]},
+        ).scalar_one()
+        assert previous == "active"
+        connection.execute(
+            text(
+                """
+                SELECT
+                    set_config('app.operator_reason_code', 'security_review', true),
+                    set_config('app.operator_reason', 'CI integration test', true)
+                """
+            )
+        )
+        connection.execute(
+            text(
+                """
+                UPDATE users
+                SET status = 'disabled', token_valid_after = :changed_at
+                WHERE id = :user_id
+                """
+            ),
+            {"changed_at": changed_at, "user_id": tenant_records["user_a"]},
+        )
+
+    with engine.begin() as connection:
+        row = connection.execute(
+            text("SELECT status FROM users WHERE id = :user_id"),
+            {"user_id": tenant_records["user_a"]},
+        ).mappings().one()
+        assert row["status"] == "disabled"
+        audit = connection.execute(
+            text("SELECT action, actor_db_role FROM operator_audit_events WHERE target_user_id = :user_id"),
+            {"user_id": tenant_records["user_a"]},
+        ).mappings().one()
+        assert audit["action"] == "account.disabled"
+        assert audit["actor_db_role"] == "vandal_operator"
+
+        with Session(create_engine(ADMIN_URL)) as admin_db:
+            cutoff = admin_db.scalar(
+                select(User.token_valid_after).where(User.id == tenant_records["user_a"])
+            )
+            assert cutoff is not None
+
+        with pytest.raises(DBAPIError):
+            with connection.begin_nested():
+                connection.execute(
+                    text("INSERT INTO operator_audit_events (id, target_user_id, actor_db_role, action, previous_status, new_status, reason_code, reason, occurred_at) VALUES (gen_random_uuid(), :user_id, 'vandal_operator', 'account.disabled', 'active', 'disabled', 'security_review', 'forged', now())"),
+                    {"user_id": tenant_records["user_a"]},
+                )
+        with pytest.raises(DBAPIError):
+            with connection.begin_nested():
+                connection.execute(
+                    text("UPDATE operator_audit_events SET reason = 'tampered' WHERE target_user_id = :user_id"),
+                    {"user_id": tenant_records["user_a"]},
+                )
+        with pytest.raises(DBAPIError):
+            with connection.begin_nested():
+                connection.execute(text("SELECT email FROM users WHERE id = :user_id"), {"user_id": tenant_records["user_a"]})
+        with pytest.raises(DBAPIError):
+            with connection.begin_nested():
+                connection.execute(
+                    text("UPDATE users SET display_name = 'operator-tamper' WHERE id = :user_id"),
+                    {"user_id": tenant_records["user_a"]},
+                )
+        connection.rollback()
+    engine.dispose()
+
+
+def test_application_role_cannot_read_operator_audit_events(tenant_records):
+    engine = create_engine(APP_URL)
+    with Session(engine) as db:
+        with pytest.raises(DBAPIError):
+            db.execute(text("SELECT * FROM operator_audit_events")).all()
+        db.rollback()
+    engine.dispose()
+
+
+def test_operator_status_change_without_reason_context_is_rejected(tenant_records):
+    engine = create_engine(OPERATOR_URL)
+    with engine.connect() as connection:
+        transaction = connection.begin()
+        with pytest.raises(DBAPIError):
+            connection.execute(
+                text(
+                    """
+                    UPDATE users
+                    SET status = 'disabled', token_valid_after = now()
+                    WHERE id = :user_id
+                    """
+                ),
+                {"user_id": tenant_records["user_b"]},
+            )
+        transaction.rollback()
+    engine.dispose()
+
+
+def test_operator_reenable_advances_cutoff_and_records_second_event(tenant_records):
+    assert OPERATOR_URL, "OPERATOR_DATABASE_URL must be configured for PostgreSQL operator tests."
+    engine = create_engine(OPERATOR_URL)
+    first_cutoff = datetime.now(timezone.utc)
+    with engine.begin() as connection:
+        connection.execute(text("SELECT set_config('app.operator_reason_code', 'security_review', true)"))
+        connection.execute(text("SELECT set_config('app.operator_reason', 'disable test', true)"))
+        connection.execute(
+            text("UPDATE users SET status = 'disabled', token_valid_after = :cutoff WHERE id = :user_id"),
+            {"cutoff": first_cutoff, "user_id": tenant_records["user_b"]},
+        )
+    second_cutoff = first_cutoff + timedelta(seconds=2)
+    with engine.begin() as connection:
+        connection.execute(text("SELECT set_config('app.operator_reason_code', 'account_recovery', true)"))
+        connection.execute(text("SELECT set_config('app.operator_reason', 'reenable test', true)"))
+        connection.execute(
+            text("UPDATE users SET status = 'active', token_valid_after = :cutoff WHERE id = :user_id"),
+            {"cutoff": second_cutoff, "user_id": tenant_records["user_b"]},
+        )
+        events = connection.execute(
+            text("SELECT action, previous_status, new_status FROM operator_audit_events WHERE target_user_id = :user_id ORDER BY occurred_at, action"),
+            {"user_id": tenant_records["user_b"]},
+        ).mappings().all()
+        assert [(e["action"], e["previous_status"], e["new_status"]) for e in events] == [
+            ("account.disabled", "active", "disabled"),
+            ("account.enabled", "disabled", "active"),
+        ]
+    with Session(create_engine(ADMIN_URL)) as admin_db:
+        cutoff = admin_db.execute(
+            text("SELECT token_valid_after FROM users WHERE id = :user_id"),
+            {"user_id": tenant_records["user_b"]},
+        ).scalar_one()
+        assert cutoff == second_cutoff
+    engine.dispose()
+
+
+def test_operator_audit_security_definer_uses_restricted_migration_owner_and_safe_search_path():
+    engine = create_engine(ADMIN_URL)
+    with engine.connect() as connection:
+        function = connection.execute(
+            text(
+                """
+                SELECT
+                    p.prosecdef,
+                    p.proconfig,
+                    owner.rolname AS owner_name,
+                    owner.rolsuper,
+                    owner.rolbypassrls
+                FROM pg_proc AS p
+                JOIN pg_roles AS owner ON owner.oid = p.proowner
+                WHERE p.oid = 'public.record_operator_account_change()'::regprocedure
+                """
+            )
+        ).mappings().one()
+    engine.dispose()
+
+    assert function["prosecdef"] is True
+    assert function["owner_name"] == "vandal_migrator"
+    assert function["rolsuper"] is False
+    assert function["rolbypassrls"] is False
+    assert function["proconfig"] == ["search_path=pg_catalog"]
+
+
+def test_operator_audit_is_append_only_even_for_table_owner(tenant_records):
+    admin_engine = create_engine(ADMIN_URL)
+    event = OperatorAuditEvent(
+        id=uuid.uuid4(),
+        target_user_id=tenant_records["user_a"],
+        actor_db_role="test_admin",
+        action="account.disabled",
+        previous_status="active",
+        new_status="disabled",
+        reason_code="security_review",
+        reason="append-only trigger test",
+    )
+    event_id = event.id
+    with Session(admin_engine) as db:
+        db.add(event)
+        db.commit()
+    with admin_engine.connect() as connection:
+        with pytest.raises(DBAPIError):
+            with connection.begin_nested():
+                connection.execute(
+                    text("UPDATE operator_audit_events SET reason = 'tampered' WHERE id = :event_id"),
+                    {"event_id": event_id},
+                )
+        with pytest.raises(DBAPIError):
+            with connection.begin_nested():
+                connection.execute(
+                    text("DELETE FROM operator_audit_events WHERE id = :event_id"),
+                    {"event_id": event_id},
+                )
+    admin_engine.dispose()
+
+def test_migration_role_is_not_a_rls_bypass_and_force_rls_applies(tenant_records):
+    engine = create_engine(MIGRATION_URL)
+    with engine.connect() as connection:
+        privileges = connection.execute(
+            text(
+                """
+                SELECT r.rolsuper, r.rolbypassrls, r.rolinherit,
+                       EXISTS (SELECT 1 FROM pg_auth_members AS m WHERE m.member = r.oid) AS has_role_memberships
+                FROM pg_roles AS r
+                WHERE r.rolname = current_user
+                """
+            )
+        ).one()
+        assert privileges.rolsuper is False
+        assert privileges.rolbypassrls is False
+        assert privileges.rolinherit is False
+        assert privileges.has_role_memberships is False
+        # The migration role owns the tables, so this also proves FORCE ROW LEVEL
+        # SECURITY applies to the owner connection when no transaction context exists.
+        assert connection.execute(text("SELECT count(*) FROM users")).scalar_one() == 0
+        assert connection.execute(text("SELECT count(*) FROM companies")).scalar_one() == 0
+        assert connection.execute(text("SELECT count(*) FROM memberships")).scalar_one() == 0
+        assert connection.execute(text("SELECT count(*) FROM invitations")).scalar_one() == 0
+        assert connection.execute(text("SELECT count(*) FROM audit_events")).scalar_one() == 0
+    engine.dispose()
+
+def test_bootstrap_role_is_non_superuser_and_has_only_one_time_privileges(tenant_records):
+    engine = create_engine(BOOTSTRAP_URL)
+    with engine.connect() as connection:
+        role = connection.execute(
+            text(
+                """
+                SELECT r.rolname, r.rolsuper, r.rolbypassrls, r.rolinherit,
+                       EXISTS (SELECT 1 FROM pg_auth_members AS m WHERE m.member = r.oid) AS has_role_memberships,
+                       has_column_privilege(current_user, 'users', 'id', 'SELECT') AS can_read_user_id,
+                       has_column_privilege(current_user, 'users', 'email', 'SELECT') AS can_read_user_email,
+                       has_table_privilege(current_user, 'users', 'INSERT') AS can_insert_users,
+                       has_table_privilege(current_user, 'companies', 'INSERT') AS can_insert_companies,
+                       has_table_privilege(current_user, 'memberships', 'INSERT') AS can_insert_memberships,
+                       has_table_privilege(current_user, 'audit_events', 'INSERT') AS can_insert_audit,
+                       has_table_privilege(current_user, 'companies', 'SELECT') AS can_read_companies,
+                       has_table_privilege(current_user, 'memberships', 'SELECT') AS can_read_memberships,
+                       has_table_privilege(current_user, 'audit_events', 'SELECT') AS can_read_audit,
+                       has_table_privilege(current_user, 'operator_audit_events', 'SELECT') AS can_read_operator_audit,
+                       has_table_privilege(current_user, 'users', 'UPDATE') AS can_update_users,
+                       has_table_privilege(current_user, 'users', 'DELETE') AS can_delete_users
+                FROM pg_roles AS r
+                WHERE r.rolname = current_user
+                """
+            )
+        ).mappings().one()
+        assert role["rolname"] == "vandal_bootstrap"
+        assert role["rolsuper"] is False
+        assert role["rolbypassrls"] is True
+        assert role["rolinherit"] is False
+        assert role["has_role_memberships"] is False
+        assert role["can_read_user_id"] is True
+        assert role["can_read_user_email"] is False
+        assert role["can_insert_users"] is True
+        assert role["can_insert_companies"] is True
+        assert role["can_insert_memberships"] is True
+        assert role["can_insert_audit"] is True
+        assert role["can_read_companies"] is False
+        assert role["can_read_memberships"] is False
+        assert role["can_read_audit"] is False
+        assert role["can_read_operator_audit"] is False
+        assert role["can_update_users"] is False
+        assert role["can_delete_users"] is False
+    engine.dispose()
+
+
+OPERATOR_URL = os.getenv("OPERATOR_DATABASE_URL", "").strip()
+
+
+
+def test_knowledge_documents_and_chunks_are_isolated_by_company_rls(tenant_records):
+    engine = create_engine(APP_URL)
+    with Session(engine) as db:
+        assert db.scalars(select(KnowledgeDocument)).all() == []
+        assert db.scalars(select(KnowledgeChunk)).all() == []
+
+        _set_context(
+            db,
+            user_id=tenant_records["user_a"],
+            company_id=tenant_records["company_a"],
+        )
+        documents = db.scalars(select(KnowledgeDocument)).all()
+        chunks = db.scalars(select(KnowledgeChunk)).all()
+        assert [item.id for item in documents] == [tenant_records["knowledge_doc_a"]]
+        assert [item.document_id for item in chunks] == [tenant_records["knowledge_doc_a"]]
+        assert chunks[0].content == "Private A facts"
+
+        distance = KnowledgeChunk.embedding.cosine_distance([0.01] * 1536)
+        nearest = db.execute(
+            select(KnowledgeChunk, distance.label("distance"))
+            .where(KnowledgeChunk.company_id == tenant_records["company_a"])
+            .order_by(distance)
+            .limit(1)
+        ).one()
+        assert nearest[0].document_id == tenant_records["knowledge_doc_a"]
+        assert nearest.distance == pytest.approx(0.0, abs=1e-5)
+        db.rollback()
+    engine.dispose()
+
+
+
+def test_archived_knowledge_documents_and_chunks_are_hidden_from_employees(tenant_records):
+    engine = create_engine(APP_URL)
+    with Session(engine) as db:
+        _set_context(db, user_id=tenant_records["user_a"], company_id=tenant_records["company_a"])
+        document = db.scalar(
+            select(KnowledgeDocument).where(KnowledgeDocument.id == tenant_records["knowledge_doc_a"])
+        )
+        assert document is not None
+        document.status = "archived"
+        document.archived_at = datetime.now(timezone.utc)
+        document.archived_by_user_id = tenant_records["user_a"]
+        db.commit()
+
+    with Session(engine) as db:
+        _set_context(db, user_id=tenant_records["coworker"], company_id=tenant_records["company_a"])
+        assert db.scalars(select(KnowledgeDocument)).all() == []
+        assert db.scalars(select(KnowledgeChunk)).all() == []
+        db.rollback()
+
+    with Session(engine) as db:
+        _set_context(db, user_id=tenant_records["user_a"], company_id=tenant_records["company_a"])
+        documents = db.scalars(select(KnowledgeDocument)).all()
+        chunks = db.scalars(select(KnowledgeChunk)).all()
+        assert [item.id for item in documents] == [tenant_records["knowledge_doc_a"]]
+        assert [item.document_id for item in chunks] == [tenant_records["knowledge_doc_a"]]
+        document = documents[0]
+        document.status = "active"
+        document.archived_at = None
+        document.archived_by_user_id = None
+        db.commit()
+    engine.dispose()
+
+
+def test_employee_cannot_update_knowledge_document_lifecycle(tenant_records):
+    engine = create_engine(APP_URL)
+    with Session(engine) as db:
+        _set_context(db, user_id=tenant_records["coworker"], company_id=tenant_records["company_a"])
+        result = db.execute(
+            update(KnowledgeDocument)
+            .where(KnowledgeDocument.id == tenant_records["knowledge_doc_a"])
+            .values(
+                status="archived",
+                archived_at=datetime.now(timezone.utc),
+                archived_by_user_id=tenant_records["coworker"],
+            )
+        )
+        assert result.rowcount == 0
+        db.rollback()
+    engine.dispose()
+
+
+def test_knowledge_document_insert_requires_admin_membership_and_selected_tenant(tenant_records):
+    engine = create_engine(APP_URL)
+    with Session(engine) as db:
+        _set_context(
+            db,
+            user_id=tenant_records["user_a"],
+            company_id=tenant_records["company_b"],
+        )
+        db.add(
+            KnowledgeDocument(
+                id=uuid.uuid4(),
+                company_id=tenant_records["company_b"],
+                created_by_user_id=tenant_records["user_a"],
+                title="Cross-tenant attempt",
+            )
+        )
+        with pytest.raises(DBAPIError):
+            db.flush()
+        db.rollback()
+    engine.dispose()
+
+
+
+def test_archived_knowledge_document_requires_complete_archive_metadata(tenant_records):
+    engine = create_engine(ADMIN_URL)
+    with Session(engine) as db:
+        db.add(
+            KnowledgeDocument(
+                company_id=tenant_records["company_a"],
+                created_by_user_id=tenant_records["user_a"],
+                title="Invalid archived document",
+                source_type="manual_text",
+                status="archived",
+                archived_at=None,
+                archived_by_user_id=None,
+            )
+        )
+        with pytest.raises(DBAPIError):
+            db.flush()
         db.rollback()
     engine.dispose()
