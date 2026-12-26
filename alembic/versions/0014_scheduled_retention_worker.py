@@ -38,6 +38,18 @@ def upgrade() -> None:
     """)
     op.execute("REVOKE ALL ON TABLE public.retention_worker_audit FROM PUBLIC")
     op.execute("""
+        DO $revoke$
+        BEGIN
+            IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'vandal_app') THEN
+                REVOKE ALL ON TABLE public.retention_worker_audit FROM vandal_app;
+            END IF;
+            IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'vandal_retention_worker') THEN
+                REVOKE ALL ON TABLE public.retention_worker_audit FROM vandal_retention_worker;
+            END IF;
+        END
+        $revoke$
+    """)
+    op.execute("""
         CREATE FUNCTION public.run_scheduled_conversation_retention(
             p_batch_size integer DEFAULT 100
         )
@@ -88,6 +100,7 @@ def upgrade() -> None:
             LOOP
                 IF item.actor_id IS NULL THEN
                     companies_without_admin := companies_without_admin + 1;
+                    has_more_total := true;
                     CONTINUE;
                 END IF;
 
