@@ -71,3 +71,17 @@ A DBA must provision the vector extension before applying the migration. The app
 - Keep file uploads disabled until the scanner is reachable and healthy. The API intentionally returns 503 when scanner configuration or connectivity is missing.
 - Before enabling uploads in staging, verify a clean sample is accepted and the standard EICAR antivirus test file is rejected. Do not use a real malware sample.
 - Do not use production files or production credentials in staging. Database-backed file content remains subject to tenant RLS and Owner/Admin download permissions.
+
+
+## Conversation history (separate from company knowledge)
+
+- Conversation threads and messages are stored in separate tenant-scoped tables; they are not company knowledge documents and are never indexed into RAG.
+- Owner/Admin can read all non-expired conversations in their company. Employees can read only threads they created.
+- Messages are append-only for the application role. Customer and assistant content is treated as untrusted context when included in a later draft prompt.
+- CONVERSATION_RETENTION_DAYS accepts 1–365 and defaults to 30. Expired conversations are hidden by both API filters and forced PostgreSQL RLS.
+- Important staging limitation: expiration currently restricts access but does not physically purge expired rows. A separate retention/deletion worker and owner-controlled deletion workflow must be completed and tested before production use. Do not treat this history module as production-ready until that work is complete.
+
+
+## Separation from conversation history and business memory
+
+Conversation messages, approved conversation summaries, and business-memory facts are separate from knowledge documents and are never indexed into the document vector-search/RAG collection. Draft generation receives approved summaries and facts through a separate, tenant-scoped path; summaries are continuity context only, while approved facts are secondary reference data. The verified company profile remains primary, and conflicts must be flagged for operator review.

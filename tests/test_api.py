@@ -1954,3 +1954,235 @@ def test_draft_reply_uses_retrieved_company_knowledge(monkeypatch):
     assert response.json()["knowledge_sources"][0]["document_id"] == source.document_id
     assert response.json()["requires_human_approval"] is True
     assert response.json()["sent"] is False
+
+
+def test_draft_reply_persists_and_reuses_tenant_scoped_conversation_history(monkeypatch):
+    from app.schemas.employee import EmployeeDraft
+
+    monkeypatch.setenv("OPENAI_API_KEY", "test-key")
+    captured_histories = []
+
+    monkeypatch.setattr("app.main.retrieve_knowledge", lambda *args, **kwargs: [])
+
+    def fake_draft(**kwargs):
+        captured_histories.append(kwargs.get("conversation_history", []))
+        return EmployeeDraft(
+            understanding="Customer asks about an appointment.",
+            suggested_reply="We will confirm the appointment.",
+            operator_note="Review the schedule.",
+            missing_information=[],
+            risk_flags=[],
+        )
+
+    monkeypatch.setattr("app.main.create_employee_draft", fake_draft)
+
+    first = request(
+        "POST",
+        "/api/draft-reply",
+        json={"customer_message": "Can I book Tuesday?"},
+    )
+    assert first.status_code == 200
+    conversation_id = first.json()["conversation_id"]
+    assert conversation_id
+    assert captured_histories[0] == []
+
+    second = request(
+        "POST",
+        "/api/draft-reply",
+        json={
+            "customer_message": "What about Wednesday instead?",
+            "conversation_id": conversation_id,
+        },
+    )
+    assert second.status_code == 200
+    assert second.json()["conversation_id"] == conversation_id
+    assert len(captured_histories[1]) == 2
+    assert captured_histories[1][0]["role"] == "customer"
+    assert captured_histories[1][0]["content"] == "Can I book Tuesday?"
+
+    listing = request("GET", f"/api/companies/{TEST_COMPANY_ID}/conversations")
+    assert listing.status_code == 200
+    assert len(listing.json()) == 1
+    assert listing.json()[0]["message_count"] == 4
+
+    detail = request(
+        "GET",
+        f"/api/companies/{TEST_COMPANY_ID}/conversations/{conversation_id}",
+    )
+    assert detail.status_code == 200
+    assert [item["sender_type"] for item in detail.json()["messages"]] == [
+        "customer", "assistant", "customer", "assistant"
+    ]
+
+
+def test_employee_cannot_read_another_members_conversation(monkeypatch):
+    from uuid import uuid4
+    from app.db.models import User, Membership
+    from app.schemas.employee import EmployeeDraft
+
+    monkeypatch.setenv("OPENAI_API_KEY", "test-key")
+    monkeypatch.setattr("app.main.retrieve_knowledge", lambda *args, **kwargs: [])
+    monkeypatch.setattr(
+        "app.main.create_employee_draft",
+        lambda **kwargs: EmployeeDraft(
+            understanding="Private inquiry.",
+            suggested_reply="We will follow up.",
+            operator_note="Review privately.",
+            missing_information=[],
+            risk_flags=[],
+        ),
+    )
+    employee_id = uuid4()
+    with TEST_SESSION_FACTORY() as db:
+        db.add(User(issuer=TEST_ISSUER, subject="auth0|conversation-employee", status="active", id=employee_id))
+        db.add(Membership(user_id=employee_id, company_id=TEST_COMPANY_ID, role="employee", is_active=True))
+        db.commit()
+
+    owner_turn = request(
+        "POST",
+        "/api/draft-reply",
+        json={"customer_message": "Private owner inquiry"},
+    )
+    conversation_id = owner_turn.json()["conversation_id"]
+    employee_token = make_token(sub="auth0|conversation-employee")
+    hidden = request(
+        "GET",
+        f"/api/companies/{TEST_COMPANY_ID}/conversations/{conversation_id}",
+        token=employee_token,
+    )
+    assert hidden.status_code == 404
+    listing = request(
+        "GET",
+        f"/api/companies/{TEST_COMPANY_ID}/conversations",
+        token=employee_token,
+    )
+    assert listing.status_code == 200
+    assert listing.json() == []
+
+
+def test_business_memory_requires_human_review_and_preserves_provenance(monkeypatch):
+    from app.schemas.employee import EmployeeDraft
+    from app.db.models import User, Membership
+    from uuid import uuid4
+
+    monkeypatch.setenv("OPENAI_API_KEY", "test-key")
+    monkeypatch.setattr("app.main.retrieve_knowledge", lambda *args, **kwargs: [])
+    monkeypatch.setattr("app.routers.memory.create_conversation_summary", lambda messages: "Customer asked about the service; availability remains unconfirmed.")
+    captured = {}
+
+    def fake_draft(**kwargs):
+        captured.update(kwargs)
+        return EmployeeDraft(
+            understanding="Customer asks about service availability.",
+            suggested_reply="We will confirm availability.",
+            operator_note="Check the schedule.",
+            missing_information=["Exact availability"],
+            risk_flags=[],
+        )
+
+    monkeypatch.setattr("app.main.create_employee_draft", fake_draft)
+
+    first = request("POST", "/api/draft-reply", json={"customer_message": "Can you do the work next week?"})
+    assert first.status_code == 200
+    conversation_id = first.json()["conversation_id"]
+    detail = request("GET", f"/api/companies/{TEST_COMPANY_ID}/conversations/{conversation_id}")
+    source_ids = [message["message_id"] for message in detail.json()["messages"]]
+
+    summary_response = request(
+        "POST",
+        f"/api/companies/{TEST_COMPANY_ID}/conversations/{conversation_id}/summaries/generate",
+    )
+    assert summary_response.status_code == 201
+    summary_id = summary_response.json()["summary_id"]
+    assert summary_response.json()["status"] == "pending_review"
+    assert summary_response.json()["source_message_ids"] == source_ids
+
+    fact_response = request(
+        "POST",
+        f"/api/companies/{TEST_COMPANY_ID}/memory/facts",
+        json={
+            "fact_text": "The company offers furniture assembly in Berlin.",
+            "category": "service",
+            "scope": "Berlin service area",
+            "source_conversation_id": conversation_id,
+            "source_message_ids": source_ids,
+        },
+    )
+    assert fact_response.status_code == 201
+    fact_id = fact_response.json()["fact_id"]
+    assert fact_response.json()["status"] == "pending_review"
+    assert fact_response.json()["source_message_ids"] == source_ids
+
+    pending = request("GET", f"/api/companies/{TEST_COMPANY_ID}/memory/facts")
+    assert pending.status_code == 200
+    assert any(item["fact_id"] == fact_id and item["status"] == "pending_review" for item in pending.json())
+
+    approved_summary = request(
+        "POST",
+        f"/api/companies/{TEST_COMPANY_ID}/conversations/{conversation_id}/summaries/{summary_id}/review",
+        json={"status": "approved"},
+    )
+    assert approved_summary.status_code == 200
+    assert approved_summary.json()["status"] == "approved"
+
+    approved_fact = request(
+        "POST",
+        f"/api/companies/{TEST_COMPANY_ID}/memory/facts/{fact_id}/review",
+        json={"status": "approved"},
+    )
+    assert approved_fact.status_code == 200
+    assert approved_fact.json()["status"] == "approved"
+
+    employee_id = uuid4()
+    with TEST_SESSION_FACTORY() as db:
+        db.add(User(issuer=TEST_ISSUER, subject="auth0|memory-employee", status="active", id=employee_id))
+        db.add(Membership(user_id=employee_id, company_id=TEST_COMPANY_ID, role="employee", is_active=True))
+        db.commit()
+    employee_token = make_token(sub="auth0|memory-employee")
+    employee_facts = request(
+        "GET", f"/api/companies/{TEST_COMPANY_ID}/memory/facts", token=employee_token
+    )
+    assert employee_facts.status_code == 200
+    assert all(item["status"] == "approved" for item in employee_facts.json())
+    assert any(item["fact_id"] == fact_id for item in employee_facts.json())
+
+    second_fact = request(
+        "POST",
+        f"/api/companies/{TEST_COMPANY_ID}/memory/facts",
+        json={
+            "fact_text": "The company provides furniture assembly and installation.",
+            "category": "service",
+            "scope": "Berlin service area",
+            "source_conversation_id": conversation_id,
+            "source_message_ids": source_ids,
+            "supersedes_fact_id": fact_id,
+        },
+    )
+    assert second_fact.status_code == 201
+    second_id = second_fact.json()["fact_id"]
+    employee_facts = request(
+        "GET", f"/api/companies/{TEST_COMPANY_ID}/memory/facts", token=employee_token
+    )
+    assert all(item["fact_id"] != second_id for item in employee_facts.json())
+
+    approved_second = request(
+        "POST",
+        f"/api/companies/{TEST_COMPANY_ID}/memory/facts/{second_id}/review",
+        json={"status": "approved"},
+    )
+    assert approved_second.status_code == 200
+    assert approved_second.json()["status"] == "approved"
+    owner_facts = request("GET", f"/api/companies/{TEST_COMPANY_ID}/memory/facts")
+    statuses = {item["fact_id"]: item["status"] for item in owner_facts.json()}
+    assert statuses[fact_id] == "superseded"
+    assert statuses[second_id] == "approved"
+
+    continued = request(
+        "POST",
+        "/api/draft-reply",
+        json={"customer_message": "Can you confirm the service?", "conversation_id": conversation_id},
+    )
+    assert continued.status_code == 200
+    assert captured["conversation_summary"] == "Customer asked about the service; availability remains unconfirmed."
+    assert any(item["fact_id"] == second_id for item in captured["approved_memory_facts"])
+    assert continued.json()["business_memory_facts"][0]["fact_id"] == second_id
