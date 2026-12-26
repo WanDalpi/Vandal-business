@@ -7,7 +7,7 @@ from sqlalchemy import create_engine, func, select, text, update, delete
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 
-from app.db.models import AuditEvent, Company, Invitation, KnowledgeChunk, KnowledgeDocument, KnowledgeDocumentFile, KnowledgeDocumentVersion, Membership, OperatorAuditEvent, User
+from app.db.models import AuditEvent, Company, ConversationMessage, ConversationThread, Invitation, KnowledgeChunk, KnowledgeDocument, KnowledgeDocumentFile, KnowledgeDocumentVersion, Membership, OperatorAuditEvent, User
 
 
 ADMIN_URL = os.getenv("PG_ADMIN_URL", "").strip()
@@ -1430,3 +1430,141 @@ def test_archived_knowledge_document_requires_complete_archive_metadata(tenant_r
             db.flush()
         db.rollback()
     engine.dispose()
+
+
+
+def test_conversation_history_is_scoped_by_tenant_and_employee_creator(tenant_records):
+    admin_engine = create_engine(ADMIN_URL)
+    app_engine = create_engine(APP_URL)
+    now = datetime.now(timezone.utc)
+    owner_thread = uuid.uuid4()
+    employee_thread = uuid.uuid4()
+    foreign_thread = uuid.uuid4()
+    expired_thread = uuid.uuid4()
+    with Session(admin_engine) as db:
+        db.add_all([
+            ConversationThread(
+                id=owner_thread, company_id=tenant_records["company_a"],
+                created_by_user_id=tenant_records["user_a"], title="Owner conversation",
+                created_at=now, expires_at=now + timedelta(days=30),
+            ),
+            ConversationThread(
+                id=employee_thread, company_id=tenant_records["company_a"],
+                created_by_user_id=tenant_records["coworker"], title="Employee conversation",
+                created_at=now, expires_at=now + timedelta(days=30),
+            ),
+            ConversationThread(
+                id=foreign_thread, company_id=tenant_records["company_b"],
+                created_by_user_id=tenant_records["user_b"], title="Foreign conversation",
+                created_at=now, expires_at=now + timedelta(days=30),
+            ),
+            ConversationThread(
+                id=expired_thread, company_id=tenant_records["company_a"],
+                created_by_user_id=tenant_records["user_a"], title="Expired conversation",
+                created_at=now - timedelta(days=31), expires_at=now - timedelta(days=1),
+            ),
+        ])
+        db.flush()
+        db.add_all([
+            ConversationMessage(
+                company_id=tenant_records["company_a"], thread_id=owner_thread,
+                actor_user_id=tenant_records["user_a"], sender_type="customer",
+                sequence_number=1, content="Private owner conversation",
+            ),
+            ConversationMessage(
+                company_id=tenant_records["company_a"], thread_id=employee_thread,
+                actor_user_id=tenant_records["coworker"], sender_type="customer",
+                sequence_number=1, content="Private employee conversation",
+            ),
+            ConversationMessage(
+                company_id=tenant_records["company_b"], thread_id=foreign_thread,
+                actor_user_id=tenant_records["user_b"], sender_type="customer",
+                sequence_number=1, content="Private tenant B conversation",
+            ),
+        ])
+        db.commit()
+
+    try:
+        with Session(app_engine) as db:
+            _set_context(db, user_id=tenant_records["user_a"], company_id=tenant_records["company_a"])
+            visible = db.scalars(select(ConversationThread).order_by(ConversationThread.id)).all()
+            assert {item.id for item in visible} == {owner_thread, employee_thread}
+            assert expired_thread not in {item.id for item in visible}
+            db.rollback()
+
+        with Session(app_engine) as db:
+            _set_context(db, user_id=tenant_records["coworker"], company_id=tenant_records["company_a"])
+            visible = db.scalars(select(ConversationThread)).all()
+            assert [item.id for item in visible] == [employee_thread]
+            messages = db.scalars(select(ConversationMessage)).all()
+            assert [item.content for item in messages] == ["Private employee conversation"]
+            db.rollback()
+
+        with Session(app_engine) as db:
+            _set_context(db, user_id=tenant_records["admin"], company_id=tenant_records["company_a"])
+            visible = db.scalars(select(ConversationThread)).all()
+            assert {item.id for item in visible} == {owner_thread, employee_thread}
+            assert expired_thread not in {item.id for item in visible}
+            assert db.scalars(
+                select(ConversationThread).where(ConversationThread.company_id == tenant_records["company_b"])
+            ).all() == []
+            with pytest.raises(DBAPIError):
+                db.execute(
+                    update(ConversationMessage)
+                    .where(ConversationMessage.thread_id == owner_thread)
+                    .values(content="tampered")
+                )
+            db.rollback()
+
+        with Session(app_engine) as db:
+            _set_context(db, user_id=tenant_records["user_b"], company_id=tenant_records["company_b"])
+            visible = db.scalars(select(ConversationThread)).all()
+            assert [item.id for item in visible] == [foreign_thread]
+            db.rollback()
+
+        # Deactivating a membership immediately removes direct RLS visibility,
+        # even if a stale caller supplies the previous company context.
+        with Session(admin_engine) as db:
+            db.execute(
+                update(Membership)
+                .where(
+                    Membership.user_id == tenant_records["coworker"],
+                    Membership.company_id == tenant_records["company_a"],
+                )
+                .values(is_active=False)
+            )
+            db.commit()
+        with Session(app_engine) as db:
+            _set_context(db, user_id=tenant_records["coworker"], company_id=tenant_records["company_a"])
+            assert db.scalars(select(ConversationThread)).all() == []
+            db.rollback()
+
+        # The database policy rejects a caller that tries to retain a thread
+        # beyond the one-year maximum even if it bypasses the application API.
+        with Session(app_engine) as db:
+            _set_context(db, user_id=tenant_records["user_a"], company_id=tenant_records["company_a"])
+            db.add(
+                ConversationThread(
+                    id=uuid.uuid4(), company_id=tenant_records["company_a"],
+                    created_by_user_id=tenant_records["user_a"], title="Over-retention attempt",
+                    created_at=now, expires_at=now + timedelta(days=366),
+                )
+            )
+            with pytest.raises(DBAPIError):
+                db.flush()
+            db.rollback()
+    finally:
+        with Session(admin_engine) as db:
+            db.execute(
+                ConversationMessage.__table__.delete().where(
+                    ConversationMessage.thread_id.in_([owner_thread, employee_thread, foreign_thread, expired_thread])
+                )
+            )
+            db.execute(
+                ConversationThread.__table__.delete().where(
+                    ConversationThread.id.in_([owner_thread, employee_thread, foreign_thread, expired_thread])
+                )
+            )
+            db.commit()
+        admin_engine.dispose()
+        app_engine.dispose()
