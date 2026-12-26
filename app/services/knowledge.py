@@ -108,6 +108,7 @@ def retrieve_knowledge(
             KnowledgeChunk.company_id == company_id,
             KnowledgeDocument.company_id == company_id,
             KnowledgeDocument.status == "active",
+            KnowledgeChunk.version_number == KnowledgeDocument.current_version_number,
         )
     )
     if not active_chunk_count:
@@ -122,6 +123,7 @@ def retrieve_knowledge(
             KnowledgeChunk.company_id == company_id,
             KnowledgeDocument.company_id == company_id,
             KnowledgeDocument.status == "active",
+            KnowledgeChunk.version_number == KnowledgeDocument.current_version_number,
         )
         .order_by(distance)
         .limit(max(1, min(limit, 10)))
