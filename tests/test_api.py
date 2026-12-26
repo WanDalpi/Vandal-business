@@ -436,6 +436,8 @@ def test_api_marks_generated_draft_as_pending_human_approval(monkeypatch):
     assert response.status_code == 200
     assert response.json()["requires_human_approval"] is True
     assert response.json()["sent"] is False
+    assert response.json()["decision_quality_review"]["passed"] is True
+    assert response.json()["answer_quality_review"]["passed"] is True
     assert response.json()["missing_information"] == ["Konkretes Datum"]
     assert response.headers["cache-control"] == "no-store"
     assert response.headers["x-content-type-options"] == "nosniff"
