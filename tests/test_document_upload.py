@@ -172,4 +172,4 @@ def test_pdf_page_text_is_separated_by_real_newlines(monkeypatch):
     _filename, _media_type, extracted = document_upload.validate_and_extract(
         "pages.pdf", "application/pdf", b"%PDF-1.4 synthetic fixture"
     )
-    assert extracted == "first page\\nsecond page"
+    assert extracted == "first page\nsecond page"
