@@ -150,7 +150,7 @@ class KnowledgeDocument(Base):
         CheckConstraint("status IN ('active', 'archived')", name="ck_knowledge_documents_status"),
         CheckConstraint(
             "(status = 'active' AND archived_at IS NULL AND archived_by_user_id IS NULL) "
-            "OR status = 'archived'",
+            "OR (status = 'archived' AND archived_at IS NOT NULL AND archived_by_user_id IS NOT NULL)",
             name="ck_knowledge_documents_archive_metadata",
         ),
         CheckConstraint("current_version_number > 0", name="ck_knowledge_documents_current_version"),
