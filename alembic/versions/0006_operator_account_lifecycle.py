@@ -116,7 +116,7 @@ def upgrade() -> None:
         RETURNS trigger
         LANGUAGE plpgsql
         SECURITY DEFINER
-        SET search_path = pg_catalog, public
+        SET search_path = pg_catalog
         AS $$
         DECLARE
             reason_code_value text;

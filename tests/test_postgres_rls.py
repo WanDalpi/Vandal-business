@@ -926,6 +926,33 @@ def test_operator_reenable_advances_cutoff_and_records_second_event(tenant_recor
     engine.dispose()
 
 
+def test_operator_audit_security_definer_uses_restricted_migration_owner_and_safe_search_path():
+    engine = create_engine(ADMIN_URL)
+    with engine.connect() as connection:
+        function = connection.execute(
+            text(
+                """
+                SELECT
+                    p.prosecdef,
+                    p.proconfig,
+                    owner.rolname AS owner_name,
+                    owner.rolsuper,
+                    owner.rolbypassrls
+                FROM pg_proc AS p
+                JOIN pg_roles AS owner ON owner.oid = p.proowner
+                WHERE p.oid = 'public.record_operator_account_change()'::regprocedure
+                """
+            )
+        ).mappings().one()
+    engine.dispose()
+
+    assert function["prosecdef"] is True
+    assert function["owner_name"] == "vandal_migrator"
+    assert function["rolsuper"] is False
+    assert function["rolbypassrls"] is False
+    assert function["proconfig"] == ["search_path=pg_catalog"]
+
+
 def test_operator_audit_is_append_only_even_for_table_owner(tenant_records):
     admin_engine = create_engine(ADMIN_URL)
     event = OperatorAuditEvent(
