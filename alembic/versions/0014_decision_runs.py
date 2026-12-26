@@ -30,6 +30,7 @@ def upgrade() -> None:
         sa.Column("updated_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.func.now()),
         sa.Column("expires_at", sa.DateTime(timezone=True), nullable=False),
         sa.CheckConstraint("status IN ('pending_review', 'approved', 'rejected', 'needs_info')", name="ck_decision_runs_status"),
+        sa.CheckConstraint("task_type IN ('complaint', 'inquiry', 'order', 'document', 'employee_issue', 'appointment', 'other')", name="ck_decision_runs_task_type"),
         sa.CheckConstraint("confidence >= 0 AND confidence <= 1", name="ck_decision_runs_confidence"),
         sa.CheckConstraint("length(procedure_code) BETWEEN 1 AND 120", name="ck_decision_runs_procedure"),
         sa.CheckConstraint("operator_decision IS NULL OR length(operator_decision) <= 1000", name="ck_decision_runs_operator_decision"),
