@@ -36,7 +36,7 @@ def upgrade() -> None:
         "ck_knowledge_documents_archive_metadata",
         "knowledge_documents",
         "(status = 'active' AND archived_at IS NULL AND archived_by_user_id IS NULL) "
-        "OR status = 'archived'",
+        "OR (status = 'archived' AND archived_at IS NOT NULL AND archived_by_user_id IS NOT NULL)",
     )
     op.create_index(
         "ix_knowledge_documents_company_status_created",

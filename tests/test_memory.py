@@ -70,3 +70,17 @@ def test_memory_fact_dates_require_timezone(monkeypatch):
         valid_from=datetime(2026, 12, 25, tzinfo=timezone.utc),
     )
     assert payload.valid_from.tzinfo is not None
+
+
+
+def test_retention_purge_route_is_registered_exactly_once():
+    from app.routers.memory import router
+
+    matching = [
+        route
+        for route in router.routes
+        if getattr(route, "path", None)
+        == "/api/companies/{company_id}/conversations/purge-expired"
+        and "POST" in getattr(route, "methods", set())
+    ]
+    assert len(matching) == 1
