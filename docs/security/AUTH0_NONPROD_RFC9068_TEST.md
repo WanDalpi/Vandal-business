@@ -44,8 +44,9 @@ access tokens, private keys, or authorization headers in repository files or log
 1. Confirm the API profile is RFC 9068 and signing algorithm is RS256.
 2. Confirm the M2M application is authorized for this API through per-app access.
 3. Populate the GitHub environment variables and secrets above.
-4. Run **Actions → auth0-nonprod-validation → Run workflow** on
-   `security/live-auth0-rfc9068-validation`.
+4. After PR #78 is merged, run **Actions → auth0-nonprod-validation → Run workflow**
+   on the default `main` branch. The workflow is manual-only and must be present on
+   the default branch before GitHub can dispatch it.
 5. Require a real pass. A skipped test is not a pass.
 
 The workflow starts a disposable Redis 7 service because the hardened verifier
