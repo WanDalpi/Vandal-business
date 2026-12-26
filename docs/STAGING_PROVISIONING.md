@@ -37,15 +37,19 @@ After provisioning, verify the connected session reports TLS in `pg_stat_ssl`. R
 
 ## 2. Upstash Redis
 
-Create a **new Redis database** in Frankfurt for staging. Do not reuse another app's or production's database.
+Create a **new, paid (non-Free) Redis database** in Frankfurt dedicated to staging. Never reuse another app's or production's database. The paid tier is selected to avoid the Free-tier inactivity lifecycle and to obtain the provider's paid-tier redundancy. Confirm current plan features and costs in the Upstash console before provisioning.
 
-- Enable TLS and use the `rediss://` endpoint.
-- Keep certificate and hostname verification enabled.
-- Set `maxmemory-policy=noeviction`.
-- Enable a persistence mode supported by the selected plan and verify the actual provider settings.
-- Use a dedicated credential with only the commands required by the app and validation. If the managed plan does not expose persistence inspection, retain provider-console evidence; do not grant broad administrative ACLs.
+**The provider-specific durability contract is not Redis OSS AOF/RDB.** Upstash documents durable storage as always enabled: writes are stored in memory and block storage, with paid-tier redundancy. Its eviction control is separate from Redis OSS `maxmemory-policy`: keep Upstash **Eviction disabled**. When the database reaches its storage limit, writes should be rejected rather than old keys being deleted. Do not attempt to configure `appendonly`, `save`, `CONFIG GET`, or require `INFO persistence` as proof of Upstash durability.
 
-Set the Render `REDIS_URL` secret and GitHub Environment `STAGING_REDIS_URL` independently. The app uses Redis for distributed rate limiting and intentionally fails closed when Redis is unavailable.
+- Use the Upstash TCP endpoint with a `rediss://default:<TOKEN>@<HOST>:<PORT>/0` URL. TLS is enabled by Upstash and cannot be disabled; the application must still verify the certificate chain and hostname.
+- Keep **Eviction disabled** in the Upstash console. This preserves keys in durable storage; ordinary key TTL expiry (the rate-limit window is 60 seconds) remains intentional.
+- Enable **daily backups** on the paid plan. Record the actual backup retention shown in the console; do not assume a retention period from the plan name.
+- Use a dedicated database token and least-privilege ACLs for the application's required commands (including `EVAL`/Lua, `INCR`, `PTTL`, and `PEXPIRE`). Do not grant `CONFIG` or broad administrative commands to the app.
+- Before setting the GitHub Environment variable `STAGING_REDIS_DURABILITY_ATTESTED=true`, an operator must verify and record: database identity/Frankfurt region, paid non-Free plan, Durable Storage active (provider-managed), Eviction disabled, daily backups enabled, and the displayed backup retention. The variable is an operator attestation, not a programmatic proof of provider internals.
+
+Upstash references: [Durable Storage](https://upstash.com/docs/redis/features/durability), [Eviction](https://upstash.com/docs/redis/features/eviction), [TLS and client connection](https://upstash.com/docs/redis/howto/connect-client), [Production checklist and backups](https://upstash.com/docs/redis/help/production-checklist).
+
+Set the Render `REDIS_URL` secret and GitHub Environment secret `STAGING_REDIS_URL` independently. Redis is used only for shared rate-limit counters in the current application; PostgreSQL remains the source of truth for business and tenant data. The counters expire after 60 seconds. The API intentionally fails closed with HTTP 503 when Redis is unavailable.
 
 ## 3. Render Web Service
 
