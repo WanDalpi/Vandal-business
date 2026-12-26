@@ -195,6 +195,7 @@ def add_company_member(
     if actor_membership.role != "owner" and payload.role != "employee":
         raise HTTPException(status_code=403, detail="Only an owner can grant admin or owner roles.")
 
+    _set_invitation_rls_context(db, setting="app.target_user_id", value=str(payload.user_id))
     target_user = db.scalar(
         select(User).where(User.id == payload.user_id, User.status == "active")
     )
@@ -573,6 +574,8 @@ def accept_company_invitation(
     now = datetime.now(timezone.utc)
     try:
         _set_invitation_rls_context(db, setting="app.invited_email", value=normalized_email)
+        _set_invitation_rls_context(db, setting="app.oidc_issuer", value=issuer)
+        _set_invitation_rls_context(db, setting="app.oidc_subject", value=subject)
         invitation = db.scalar(
             select(Invitation).where(
                 Invitation.token_hash == token_hash,
@@ -598,11 +601,11 @@ def accept_company_invitation(
             )
             db.add(user)
             db.flush()
+            _set_invitation_rls_context(db, setting="app.user_id", value=str(user.id))
         else:
+            _set_invitation_rls_context(db, setting="app.user_id", value=str(user.id))
             user.email = normalized_email
-        db.flush()
-
-        _set_invitation_rls_context(db, setting="app.user_id", value=str(user.id))
+            db.flush()
         _set_invitation_rls_context(db, setting="app.company_id", value=str(invitation.company_id))
 
         existing_membership = db.scalar(

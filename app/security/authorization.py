@@ -51,6 +51,8 @@ def get_current_user(
     if not isinstance(issuer, str) or not isinstance(subject, str) or not issuer or not subject:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid access token.")
     try:
+        _set_rls_context(db, setting="app.oidc_issuer", value=issuer)
+        _set_rls_context(db, setting="app.oidc_subject", value=subject)
         user = db.scalar(select(User).where(User.issuer == issuer, User.subject == subject))
         if user is None:
             raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Account is not provisioned.")

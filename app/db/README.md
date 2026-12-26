@@ -29,13 +29,17 @@ or does not use the `postgresql+psycopg://` SQLAlchemy driver.
 Migration `0002_tenant_rls` enables and forces PostgreSQL RLS on
 `companies` and `memberships`. Migration `0003_audit_events` adds an
 append-only, tenant-scoped `audit_events` table with forced RLS. Migration
-`0004_invitations` adds hashed one-time invitations with forced RLS.
+`0004_invitations` adds hashed one-time invitations with forced RLS. Migration
+`0005_user_rls` enables forced RLS on the global identity directory.
 
-- The API sets `app.user_id` only after resolving an active internal user from
-  the verified OIDC `(iss, sub)` pair.
+- The API sets `app.oidc_issuer` and `app.oidc_subject` from the verified
+  token before looking up the exact `(iss, sub)` identity.
+- The API sets `app.user_id` only after resolving an active internal user.
 - The API sets `app.company_id` only after resolving an active membership
   for that user and the requested company.
-- Both values are set with PostgreSQL `set_config(..., true)`, so they are
+- The API sets `app.target_user_id` only after owner/admin authorization for
+  a single requested membership target.
+- These values are set with PostgreSQL `set_config(..., true)`, so they are
   transaction-local and cannot leak through pooled connections into another
   request.
 - Before a company is selected, the user can see only their own membership
@@ -52,18 +56,16 @@ append-only, tenant-scoped `audit_events` table with forced RLS. Migration
   the selected company; deletes have no runtime RLS policy. Immutable
   invitation identity fields are additionally protected by a PostgreSQL
   trigger.
-- Missing context denies access to RLS-protected tenant tables. The `users`
-  identity directory is not yet RLS-protected in this iteration because the
-  API must resolve identities and existing users across company boundaries;
-  its access model needs a dedicated self/authorized-member policy before
-  production. The runtime role must never be a superuser, table owner, or have
-  `BYPASSRLS`; PostgreSQL superusers and bypass roles are not constrained by RLS.
-
-**Important boundary:** this invitation milestone does not yet provide
-database-wide RLS. The global `users` identity directory remains an explicit
-pre-production gap until its own self/authorized-member policies and
-PostgreSQL tests are integrated in the next security milestone. Do not use
-this intermediate state with real customer data.
+- `users` is protected by RLS: reads are limited to the exact verified OIDC
+  identity, the current user, or one target user selected after owner/admin
+  authorization. Inserts require the verified OIDC identity and invitation
+  email context. Updates are limited to the current user changing email to
+  the verified invitation email; a trigger prevents runtime changes to
+  identity keys, display name, or account status. There is no runtime delete
+  policy. The first-owner bootstrap uses a separate trusted bypass credential.
+- Missing context denies access to RLS-protected tables. The runtime role must
+  never be a superuser, table owner, or have `BYPASSRLS`; PostgreSQL superusers
+  and bypass roles are not constrained by RLS.
 
 ## First owner bootstrap
 
