@@ -1190,3 +1190,24 @@ def test_knowledge_document_insert_requires_admin_membership_and_selected_tenant
             db.flush()
         db.rollback()
     engine.dispose()
+
+
+
+def test_archived_knowledge_document_requires_complete_archive_metadata(tenant_records):
+    engine = create_engine(ADMIN_URL)
+    with Session(engine) as db:
+        db.add(
+            KnowledgeDocument(
+                company_id=tenant_records["company_a"],
+                created_by_user_id=tenant_records["user_a"],
+                title="Invalid archived document",
+                source_type="manual_text",
+                status="archived",
+                archived_at=None,
+                archived_by_user_id=None,
+            )
+        )
+        with pytest.raises(DBAPIError):
+            db.flush()
+        db.rollback()
+    engine.dispose()
