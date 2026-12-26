@@ -438,6 +438,11 @@ def test_api_marks_generated_draft_as_pending_human_approval(monkeypatch):
     assert response.json()["sent"] is False
     assert response.json()["decision_quality_review"]["passed"] is True
     assert response.json()["answer_quality_review"]["passed"] is True
+    assert response.json()["decision_run_id"]
+    assert response.json()["decision_status"] == "pending_review"
+    history = request("GET", f"/api/companies/{TEST_COMPANY_ID}/decision-runs")
+    assert history.status_code == 200
+    assert any(item["run_id"] == response.json()["decision_run_id"] for item in history.json())
     assert response.json()["missing_information"] == ["Konkretes Datum"]
     assert response.headers["cache-control"] == "no-store"
     assert response.headers["x-content-type-options"] == "nosniff"
