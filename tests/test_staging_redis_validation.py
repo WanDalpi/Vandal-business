@@ -40,5 +40,6 @@ def test_upstash_live_check_requires_verified_tls_and_ping(monkeypatch):
 
 
 def test_upstash_live_check_rejects_non_tls_url(monkeypatch):
+    monkeypatch.setenv("APP_ENV", "staging")
     with pytest.raises(ValueError, match="rediss://"):
         verify_upstash_redis("redis://redis.example.test:6379/0", "true")
