@@ -2186,3 +2186,33 @@ def test_business_memory_requires_human_review_and_preserves_provenance(monkeypa
     assert captured["conversation_summary"] == "Customer asked about the service; availability remains unconfirmed."
     assert any(item["fact_id"] == second_id for item in captured["approved_memory_facts"])
     assert continued.json()["business_memory_facts"][0]["fact_id"] == second_id
+
+
+def test_decision_plan_endpoint_classifies_task_without_external_actions():
+    response = request(
+        "POST",
+        "/api/decision-plan",
+        json={
+            "customer_message": "Guten Tag, meine Lieferung ist beschädigt. Ich möchte reklamieren.",
+            "company_id": str(TEST_COMPANY_ID),
+        },
+    )
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["task_type"] == "complaint"
+    assert payload["procedure_code"] == "complaint_intake"
+    assert payload["requires_human_approval"] is True
+    assert payload["external_actions_allowed"] is False
+    assert payload["known_company_context"]
+
+
+def test_decision_plan_endpoint_rejects_foreign_company():
+    response = request(
+        "POST",
+        "/api/decision-plan",
+        json={
+            "customer_message": "I have a question.",
+            "company_id": str(uuid4()),
+        },
+    )
+    assert response.status_code == 404
