@@ -1,13 +1,15 @@
+import asyncio
 import hashlib
 from typing import Literal
+from urllib.parse import quote
 from uuid import UUID, uuid4
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Response, UploadFile, status
 from sqlalchemy import func, select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
-from app.db.models import AuditEvent, KnowledgeChunk, KnowledgeDocument, KnowledgeDocumentVersion, User, utc_now
+from app.db.models import AuditEvent, KnowledgeChunk, KnowledgeDocument, KnowledgeDocumentFile, KnowledgeDocumentVersion, User, utc_now
 from app.db.session import get_db
 from app.schemas.knowledge import (
     KnowledgeDocumentCreate,
@@ -20,6 +22,14 @@ from app.schemas.knowledge import (
     KnowledgeSearchRequest,
 )
 from app.security.authorization import get_current_user, require_company_permission
+from app.services.document_upload import (
+    MAX_UPLOAD_BYTES,
+    MalwareDetected,
+    MalwareScannerUnavailable,
+    UploadValidationError,
+    scan_with_clamav,
+    validate_and_extract,
+)
 from app.services.knowledge import (
     CHUNK_OVERLAP,
     KnowledgeProviderError,
@@ -418,6 +428,10 @@ def _knowledge_version_summary(
         created_at=version.created_at,
         change_note=version.change_note,
         is_current=version.version_number == current_version_number,
+        original_filename=version.original_filename,
+        media_type=version.media_type,
+        file_size_bytes=version.file_size_bytes,
+        file_sha256=version.file_sha256,
     )
 
 
@@ -448,6 +462,10 @@ def _store_knowledge_document_version(
     change_note: str | None,
     event_type: str,
     source_version_number: int | None = None,
+    source_type: str = "manual_text",
+    file_metadata: dict | None = None,
+    file_bytes: bytes | None = None,
+    precomputed_vectors: list[list[float]] | None = None,
 ) -> KnowledgeDocumentVersionSummary:
     try:
         chunks = split_text(content)
@@ -458,7 +476,9 @@ def _store_knowledge_document_version(
         db.rollback()
         raise HTTPException(status_code=422, detail="Knowledge document contains no usable text.")
     try:
-        vectors = embed_texts(chunks)
+        vectors = precomputed_vectors if precomputed_vectors is not None else embed_texts(chunks)
+        if len(vectors) != len(chunks):
+            raise KnowledgeProviderError("Embedding count did not match chunk count.")
     except KnowledgeProviderNotConfigured:
         db.rollback()
         raise HTTPException(status_code=503, detail="Knowledge embedding is not configured.") from None
@@ -477,16 +497,31 @@ def _store_knowledge_document_version(
         document_id=document.id,
         version_number=version_number,
         title=title,
-        source_type="manual_text",
+        source_type=source_type,
         language=language,
         content_text=content,
         content_sha256=content_hash,
         created_by_user_id=current_user.id,
         change_note=change_note,
+        original_filename=file_metadata["original_filename"] if file_metadata else None,
+        media_type=file_metadata["media_type"] if file_metadata else None,
+        file_size_bytes=file_metadata["file_size_bytes"] if file_metadata else None,
+        file_sha256=file_metadata["file_sha256"] if file_metadata else None,
     )
     try:
         db.add(version)
         db.flush()
+        if file_bytes is not None:
+            db.add(
+                KnowledgeDocumentFile(
+                    id=uuid4(),
+                    company_id=company_id,
+                    document_id=document.id,
+                    version_number=version_number,
+                    content=file_bytes,
+                )
+            )
+            db.flush()
         document.current_version_number = version_number
         document.title = title
         document.updated_at = utc_now()
@@ -650,6 +685,25 @@ def restore_knowledge_document_version(
         content = _reconstruct_knowledge_content(old_chunks)
         if old_chunks:
             language = old_chunks[0].language
+    file_metadata = None
+    file_bytes = None
+    if source_version.source_type == "file_upload":
+        source_file = db.scalar(
+            select(KnowledgeDocumentFile).where(
+                KnowledgeDocumentFile.document_id == document.id,
+                KnowledgeDocumentFile.version_number == version_number,
+                KnowledgeDocumentFile.company_id == company.id,
+            )
+        )
+        if source_file is None:
+            raise HTTPException(status_code=409, detail="Original file is unavailable for this version.")
+        file_metadata = {
+            "original_filename": source_version.original_filename,
+            "media_type": source_version.media_type,
+            "file_size_bytes": source_version.file_size_bytes,
+            "file_sha256": source_version.file_sha256,
+        }
+        file_bytes = source_file.content
     return _store_knowledge_document_version(
         document=document,
         company_id=company.id,
@@ -661,4 +715,246 @@ def restore_knowledge_document_version(
         change_note=f"Restored from version {version_number}",
         event_type="knowledge.document.version_restored",
         source_version_number=version_number,
+        source_type=source_version.source_type,
+        file_metadata=file_metadata,
+        file_bytes=file_bytes,
+    )
+
+
+async def _read_and_scan_upload(file: UploadFile) -> tuple[str, str, str, bytes, dict]:
+    data = bytearray()
+    while True:
+        block = await file.read(64 * 1024)
+        if not block:
+            break
+        if len(data) + len(block) > MAX_UPLOAD_BYTES:
+            raise HTTPException(status_code=413, detail="File exceeds the 10 MB upload limit.")
+        data.extend(block)
+    raw = bytes(data)
+    try:
+        await asyncio.to_thread(scan_with_clamav, raw)
+    except MalwareDetected:
+        raise HTTPException(status_code=422, detail="Malware was detected; upload rejected.") from None
+    except MalwareScannerUnavailable:
+        raise HTTPException(status_code=503, detail="Malware scanner unavailable; upload blocked.") from None
+    try:
+        filename, media_type, extracted = await asyncio.to_thread(
+            validate_and_extract, file.filename, file.content_type, raw
+        )
+    except UploadValidationError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from None
+    metadata = {
+        "original_filename": filename,
+        "media_type": media_type,
+        "file_size_bytes": len(raw),
+        "file_sha256": hashlib.sha256(raw).hexdigest(),
+    }
+    return filename, media_type, extracted, raw, metadata
+
+
+@router.post(
+    "/api/companies/{company_id}/knowledge/documents/upload",
+    response_model=KnowledgeDocumentCreated,
+    status_code=status.HTTP_201_CREATED,
+)
+async def upload_company_knowledge_document(
+    company_id: UUID,
+    file: UploadFile = File(...),
+    title: str | None = Form(default=None, max_length=200),
+    language: str = Form(default="und", min_length=2, max_length=20),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    company, _membership = require_company_permission(
+        db=db, user=current_user, company_id=company_id, permission="knowledge:manage"
+    )
+    filename, _media_type, extracted, raw, metadata = await _read_and_scan_upload(file)
+    document_title = title.strip() if title is not None else filename
+    if not document_title:
+        raise HTTPException(status_code=422, detail="A document title is required.")
+    chunks = split_text(extracted)
+    if not chunks:
+        raise HTTPException(status_code=422, detail="Uploaded file contains no usable text.")
+    try:
+        vectors = await asyncio.to_thread(embed_texts, chunks)
+    except KnowledgeProviderNotConfigured:
+        raise HTTPException(status_code=503, detail="Knowledge embedding is not configured.") from None
+    except KnowledgeProviderError:
+        raise HTTPException(status_code=502, detail="Knowledge embedding failed; no document was stored.") from None
+
+    document = KnowledgeDocument(
+        id=uuid4(),
+        company_id=company.id,
+        created_by_user_id=current_user.id,
+        title=document_title,
+        source_type="file_upload",
+        status="active",
+        current_version_number=1,
+    )
+    version = KnowledgeDocumentVersion(
+        id=uuid4(),
+        company_id=company.id,
+        document_id=document.id,
+        version_number=1,
+        title=document_title,
+        source_type="file_upload",
+        language=language,
+        content_text=extracted,
+        content_sha256=hashlib.sha256(extracted.encode("utf-8")).hexdigest(),
+        created_by_user_id=current_user.id,
+        change_note="Initial uploaded file",
+        original_filename=metadata["original_filename"],
+        media_type=metadata["media_type"],
+        file_size_bytes=metadata["file_size_bytes"],
+        file_sha256=metadata["file_sha256"],
+    )
+    try:
+        db.add(document)
+        db.flush()
+        db.add(version)
+        db.flush()
+        db.add(
+            KnowledgeDocumentFile(
+                id=uuid4(), company_id=company.id, document_id=document.id,
+                version_number=1, content=raw,
+            )
+        )
+        db.flush()
+        db.add_all(
+            [
+                KnowledgeChunk(
+                    company_id=company.id, document_id=document.id, version_number=1,
+                    chunk_index=index, content=chunk, language=language, embedding=vector,
+                )
+                for index, (chunk, vector) in enumerate(zip(chunks, vectors, strict=True))
+            ]
+        )
+        db.add(
+            AuditEvent(
+                company_id=company.id,
+                actor_user_id=current_user.id,
+                event_type="knowledge.document.created",
+                target_type="knowledge_document",
+                target_id=str(document.id),
+                details={
+                    "source_type": "file_upload",
+                    "file_sha256": metadata["file_sha256"],
+                    "file_size_bytes": metadata["file_size_bytes"],
+                },
+            )
+        )
+        db.commit()
+    except SQLAlchemyError:
+        db.rollback()
+        raise HTTPException(status_code=503, detail="Uploaded document could not be stored.") from None
+    return KnowledgeDocumentCreated(
+        document_id=str(document.id),
+        title=document.title,
+        chunks_created=len(chunks),
+        source_type="file_upload",
+        status="active",
+        current_version_number=1,
+    )
+
+
+@router.post(
+    "/api/companies/{company_id}/knowledge/documents/{document_id}/versions/upload",
+    response_model=KnowledgeDocumentVersionSummary,
+    status_code=status.HTTP_201_CREATED,
+)
+async def upload_knowledge_document_version(
+    company_id: UUID,
+    document_id: UUID,
+    file: UploadFile = File(...),
+    title: str | None = Form(default=None, max_length=200),
+    language: str = Form(default="und", min_length=2, max_length=20),
+    change_note: str | None = Form(default=None, max_length=500),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    company, _membership = require_company_permission(
+        db=db, user=current_user, company_id=company_id, permission="knowledge:manage"
+    )
+    filename, _media_type, extracted, raw, metadata = await _read_and_scan_upload(file)
+    try:
+        chunks = split_text(extracted)
+    except ValueError:
+        raise HTTPException(status_code=413, detail="Uploaded text is too large to process.") from None
+    if not chunks:
+        raise HTTPException(status_code=422, detail="Uploaded file contains no usable text.")
+    try:
+        vectors = await asyncio.to_thread(embed_texts, chunks)
+    except KnowledgeProviderNotConfigured:
+        raise HTTPException(status_code=503, detail="Knowledge embedding is not configured.") from None
+    except KnowledgeProviderError:
+        raise HTTPException(status_code=502, detail="Knowledge embedding failed; no version was stored.") from None
+    document = db.scalar(
+        select(KnowledgeDocument)
+        .where(KnowledgeDocument.id == document_id, KnowledgeDocument.company_id == company.id)
+        .with_for_update()
+    )
+    if document is None:
+        raise HTTPException(status_code=404, detail="Knowledge document not found.")
+    if document.status != "active":
+        raise HTTPException(status_code=409, detail="Archived documents cannot receive new versions.")
+    version_title = title.strip() if title is not None else filename
+    if not version_title:
+        raise HTTPException(status_code=422, detail="A version title is required.")
+    return _store_knowledge_document_version(
+        document=document,
+        company_id=company.id,
+        current_user=current_user,
+        db=db,
+        title=version_title,
+        content=extracted,
+        language=language,
+        change_note=change_note.strip() if change_note else None,
+        event_type="knowledge.document.version_created",
+        source_type="file_upload",
+        file_metadata=metadata,
+        file_bytes=raw,
+        precomputed_vectors=vectors,
+    )
+
+
+@router.get(
+    "/api/companies/{company_id}/knowledge/documents/{document_id}/versions/{version_number}/file",
+)
+def download_knowledge_document_file(
+    company_id: UUID,
+    document_id: UUID,
+    version_number: int,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    company, _membership = require_company_permission(
+        db=db, user=current_user, company_id=company_id, permission="knowledge:manage"
+    )
+    version = db.scalar(
+        select(KnowledgeDocumentVersion).where(
+            KnowledgeDocumentVersion.document_id == document_id,
+            KnowledgeDocumentVersion.company_id == company.id,
+            KnowledgeDocumentVersion.version_number == version_number,
+        )
+    )
+    if version is None or version.source_type != "file_upload":
+        raise HTTPException(status_code=404, detail="Uploaded file not found.")
+    stored = db.scalar(
+        select(KnowledgeDocumentFile).where(
+            KnowledgeDocumentFile.document_id == document_id,
+            KnowledgeDocumentFile.company_id == company.id,
+            KnowledgeDocumentFile.version_number == version_number,
+        )
+    )
+    if stored is None:
+        raise HTTPException(status_code=404, detail="Uploaded file not found.")
+    return Response(
+        content=stored.content,
+        media_type=version.media_type,
+        headers={
+            "Content-Disposition": f"attachment; filename*=UTF-8''{quote(version.original_filename or 'document')}",
+            "Content-Length": str(version.file_size_bytes),
+            "Cache-Control": "no-store",
+            "X-Content-Type-Options": "nosniff",
+        },
     )

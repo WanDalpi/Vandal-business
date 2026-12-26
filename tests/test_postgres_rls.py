@@ -7,7 +7,7 @@ from sqlalchemy import create_engine, func, select, text, update, delete
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 
-from app.db.models import AuditEvent, Company, Invitation, KnowledgeChunk, KnowledgeDocument, KnowledgeDocumentVersion, Membership, OperatorAuditEvent, User
+from app.db.models import AuditEvent, Company, Invitation, KnowledgeChunk, KnowledgeDocument, KnowledgeDocumentFile, KnowledgeDocumentVersion, Membership, OperatorAuditEvent, User
 
 
 ADMIN_URL = os.getenv("PG_ADMIN_URL", "").strip()
@@ -150,6 +150,7 @@ def tenant_records():
         db.execute(OperatorAuditEvent.__table__.delete().where(OperatorAuditEvent.target_user_id.in_([user_a_id, user_b_id, coworker_id, admin_id])))
         db.execute(text("ALTER TABLE operator_audit_events ENABLE TRIGGER operator_audit_events_append_only"))
         db.execute(KnowledgeChunk.__table__.delete().where(KnowledgeChunk.company_id.in_([company_a_id, company_b_id])))
+        db.execute(KnowledgeDocumentFile.__table__.delete().where(KnowledgeDocumentFile.company_id.in_([company_a_id, company_b_id])))
         db.execute(KnowledgeDocumentVersion.__table__.delete().where(KnowledgeDocumentVersion.company_id.in_([company_a_id, company_b_id])))
         db.execute(KnowledgeDocument.__table__.delete().where(KnowledgeDocument.company_id.in_([company_a_id, company_b_id])))
         db.execute(Invitation.__table__.delete().where(Invitation.company_id.in_([company_a_id, company_b_id])))
@@ -1282,6 +1283,112 @@ def test_employee_cannot_insert_knowledge_document_version(tenant_records):
             db.flush()
         db.rollback()
     engine.dispose()
+
+def test_uploaded_file_bytes_are_private_to_owner_and_admin(tenant_records):
+    admin_engine = create_engine(ADMIN_URL)
+    app_engine = create_engine(APP_URL)
+    file_a = b"private tenant A fixture file"
+    file_b = b"private tenant B fixture file"
+    with Session(admin_engine) as db:
+        db.add_all([
+            KnowledgeDocumentVersion(
+                company_id=tenant_records["company_a"],
+                document_id=tenant_records["knowledge_doc_a"],
+                version_number=2,
+                title="Tenant A uploaded version",
+                source_type="file_upload",
+                language="en",
+                content_text="Private A file text",
+                content_sha256="c" * 64,
+                created_by_user_id=tenant_records["user_a"],
+                change_note="Upload fixture",
+                original_filename="private-a.txt",
+                media_type="text/plain",
+                file_size_bytes=len(file_a),
+                file_sha256="d" * 64,
+            ),
+            KnowledgeDocumentVersion(
+                company_id=tenant_records["company_b"],
+                document_id=tenant_records["knowledge_doc_b"],
+                version_number=2,
+                title="Tenant B uploaded version",
+                source_type="file_upload",
+                language="en",
+                content_text="Private B file text",
+                content_sha256="e" * 64,
+                created_by_user_id=tenant_records["user_b"],
+                change_note="Upload fixture",
+                original_filename="private-b.txt",
+                media_type="text/plain",
+                file_size_bytes=len(file_b),
+                file_sha256="f" * 64,
+            ),
+        ])
+        db.flush()
+        document_a = db.get(KnowledgeDocument, tenant_records["knowledge_doc_a"])
+        document_b = db.get(KnowledgeDocument, tenant_records["knowledge_doc_b"])
+        document_a.current_version_number = 2
+        document_b.current_version_number = 2
+        db.flush()
+        db.add_all([
+            KnowledgeDocumentFile(
+                company_id=tenant_records["company_a"],
+                document_id=tenant_records["knowledge_doc_a"],
+                version_number=2,
+                content=file_a,
+            ),
+            KnowledgeDocumentFile(
+                company_id=tenant_records["company_b"],
+                document_id=tenant_records["knowledge_doc_b"],
+                version_number=2,
+                content=file_b,
+            ),
+        ])
+        db.commit()
+
+    # An employee in tenant A cannot see file bytes.
+    with Session(app_engine) as db:
+        _set_context(db, user_id=tenant_records["coworker"], company_id=tenant_records["company_a"])
+        assert db.scalars(select(KnowledgeDocumentFile)).all() == []
+        db.rollback()
+
+    # Owner and Admin can read tenant A files, but neither can cross into tenant B.
+    for actor_id in (tenant_records["user_a"], tenant_records["admin"]):
+        with Session(app_engine) as db:
+            _set_context(db, user_id=actor_id, company_id=tenant_records["company_a"])
+            files = db.scalars(select(KnowledgeDocumentFile)).all()
+            assert len(files) == 1
+            assert files[0].content == file_a
+            assert db.scalars(
+                select(KnowledgeDocumentFile).where(
+                    KnowledgeDocumentFile.company_id == tenant_records["company_b"]
+                )
+            ).all() == []
+            with pytest.raises(DBAPIError):
+                db.execute(
+                    update(KnowledgeDocumentFile)
+                    .where(KnowledgeDocumentFile.document_id == tenant_records["knowledge_doc_a"])
+                    .values(content=b"tampered")
+                )
+            db.rollback()
+
+    # Tenant B's owner can see only tenant B's original file.
+    with Session(app_engine) as db:
+        _set_context(db, user_id=tenant_records["user_b"], company_id=tenant_records["company_b"])
+        files = db.scalars(select(KnowledgeDocumentFile)).all()
+        assert len(files) == 1
+        assert files[0].content == file_b
+        assert db.scalars(
+            select(KnowledgeDocumentFile).where(
+                KnowledgeDocumentFile.company_id == tenant_records["company_a"]
+            )
+        ).all() == []
+        db.rollback()
+
+    admin_engine.dispose()
+    app_engine.dispose()
+
+
 def test_knowledge_document_insert_requires_admin_membership_and_selected_tenant(tenant_records):
     engine = create_engine(APP_URL)
     with Session(engine) as db:

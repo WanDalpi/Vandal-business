@@ -14,6 +14,7 @@ class KnowledgeDocumentCreated(BaseModel):
     document_id: str
     title: str
     chunks_created: int
+    source_type: str = "manual_text"
     status: str = "active"
     current_version_number: int = 1
 
@@ -71,3 +72,7 @@ class KnowledgeDocumentVersionSummary(BaseModel):
     created_at: datetime
     change_note: str | None = None
     is_current: bool
+    original_filename: str | None = None
+    media_type: str | None = None
+    file_size_bytes: int | None = None
+    file_sha256: str | None = None

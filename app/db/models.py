@@ -3,7 +3,7 @@ from __future__ import annotations
 import uuid
 from datetime import datetime, timezone
 
-from sqlalchemy import Boolean, CheckConstraint, DateTime, ForeignKey, ForeignKeyConstraint, Index, JSON, String, Text, UniqueConstraint
+from sqlalchemy import Boolean, CheckConstraint, DateTime, ForeignKey, ForeignKeyConstraint, Index, JSON, LargeBinary, String, Text, UniqueConstraint
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 from sqlalchemy.types import Uuid
 from pgvector.sqlalchemy import Vector
@@ -146,7 +146,7 @@ class KnowledgeDocument(Base):
     __tablename__ = "knowledge_documents"
     __table_args__ = (
         CheckConstraint("length(title) BETWEEN 1 AND 200", name="ck_knowledge_documents_title"),
-        CheckConstraint("source_type IN ('manual_text')", name="ck_knowledge_documents_source_type"),
+        CheckConstraint("source_type IN ('manual_text', 'file_upload')", name="ck_knowledge_documents_source_type"),
         CheckConstraint("status IN ('active', 'archived')", name="ck_knowledge_documents_status"),
         CheckConstraint(
             "(status = 'active' AND archived_at IS NULL AND archived_by_user_id IS NULL) "
@@ -183,9 +183,16 @@ class KnowledgeDocumentVersion(Base):
         UniqueConstraint("document_id", "version_number", name="uq_knowledge_document_versions_document_number"),
         CheckConstraint("version_number > 0", name="ck_knowledge_document_versions_number"),
         CheckConstraint("length(title) BETWEEN 1 AND 200", name="ck_knowledge_document_versions_title"),
-        CheckConstraint("source_type IN ('manual_text')", name="ck_knowledge_document_versions_source_type"),
+        CheckConstraint("source_type IN ('manual_text', 'file_upload')", name="ck_knowledge_document_versions_source_type"),
         CheckConstraint("length(content_text) <= 100000 OR content_text IS NULL", name="ck_knowledge_document_versions_content_length"),
         CheckConstraint("length(content_sha256) = 64 OR content_sha256 IS NULL", name="ck_knowledge_document_versions_hash_length"),
+        CheckConstraint(
+            "(source_type = 'manual_text' AND original_filename IS NULL AND media_type IS NULL "
+            "AND file_size_bytes IS NULL AND file_sha256 IS NULL) OR "
+            "(source_type = 'file_upload' AND original_filename IS NOT NULL AND media_type IS NOT NULL "
+            "AND file_size_bytes BETWEEN 1 AND 10485760 AND length(file_sha256) = 64)",
+            name="ck_knowledge_document_versions_file_metadata",
+        ),
         Index("ix_knowledge_document_versions_company_document", "company_id", "document_id", "version_number"),
     )
 
@@ -207,6 +214,36 @@ class KnowledgeDocumentVersion(Base):
     )
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utc_now)
     change_note: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    original_filename: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    media_type: Mapped[str | None] = mapped_column(String(127), nullable=True)
+    file_size_bytes: Mapped[int | None] = mapped_column(nullable=True)
+    file_sha256: Mapped[str | None] = mapped_column(String(64), nullable=True)
+
+
+class KnowledgeDocumentFile(Base):
+    __tablename__ = "knowledge_document_files"
+    __table_args__ = (
+        UniqueConstraint("document_id", "version_number", name="uq_knowledge_document_files_document_version"),
+        ForeignKeyConstraint(
+            ["document_id", "version_number"],
+            ["knowledge_document_versions.document_id", "knowledge_document_versions.version_number"],
+            ondelete="RESTRICT",
+            name="fk_knowledge_document_files_version",
+        ),
+        CheckConstraint("length(content) <= 10485760", name="ck_knowledge_document_files_size"),
+        Index("ix_knowledge_document_files_company_document", "company_id", "document_id"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    company_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("companies.id", ondelete="RESTRICT"), nullable=False
+    )
+    document_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("knowledge_documents.id", ondelete="RESTRICT"), nullable=False
+    )
+    version_number: Mapped[int] = mapped_column(nullable=False)
+    content: Mapped[bytes] = mapped_column(LargeBinary, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utc_now)
 
 
 class KnowledgeChunk(Base):
