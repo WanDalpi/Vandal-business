@@ -9,6 +9,10 @@ VANDAL is a multilingual digital employee for business workflows. It prepares st
 - Database-backed internal identity keyed by the exact pair `(iss, sub)`.
 - Active/disabled account checks and server-managed company memberships with owner/admin/employee roles.
 - Company-scoped API access; company profile facts are loaded from the authorized database record, not from request payloads.
+- PostgreSQL Row-Level Security protects tenant tables and the global user identity directory; the runtime application role is separate from the table owner and does not bypass RLS.
+- One-time company invitations require a verified OIDC email match; invitation tokens are stored only as SHA-256 digests.
+- Trusted out-of-band account disable/enable operations use a separate operator role, an append-only database audit trail, and token-validity cutoffs.
+- Shared Redis rate limiting applies per-IP fixed-window limits and fails closed if Redis is unavailable.
 - Every generated draft remains subject to human approval; responses include `requires_human_approval: true` and `sent: false`.
 
 ## Technology
@@ -16,6 +20,7 @@ VANDAL is a multilingual digital employee for business workflows. It prepares st
 - Python 3.11+
 - FastAPI / Pydantic
 - PostgreSQL via SQLAlchemy 2.x and psycopg 3
+- Redis for shared API rate limiting
 - Alembic database migrations
 - PyJWT with cryptographic signature verification
 - OpenAI Responses API for draft generation
@@ -38,9 +43,11 @@ OIDC_ISSUER=https://YOUR_TENANT/
 OIDC_AUDIENCE=https://api.example.com
 OIDC_JWKS_URL=https://YOUR_TENANT/.well-known/jwks.json
 OIDC_ALLOWED_CLIENT_IDS=YOUR_APPROVED_CLIENT_ID
+REDIS_URL=redis://localhost:6379/0
+RATE_LIMIT_ENABLED=true
 ```
 
-Use a provider-supported TLS database connection. The database URL is a secret and must never be committed. The SQLAlchemy URL must use the `postgresql+psycopg://` driver. Authentication requires the identity provider to issue RFC 9068 JWT access tokens with `typ=at+jwt` (or `application/at+jwt`); generic `typ=JWT` tokens are intentionally rejected.
+Start a shared Redis service for local API requests; if Redis is not available, set `RATE_LIMIT_ENABLED=false` only for isolated local development. Use a provider-supported TLS database connection. The database URL is a secret and must never be committed. The SQLAlchemy URL must use the `postgresql+psycopg://` driver. Authentication requires the identity provider to issue RFC 9068 JWT access tokens with `typ=at+jwt` (or `application/at+jwt`); generic `typ=JWT` tokens are intentionally rejected.
 
 Run migrations before starting the API:
 
@@ -94,7 +101,7 @@ When the user has exactly one active company membership, the server resolves it 
 ## Authorization rules
 
 - An external identity maps to an internal user by exact `(iss, sub)`; email is mutable metadata only.
-- Users must be provisioned by an administrator. There is no public self-registration.
+- Users must be provisioned by an administrator or through verified one-time invitation acceptance. There is no public self-registration.
 - Disabled users are denied even if their OIDC token is still valid.
 - Active company membership is required for every company-scoped route.
 - Owner/admin can read the company member roster; employees cannot.
@@ -109,16 +116,29 @@ python -m compileall -q app alembic
 python -m pytest -q
 ```
 
-Automated tests use an isolated in-memory SQLite database and generated RSA keys. They exercise application authorization logic, but they do not prove a live PostgreSQL migration, production database TLS, or a real identity-provider configuration.
+Unit tests use an isolated in-memory SQLite database and generated RSA keys. GitHub Actions additionally runs PostgreSQL 16 migration/integration tests and a Redis 7 concurrency/expiry integration test. These validate the repository's database and rate-limit behavior, but do not prove production TLS, deployed provider settings, or a live identity-provider configuration.
 
 ## Remaining security work
 
-This is an authorization foundation, not a production-ready multi-tenant service. Still required before Staging:
-- Validate Alembic migrations against an actual disposable PostgreSQL instance.
-- Add PostgreSQL Row-Level Security after transaction-scoped tenant context is implemented.
-- Keep the runtime database role separate from the migration/owner role; it must not own tenant tables or have `BYPASSRLS` privileges when RLS is enabled.
-- Add audited administrative workflows for disabling users, changing memberships/roles, and inviting employees.
-- Add rate limiting, audit events, secret rotation, retention/deletion policy, backup/restore drills, and operational monitoring.
-- Verify Auth0 RFC 9068 configuration and all staging controls using synthetic accounts/data.
+The current draft security chain implements PostgreSQL RLS, verified invitations,
+trusted account lifecycle controls, append-only operator auditing, and shared
+Redis rate limiting. These changes remain in Draft review branches and have not
+been merged or deployed.
 
-No Staging or Production deployment is performed by this repository change. No hosted database is provisioned automatically.
+Still required before Staging:
+- Enforce and verify TLS for PostgreSQL, Redis, ingress, and outbound service connections in the target environment.
+- Complete secret rotation, monitoring/alerting, retention/deletion, encryption-at-rest review, and backup/restore drills.
+- Verify Auth0 RFC 9068 configuration, token revocation/session handling, and all staging controls using synthetic accounts/data.
+- Complete invitation delivery UX and audit-log retention/export controls.
+- Add account- and tenant-aware abuse controls beyond the current per-IP rate limits.
+- Run end-to-end staging tests with synthetic data and explicit operational approval.
+
+No Staging or Production deployment is performed by this repository change. No hosted database or Redis service is provisioned automatically.
+
+## Post-quantum cryptography readiness
+
+A repository-level assessment and staged PQC migration plan is maintained in
+[docs/POST_QUANTUM_READINESS.md](docs/POST_QUANTUM_READINESS.md). VANDAL is **not**
+currently post-quantum secure. The assessment does not enable experimental
+algorithms or change the existing pinned RS256 OIDC verifier. Deployment TLS
+and provider capabilities still require independent verification.
