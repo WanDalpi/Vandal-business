@@ -276,3 +276,57 @@ class KnowledgeChunk(Base):
         Vector(1536).with_variant(JSON(), "sqlite"), nullable=False
     )
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utc_now)
+
+
+class ConversationThread(Base):
+    __tablename__ = "conversation_threads"
+    __table_args__ = (
+        UniqueConstraint("id", "company_id", name="uq_conversation_threads_id_company"),
+        CheckConstraint("length(title) BETWEEN 1 AND 120", name="ck_conversation_threads_title"),
+        CheckConstraint("expires_at > created_at", name="ck_conversation_threads_expiry"),
+        Index("ix_conversation_threads_company_expiry", "company_id", "expires_at"),
+        Index("ix_conversation_threads_creator_created", "created_by_user_id", "created_at"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    company_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("companies.id", ondelete="RESTRICT"), nullable=False
+    )
+    created_by_user_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("users.id", ondelete="RESTRICT"), nullable=False
+    )
+    title: Mapped[str] = mapped_column(String(120), nullable=False, default="Customer conversation")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utc_now)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+
+class ConversationMessage(Base):
+    __tablename__ = "conversation_messages"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["thread_id", "company_id"],
+            ["conversation_threads.id", "conversation_threads.company_id"],
+            ondelete="RESTRICT",
+            name="fk_conversation_messages_thread_company",
+        ),
+        UniqueConstraint("thread_id", "sequence_number", name="uq_conversation_messages_thread_sequence"),
+        CheckConstraint("sender_type IN ('customer', 'assistant', 'operator')", name="ck_conversation_messages_sender"),
+        CheckConstraint("sequence_number > 0", name="ck_conversation_messages_sequence"),
+        CheckConstraint("length(content) BETWEEN 1 AND 40000", name="ck_conversation_messages_content"),
+        Index("ix_conversation_messages_company_thread_sequence", "company_id", "thread_id", "sequence_number"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    company_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("companies.id", ondelete="RESTRICT"), nullable=False
+    )
+    thread_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
+    actor_user_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("users.id", ondelete="RESTRICT"), nullable=False
+    )
+    sender_type: Mapped[str] = mapped_column(String(16), nullable=False)
+    sequence_number: Mapped[int] = mapped_column(nullable=False)
+    content: Mapped[str] = mapped_column(Text, nullable=False)
+    metadata_json: Mapped[dict] = mapped_column("metadata", JSON, nullable=False, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utc_now)
+
