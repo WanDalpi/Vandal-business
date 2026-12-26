@@ -12,7 +12,7 @@ from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app.db.models import (
-    AuditEvent, BusinessMemoryFact, Company, ConversationMessage, ConversationSummary, ConversationThread, Invitation, Membership, User,
+    AuditEvent, BusinessMemoryFact, Company, ConversationMessage, ConversationSummary, ConversationThread, DecisionRun, Invitation, Membership, User,
 )
 from app.db.session import get_db
 from app.schemas.membership import MemberCreateRequest, MemberUpdateRequest, MemberResponse
@@ -103,6 +103,8 @@ class DraftReplyResponse(BaseModel):
     conversation_id: str | None = None
     decision_quality_review: DecisionQualityReview | None = None
     answer_quality_review: DecisionQualityReview | None = None
+    decision_run_id: str | None = None
+    decision_status: str = "pending_review"
 
 
 def _commit_membership_and_audit(db: Session, event: AuditEvent) -> None:
@@ -357,6 +359,42 @@ def draft_reply(
     )
     now = datetime.now(timezone.utc)
     try:
+        decision_run_id = uuid4()
+        decision_plan_snapshot = decision_plan.model_dump(
+            mode="json", exclude={"decision_run_id"}
+        )
+        decision_plan_snapshot["answer_quality_review"] = answer_quality_review.model_dump(mode="json")
+        decision_run = DecisionRun(
+            id=decision_run_id,
+            company_id=company.id,
+            created_by_user_id=current_user.id,
+            task_type=decision_plan.task_type.value,
+            confidence=decision_plan.confidence,
+            procedure_code=decision_plan.procedure_code,
+            plan_data=decision_plan_snapshot,
+            quality_data=decision_plan.quality_review.model_dump(mode="json"),
+            status="pending_review",
+            created_at=now,
+            updated_at=now,
+            expires_at=now + timedelta(days=retention_days),
+        )
+        db.add(decision_run)
+        db.add(
+            AuditEvent(
+                company_id=company.id,
+                actor_user_id=current_user.id,
+                event_type="decision.draft_generated",
+                target_type="decision_run",
+                target_id=str(decision_run.id),
+                details={
+                    "task_type": decision_plan.task_type.value,
+                    "procedure_code": decision_plan.procedure_code,
+                    "plan_quality_passed": decision_plan.quality_review.passed,
+                    "answer_quality_passed": answer_quality_review.passed,
+                },
+            )
+        )
+
         if payload.conversation_id is not None:
             thread = db.scalar(
                 select(ConversationThread)
@@ -413,6 +451,7 @@ def draft_reply(
                     "business_memory_fact_ids": [fact["fact_id"] for fact in business_memory_facts],
                     "decision_task_type": decision_plan.task_type.value,
                     "decision_procedure_code": decision_plan.procedure_code,
+                    "decision_run_id": str(decision_run.id),
                     "decision_quality_review": decision_plan.quality_review.model_dump(mode="json"),
                     "answer_quality_review": answer_quality_review.model_dump(mode="json"),
                 },
@@ -454,6 +493,8 @@ def draft_reply(
         conversation_id=conversation_id,
         decision_quality_review=decision_plan.quality_review,
         answer_quality_review=answer_quality_review,
+        decision_run_id=str(decision_run.id),
+        decision_status=decision_run.status,
     )
 
 
