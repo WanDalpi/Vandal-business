@@ -1395,6 +1395,18 @@ def test_owner_can_add_company_knowledge(monkeypatch):
     assert payload["chunks_created"] == 1
     assert payload["status"] == "active"
 
+    with TEST_SESSION_FACTORY() as db:
+        event = db.scalar(
+            select(AuditEvent).where(
+                AuditEvent.event_type == "knowledge.document.created",
+                AuditEvent.target_id == payload["document_id"],
+            )
+        )
+        assert event is not None
+        assert event.actor_user_id == TEST_USER_ID
+        assert event.details["chunks_created"] == 1
+        assert event.details["source_type"] == "manual_text"
+
 
 def test_employee_cannot_add_company_knowledge(monkeypatch):
     employee_id = uuid4()
@@ -1414,6 +1426,67 @@ def test_employee_cannot_add_company_knowledge(monkeypatch):
         json={"title": "Unauthorized", "content": "This should not be stored."},
     )
     assert response.status_code == 403
+
+
+
+
+def test_admin_can_add_company_knowledge(monkeypatch):
+    admin_id = uuid4()
+    with TEST_SESSION_FACTORY() as db:
+        db.add(User(issuer=TEST_ISSUER, subject="auth0|admin-knowledge-test", status="active", id=admin_id))
+        db.add(Membership(user_id=admin_id, company_id=TEST_COMPANY_ID, role="admin", is_active=True))
+        db.commit()
+
+    monkeypatch.setattr(
+        "app.routers.knowledge.embed_texts",
+        lambda texts: [[0.01] * 1536 for _ in texts],
+    )
+    response = request(
+        "POST",
+        f"/api/companies/{TEST_COMPANY_ID}/knowledge/documents",
+        token=make_token(sub="auth0|admin-knowledge-test"),
+        json={"title": "Admin FAQ", "content": "Support is available Monday to Friday."},
+    )
+    assert response.status_code == 201
+    assert response.json()["status"] == "active"
+
+
+def test_employee_can_search_company_knowledge(monkeypatch):
+    employee_id = uuid4()
+    with TEST_SESSION_FACTORY() as db:
+        db.add(User(issuer=TEST_ISSUER, subject="auth0|employee-search-test", status="active", id=employee_id))
+        db.add(Membership(user_id=employee_id, company_id=TEST_COMPANY_ID, role="employee", is_active=True))
+        db.commit()
+
+    monkeypatch.setattr("app.routers.knowledge.retrieve_knowledge", lambda db, **kwargs: [])
+    response = request(
+        "POST",
+        f"/api/companies/{TEST_COMPANY_ID}/knowledge/search",
+        token=make_token(sub="auth0|employee-search-test"),
+        json={"query": "What are your opening hours?", "limit": 5},
+    )
+    assert response.status_code == 200
+    assert response.json() == []
+
+def test_knowledge_search_uses_shared_relevance_filtered_retrieval(monkeypatch):
+    captured = {}
+
+    def fake_retrieve(db, **kwargs):
+        captured.update(kwargs)
+        return []
+
+    monkeypatch.setattr("app.routers.knowledge.retrieve_knowledge", fake_retrieve)
+    response = request(
+        "POST",
+        f"/api/companies/{TEST_COMPANY_ID}/knowledge/search",
+        json={"query": "What is your refund policy?", "limit": 5},
+    )
+
+    assert response.status_code == 200
+    assert response.json() == []
+    assert captured["company_id"] == TEST_COMPANY_ID
+    assert captured["query"] == "What is your refund policy?"
+    assert captured["limit"] == 5
 
 
 def test_draft_reply_uses_retrieved_company_knowledge(monkeypatch):
