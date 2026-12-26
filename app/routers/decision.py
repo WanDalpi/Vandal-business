@@ -254,7 +254,7 @@ def review_decision_run(
             DecisionRun.id == run_id,
             DecisionRun.company_id == company.id,
             DecisionRun.expires_at > datetime.now(timezone.utc),
-        )
+        ).with_for_update()
     )
     if run is None:
         raise HTTPException(status_code=404, detail="Decision run not found.")
