@@ -2239,7 +2239,9 @@ def test_decision_run_is_persisted_and_operator_review_is_audited():
 
     history = request("GET", f"/api/companies/{TEST_COMPANY_ID}/decision-runs")
     assert history.status_code == 200, history.text
-    assert any(item["run_id"] == plan["decision_run_id"] for item in history.json())
+    saved_run = next(item for item in history.json() if item["run_id"] == plan["decision_run_id"])
+    assert saved_run["plan_snapshot"]["task_type"] == "complaint"
+    assert saved_run["status"] == "pending_review"
 
     reviewed = request(
         "POST",
