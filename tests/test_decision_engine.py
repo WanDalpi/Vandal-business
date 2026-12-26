@@ -49,3 +49,24 @@ def test_company_context_reports_only_present_field_names():
 def test_empty_company_context_is_not_treated_as_known_facts():
     plan = build_decision_plan("Unbekannte Anfrage", {})
     assert plan.known_company_context == []
+
+
+def test_independent_quality_gate_passes_safe_plan_and_reports_missing_evidence():
+    from app.services.decision_quality import review_decision_plan
+
+    plan = build_decision_plan("My package is damaged and I want to complain.")
+    review = review_decision_plan(plan)
+    assert review.passed is True
+    assert review.checks["human_approval_required"] is True
+    assert review.checks["external_actions_disabled"] is True
+    assert "No approved knowledge-document passages were retrieved." in review.warnings
+
+
+def test_independent_quality_gate_rejects_plan_that_allows_external_actions():
+    from app.services.decision_quality import review_decision_plan
+
+    plan = build_decision_plan("My package is damaged and I want to complain.")
+    plan.external_actions_allowed = True
+    review = review_decision_plan(plan)
+    assert review.passed is False
+    assert "external_actions_disabled" in review.issues
