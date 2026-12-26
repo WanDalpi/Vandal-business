@@ -1814,6 +1814,7 @@ def test_decision_runs_are_tenant_isolated_and_employee_creator_scoped(tenant_re
     run_a = uuid.uuid4()
     run_a_employee = uuid.uuid4()
     run_b = uuid.uuid4()
+    run_new = uuid.uuid4()
     run_foreign = uuid.uuid4()
 
     def make_run(run_id, company_id, creator_id):
@@ -1847,6 +1848,24 @@ def test_decision_runs_are_tenant_isolated_and_employee_creator_scoped(tenant_re
             assert visible == {run_a, run_a_employee}
             db.rollback()
 
+        # The authenticated application role may create and review a run only
+        # inside its selected tenant and only as an owner/admin reviewer.
+        with Session(app_engine) as db:
+            _set_context(db, user_id=tenant_records["user_a"], company_id=tenant_records["company_a"])
+            db.add(make_run(run_new, tenant_records["company_a"], tenant_records["user_a"]))
+            db.commit()
+
+        with Session(app_engine) as db:
+            _set_context(db, user_id=tenant_records["user_a"], company_id=tenant_records["company_a"])
+            reviewed = db.scalar(select(DecisionRun).where(DecisionRun.id == run_new))
+            assert reviewed is not None
+            reviewed.status = "approved"
+            reviewed.operator_decision = "Verified by company owner."
+            reviewed.reviewed_by_user_id = tenant_records["user_a"]
+            reviewed.reviewed_at = datetime.now(timezone.utc)
+            reviewed.updated_at = datetime.now(timezone.utc)
+            db.commit()
+
         with Session(app_engine) as db:
             _set_context(db, user_id=tenant_records["coworker"], company_id=tenant_records["company_a"])
             visible = {item.id for item in db.scalars(select(DecisionRun)).all()}
@@ -1861,7 +1880,7 @@ def test_decision_runs_are_tenant_isolated_and_employee_creator_scoped(tenant_re
             db.rollback()
     finally:
         with Session(admin_engine) as db:
-            db.execute(delete(DecisionRun).where(DecisionRun.id.in_([run_a, run_a_employee, run_b, run_foreign])))
+            db.execute(delete(DecisionRun).where(DecisionRun.id.in_([run_a, run_a_employee, run_b, run_new, run_foreign])))
             db.commit()
         admin_engine.dispose()
         app_engine.dispose()
