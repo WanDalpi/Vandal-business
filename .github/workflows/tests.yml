@@ -82,9 +82,7 @@ jobs:
           psql "$PG_ADMIN_URL" -v ON_ERROR_STOP=1 \
             -c "CREATE ROLE vandal_operator LOGIN PASSWORD 'operator_test_password' NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT BYPASSRLS"
       - name: Create restricted retention worker role
-        run: |
-          psql "$PG_ADMIN_URL" -v ON_ERROR_STOP=1 \\
-            -c "CREATE ROLE vandal_retention_worker LOGIN PASSWORD 'retention_test_password' NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOBYPASSRLS; GRANT CONNECT ON DATABASE vandal_test TO vandal_retention_worker; GRANT USAGE ON SCHEMA public TO vandal_retention_worker"
+        run: psql "$PG_ADMIN_URL" -v ON_ERROR_STOP=1 -c "CREATE ROLE vandal_retention_worker LOGIN PASSWORD 'retention_test_password' NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOBYPASSRLS; GRANT CONNECT ON DATABASE vandal_test TO vandal_retention_worker; GRANT USAGE ON SCHEMA public TO vandal_retention_worker"
       - name: Provision pgvector extension for migrations
         run: psql "$PG_ADMIN_URL" -v ON_ERROR_STOP=1 -c "CREATE EXTENSION IF NOT EXISTS vector"
       - name: Compile application and migrations
