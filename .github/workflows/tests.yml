@@ -6,6 +6,8 @@ on:
       - main
       - "security/**"
       - "feature/**"
+      - "integration/**"
+      - "integration/**"
   pull_request:
     branches:
       - main
