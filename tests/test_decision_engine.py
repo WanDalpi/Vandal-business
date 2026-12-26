@@ -14,6 +14,9 @@ from app.services.decision_engine import build_decision_plan
         ("Bitte senden Sie mir eine Rechnung und einen Vertrag.", TaskType.DOCUMENT),
         ("My employee needs sick leave information.", TaskType.EMPLOYEE_ISSUE),
         ("Mam pytanie o wasze usługi.", TaskType.INQUIRY),
+        ("Ürün hasarlı, şikayet etmek istiyorum.", TaskType.COMPLAINT),
+        ("المنتج تالف وأريد تقديم شكوى.", TaskType.COMPLAINT),
+        ("Товар пошкоджено, хочу подати скаргу.", TaskType.COMPLAINT),
         ("Hello there.", TaskType.OTHER),
     ],
 )
