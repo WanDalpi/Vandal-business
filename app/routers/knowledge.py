@@ -1,14 +1,18 @@
+from typing import Literal
 from uuid import UUID, uuid4
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
+from sqlalchemy import func, select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
-from app.db.models import AuditEvent, KnowledgeChunk, KnowledgeDocument, User
+from app.db.models import AuditEvent, KnowledgeChunk, KnowledgeDocument, User, utc_now
 from app.db.session import get_db
 from app.schemas.knowledge import (
     KnowledgeDocumentCreate,
     KnowledgeDocumentCreated,
+    KnowledgeDocumentSummary,
+    KnowledgeDocumentUpdate,
     KnowledgeSearchHit,
     KnowledgeSearchRequest,
 )
@@ -145,3 +149,224 @@ def search_company_knowledge(
             status_code=503,
             detail="Knowledge search is temporarily unavailable.",
         ) from None
+
+
+
+def _knowledge_document_summary(document: KnowledgeDocument, chunk_count: int) -> KnowledgeDocumentSummary:
+    return KnowledgeDocumentSummary(
+        document_id=str(document.id),
+        title=document.title,
+        source_type=document.source_type,
+        status=document.status,
+        created_by_user_id=str(document.created_by_user_id),
+        created_at=document.created_at,
+        updated_at=document.updated_at,
+        archived_at=document.archived_at,
+        archived_by_user_id=(
+            str(document.archived_by_user_id) if document.archived_by_user_id else None
+        ),
+        chunk_count=int(chunk_count),
+    )
+
+
+@router.get(
+    "/api/companies/{company_id}/knowledge/documents",
+    response_model=list[KnowledgeDocumentSummary],
+)
+def list_company_knowledge_documents(
+    company_id: UUID,
+    status_filter: Literal["active", "archived", "all"] = Query(default="active", alias="status"),
+    limit: int = Query(default=20, ge=1, le=100),
+    offset: int = Query(default=0, ge=0, le=10000),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    company, membership = require_company_permission(
+        db=db, user=current_user, company_id=company_id, permission="knowledge:read"
+    )
+    if membership.role == "employee" and status_filter != "active":
+        raise HTTPException(status_code=403, detail="Archived knowledge is restricted to company administrators.")
+
+    statement = (
+        select(KnowledgeDocument, func.count(KnowledgeChunk.id).label("chunk_count"))
+        .outerjoin(KnowledgeChunk, KnowledgeChunk.document_id == KnowledgeDocument.id)
+        .where(KnowledgeDocument.company_id == company.id)
+    )
+    if status_filter != "all":
+        statement = statement.where(KnowledgeDocument.status == status_filter)
+    try:
+        rows = db.execute(
+            statement.group_by(KnowledgeDocument.id)
+            .order_by(KnowledgeDocument.created_at.desc(), KnowledgeDocument.id.desc())
+            .limit(limit)
+            .offset(offset)
+        ).all()
+    except SQLAlchemyError:
+        raise HTTPException(status_code=503, detail="Knowledge documents are temporarily unavailable.") from None
+    return [_knowledge_document_summary(document, count) for document, count in rows]
+
+
+@router.get(
+    "/api/companies/{company_id}/knowledge/documents/{document_id}",
+    response_model=KnowledgeDocumentSummary,
+)
+def read_company_knowledge_document(
+    company_id: UUID,
+    document_id: UUID,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    company, membership = require_company_permission(
+        db=db, user=current_user, company_id=company_id, permission="knowledge:read"
+    )
+    try:
+        document = db.scalar(
+            select(KnowledgeDocument).where(
+                KnowledgeDocument.id == document_id,
+                KnowledgeDocument.company_id == company.id,
+            )
+        )
+        if document is None or (document.status == "archived" and membership.role == "employee"):
+            raise HTTPException(status_code=404, detail="Knowledge document not found.")
+        chunk_count = db.scalar(
+            select(func.count()).select_from(KnowledgeChunk).where(
+                KnowledgeChunk.document_id == document.id,
+                KnowledgeChunk.company_id == company.id,
+            )
+        ) or 0
+        return _knowledge_document_summary(document, chunk_count)
+    except SQLAlchemyError:
+        raise HTTPException(status_code=503, detail="Knowledge document is temporarily unavailable.") from None
+
+
+@router.patch(
+    "/api/companies/{company_id}/knowledge/documents/{document_id}",
+    response_model=KnowledgeDocumentSummary,
+)
+def update_company_knowledge_document(
+    company_id: UUID,
+    document_id: UUID,
+    payload: KnowledgeDocumentUpdate,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    company, _membership = require_company_permission(
+        db=db, user=current_user, company_id=company_id, permission="knowledge:manage"
+    )
+    title = payload.title.strip()
+    if not title:
+        raise HTTPException(status_code=422, detail="A document title is required.")
+    try:
+        document = db.scalar(
+            select(KnowledgeDocument)
+            .where(KnowledgeDocument.id == document_id, KnowledgeDocument.company_id == company.id)
+            .with_for_update()
+        )
+        if document is None:
+            raise HTTPException(status_code=404, detail="Knowledge document not found.")
+        if document.title != title:
+            document.title = title
+            document.updated_at = utc_now()
+            db.add(
+                AuditEvent(
+                    company_id=company.id,
+                    actor_user_id=current_user.id,
+                    event_type="knowledge.document.metadata_updated",
+                    target_type="knowledge_document",
+                    target_id=str(document.id),
+                    details={"changed_fields": ["title"]},
+                )
+            )
+        chunk_count = db.scalar(
+            select(func.count()).select_from(KnowledgeChunk).where(
+                KnowledgeChunk.document_id == document.id,
+                KnowledgeChunk.company_id == company.id,
+            )
+        ) or 0
+        db.commit()
+        return _knowledge_document_summary(document, chunk_count)
+    except SQLAlchemyError:
+        db.rollback()
+        raise HTTPException(status_code=503, detail="Knowledge document could not be updated.") from None
+
+
+def _transition_knowledge_document(
+    *,
+    company_id: UUID,
+    document_id: UUID,
+    current_user: User,
+    db: Session,
+    target_status: Literal["active", "archived"],
+) -> KnowledgeDocumentSummary:
+    company, _membership = require_company_permission(
+        db=db, user=current_user, company_id=company_id, permission="knowledge:manage"
+    )
+    try:
+        document = db.scalar(
+            select(KnowledgeDocument)
+            .where(KnowledgeDocument.id == document_id, KnowledgeDocument.company_id == company.id)
+            .with_for_update()
+        )
+        if document is None:
+            raise HTTPException(status_code=404, detail="Knowledge document not found.")
+        if document.status == target_status:
+            raise HTTPException(status_code=409, detail=f"Knowledge document is already {target_status}.")
+        previous_status = document.status
+        changed_at = utc_now()
+        document.status = target_status
+        document.updated_at = changed_at
+        document.archived_at = changed_at if target_status == "archived" else None
+        document.archived_by_user_id = current_user.id if target_status == "archived" else None
+        db.add(
+            AuditEvent(
+                company_id=company.id,
+                actor_user_id=current_user.id,
+                event_type=("knowledge.document.archived" if target_status == "archived" else "knowledge.document.restored"),
+                target_type="knowledge_document",
+                target_id=str(document.id),
+                details={"previous_status": previous_status, "new_status": target_status},
+            )
+        )
+        chunk_count = db.scalar(
+            select(func.count()).select_from(KnowledgeChunk).where(
+                KnowledgeChunk.document_id == document.id,
+                KnowledgeChunk.company_id == company.id,
+            )
+        ) or 0
+        db.commit()
+        return _knowledge_document_summary(document, chunk_count)
+    except SQLAlchemyError:
+        db.rollback()
+        raise HTTPException(status_code=503, detail="Knowledge document status could not be changed.") from None
+
+
+@router.post(
+    "/api/companies/{company_id}/knowledge/documents/{document_id}/archive",
+    response_model=KnowledgeDocumentSummary,
+)
+def archive_company_knowledge_document(
+    company_id: UUID,
+    document_id: UUID,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    return _transition_knowledge_document(
+        company_id=company_id, document_id=document_id, current_user=current_user,
+        db=db, target_status="archived",
+    )
+
+
+@router.post(
+    "/api/companies/{company_id}/knowledge/documents/{document_id}/restore",
+    response_model=KnowledgeDocumentSummary,
+)
+def restore_company_knowledge_document(
+    company_id: UUID,
+    document_id: UUID,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    return _transition_knowledge_document(
+        company_id=company_id, document_id=document_id, current_user=current_user,
+        db=db, target_status="active",
+    )

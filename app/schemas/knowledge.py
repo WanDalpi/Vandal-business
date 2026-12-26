@@ -1,3 +1,5 @@
+from datetime import datetime
+
 from pydantic import BaseModel, ConfigDict, Field
 
 
@@ -28,3 +30,21 @@ class KnowledgeSearchHit(BaseModel):
     similarity: float
     chunk_index: int
 
+
+
+class KnowledgeDocumentUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    title: str = Field(min_length=1, max_length=200)
+
+
+class KnowledgeDocumentSummary(BaseModel):
+    document_id: str
+    title: str
+    source_type: str
+    status: str
+    created_by_user_id: str
+    created_at: datetime
+    updated_at: datetime
+    archived_at: datetime | None = None
+    archived_by_user_id: str | None = None
+    chunk_count: int

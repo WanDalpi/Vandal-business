@@ -1118,6 +1118,58 @@ def test_knowledge_documents_and_chunks_are_isolated_by_company_rls(tenant_recor
     engine.dispose()
 
 
+
+def test_archived_knowledge_documents_and_chunks_are_hidden_from_employees(tenant_records):
+    engine = create_engine(APP_URL)
+    with Session(engine) as db:
+        _set_context(db, user_id=tenant_records["user_a"], company_id=tenant_records["company_a"])
+        document = db.scalar(
+            select(KnowledgeDocument).where(KnowledgeDocument.id == tenant_records["knowledge_doc_a"])
+        )
+        assert document is not None
+        document.status = "archived"
+        document.archived_at = datetime.now(timezone.utc)
+        document.archived_by_user_id = tenant_records["user_a"]
+        db.commit()
+
+    with Session(engine) as db:
+        _set_context(db, user_id=tenant_records["coworker"], company_id=tenant_records["company_a"])
+        assert db.scalars(select(KnowledgeDocument)).all() == []
+        assert db.scalars(select(KnowledgeChunk)).all() == []
+        db.rollback()
+
+    with Session(engine) as db:
+        _set_context(db, user_id=tenant_records["user_a"], company_id=tenant_records["company_a"])
+        documents = db.scalars(select(KnowledgeDocument)).all()
+        chunks = db.scalars(select(KnowledgeChunk)).all()
+        assert [item.id for item in documents] == [tenant_records["knowledge_doc_a"]]
+        assert [item.document_id for item in chunks] == [tenant_records["knowledge_doc_a"]]
+        document = documents[0]
+        document.status = "active"
+        document.archived_at = None
+        document.archived_by_user_id = None
+        db.commit()
+    engine.dispose()
+
+
+def test_employee_cannot_update_knowledge_document_lifecycle(tenant_records):
+    engine = create_engine(APP_URL)
+    with Session(engine) as db:
+        _set_context(db, user_id=tenant_records["coworker"], company_id=tenant_records["company_a"])
+        result = db.execute(
+            update(KnowledgeDocument)
+            .where(KnowledgeDocument.id == tenant_records["knowledge_doc_a"])
+            .values(
+                status="archived",
+                archived_at=datetime.now(timezone.utc),
+                archived_by_user_id=tenant_records["coworker"],
+            )
+        )
+        assert result.rowcount == 0
+        db.rollback()
+    engine.dispose()
+
+
 def test_knowledge_document_insert_requires_admin_membership_and_selected_tenant(tenant_records):
     engine = create_engine(APP_URL)
     with Session(engine) as db:
@@ -1132,6 +1184,27 @@ def test_knowledge_document_insert_requires_admin_membership_and_selected_tenant
                 company_id=tenant_records["company_b"],
                 created_by_user_id=tenant_records["user_a"],
                 title="Cross-tenant attempt",
+            )
+        )
+        with pytest.raises(DBAPIError):
+            db.flush()
+        db.rollback()
+    engine.dispose()
+
+
+
+def test_archived_knowledge_document_requires_complete_archive_metadata(tenant_records):
+    engine = create_engine(ADMIN_URL)
+    with Session(engine) as db:
+        db.add(
+            KnowledgeDocument(
+                company_id=tenant_records["company_a"],
+                created_by_user_id=tenant_records["user_a"],
+                title="Invalid archived document",
+                source_type="manual_text",
+                status="archived",
+                archived_at=None,
+                archived_by_user_id=None,
             )
         )
         with pytest.raises(DBAPIError):

@@ -148,6 +148,11 @@ class KnowledgeDocument(Base):
         CheckConstraint("length(title) BETWEEN 1 AND 200", name="ck_knowledge_documents_title"),
         CheckConstraint("source_type IN ('manual_text')", name="ck_knowledge_documents_source_type"),
         CheckConstraint("status IN ('active', 'archived')", name="ck_knowledge_documents_status"),
+        CheckConstraint(
+            "(status = 'active' AND archived_at IS NULL AND archived_by_user_id IS NULL) "
+            "OR (status = 'archived' AND archived_at IS NOT NULL AND archived_by_user_id IS NOT NULL)",
+            name="ck_knowledge_documents_archive_metadata",
+        ),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
@@ -161,6 +166,13 @@ class KnowledgeDocument(Base):
     source_type: Mapped[str] = mapped_column(String(32), nullable=False, default="manual_text")
     status: Mapped[str] = mapped_column(String(16), nullable=False, default="active")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utc_now)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=utc_now, onupdate=utc_now
+    )
+    archived_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    archived_by_user_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("users.id", ondelete="RESTRICT"), nullable=True
+    )
 
 
 class KnowledgeChunk(Base):

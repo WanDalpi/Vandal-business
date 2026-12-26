@@ -1489,6 +1489,141 @@ def test_knowledge_search_uses_shared_relevance_filtered_retrieval(monkeypatch):
     assert captured["limit"] == 5
 
 
+
+def test_owner_can_list_archive_restore_and_audit_knowledge_documents(monkeypatch):
+    monkeypatch.setattr(
+        "app.routers.knowledge.embed_texts",
+        lambda texts: [[0.01] * 1536 for _ in texts],
+    )
+    created = request(
+        "POST",
+        f"/api/companies/{TEST_COMPANY_ID}/knowledge/documents",
+        json={"title": "Lifecycle FAQ", "content": "Open Monday to Friday."},
+    )
+    assert created.status_code == 201
+    document_id = created.json()["document_id"]
+
+    listed = request("GET", f"/api/companies/{TEST_COMPANY_ID}/knowledge/documents")
+    assert listed.status_code == 200
+    assert any(item["document_id"] == document_id and item["chunk_count"] == 1 for item in listed.json())
+
+    detail = request("GET", f"/api/companies/{TEST_COMPANY_ID}/knowledge/documents/{document_id}")
+    assert detail.status_code == 200
+    assert detail.json()["title"] == "Lifecycle FAQ"
+
+    archived = request("POST", f"/api/companies/{TEST_COMPANY_ID}/knowledge/documents/{document_id}/archive")
+    assert archived.status_code == 200
+    assert archived.json()["status"] == "archived"
+    assert archived.json()["archived_by_user_id"] == str(TEST_USER_ID)
+    assert archived.json()["archived_at"] is not None
+
+    with TEST_SESSION_FACTORY() as db:
+        event = db.scalar(
+            select(AuditEvent).where(
+                AuditEvent.event_type == "knowledge.document.archived",
+                AuditEvent.target_id == document_id,
+            )
+        )
+        assert event is not None
+        assert event.actor_user_id == TEST_USER_ID
+        assert event.details == {"previous_status": "active", "new_status": "archived"}
+
+    archived_list = request(
+        "GET", f"/api/companies/{TEST_COMPANY_ID}/knowledge/documents?status=archived"
+    )
+    assert archived_list.status_code == 200
+    assert any(item["document_id"] == document_id for item in archived_list.json())
+
+    restored = request("POST", f"/api/companies/{TEST_COMPANY_ID}/knowledge/documents/{document_id}/restore")
+    assert restored.status_code == 200
+    assert restored.json()["status"] == "active"
+    assert restored.json()["archived_at"] is None
+    assert restored.json()["archived_by_user_id"] is None
+
+    with TEST_SESSION_FACTORY() as db:
+        event = db.scalar(
+            select(AuditEvent).where(
+                AuditEvent.event_type == "knowledge.document.restored",
+                AuditEvent.target_id == document_id,
+            )
+        )
+        assert event is not None
+        assert event.actor_user_id == TEST_USER_ID
+
+
+def test_employee_cannot_read_archived_or_change_knowledge_documents(monkeypatch):
+    monkeypatch.setattr(
+        "app.routers.knowledge.embed_texts",
+        lambda texts: [[0.01] * 1536 for _ in texts],
+    )
+    created = request(
+        "POST",
+        f"/api/companies/{TEST_COMPANY_ID}/knowledge/documents",
+        json={"title": "Restricted FAQ", "content": "Internal operating note."},
+    )
+    document_id = created.json()["document_id"]
+    archived = request("POST", f"/api/companies/{TEST_COMPANY_ID}/knowledge/documents/{document_id}/archive")
+    assert archived.status_code == 200
+
+    employee_id = uuid4()
+    with TEST_SESSION_FACTORY() as db:
+        db.add(User(issuer=TEST_ISSUER, subject="auth0|employee-lifecycle-test", status="active", id=employee_id))
+        db.add(Membership(user_id=employee_id, company_id=TEST_COMPANY_ID, role="employee", is_active=True))
+        db.commit()
+
+    token = make_token(sub="auth0|employee-lifecycle-test")
+    assert request(
+        "GET", f"/api/companies/{TEST_COMPANY_ID}/knowledge/documents?status=active", token=token
+    ).json() == []
+    assert request(
+        "GET", f"/api/companies/{TEST_COMPANY_ID}/knowledge/documents?status=archived", token=token
+    ).status_code == 403
+    assert request(
+        "GET", f"/api/companies/{TEST_COMPANY_ID}/knowledge/documents/{document_id}", token=token
+    ).status_code == 404
+    assert request(
+        "POST", f"/api/companies/{TEST_COMPANY_ID}/knowledge/documents/{document_id}/restore", token=token
+    ).status_code == 403
+
+
+def test_admin_can_update_knowledge_document_metadata_and_audit(monkeypatch):
+    monkeypatch.setattr(
+        "app.routers.knowledge.embed_texts",
+        lambda texts: [[0.01] * 1536 for _ in texts],
+    )
+    created = request(
+        "POST",
+        f"/api/companies/{TEST_COMPANY_ID}/knowledge/documents",
+        json={"title": "Old FAQ", "content": "Support hours are weekdays."},
+    )
+    document_id = created.json()["document_id"]
+
+    admin_id = uuid4()
+    with TEST_SESSION_FACTORY() as db:
+        db.add(User(issuer=TEST_ISSUER, subject="auth0|admin-lifecycle-test", status="active", id=admin_id))
+        db.add(Membership(user_id=admin_id, company_id=TEST_COMPANY_ID, role="admin", is_active=True))
+        db.commit()
+
+    updated = request(
+        "PATCH",
+        f"/api/companies/{TEST_COMPANY_ID}/knowledge/documents/{document_id}",
+        token=make_token(sub="auth0|admin-lifecycle-test"),
+        json={"title": "Updated FAQ"},
+    )
+    assert updated.status_code == 200
+    assert updated.json()["title"] == "Updated FAQ"
+
+    with TEST_SESSION_FACTORY() as db:
+        event = db.scalar(
+            select(AuditEvent).where(
+                AuditEvent.event_type == "knowledge.document.metadata_updated",
+                AuditEvent.target_id == document_id,
+            )
+        )
+        assert event is not None
+        assert event.actor_user_id == admin_id
+        assert event.details == {"changed_fields": ["title"]}
+
 def test_draft_reply_uses_retrieved_company_knowledge(monkeypatch):
     monkeypatch.setenv("OPENAI_API_KEY", "test-key")
     from app.schemas.knowledge import KnowledgeSearchHit
