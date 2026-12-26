@@ -155,7 +155,7 @@ def validate_and_extract(filename: str | None, declared_type: str | None, data: 
                 raise UploadValidationError("Encrypted PDFs are not accepted.")
             if len(reader.pages) > MAX_PDF_PAGES:
                 raise UploadValidationError("PDF contains too many pages.")
-            text = "\\n".join(page.extract_text() or "" for page in reader.pages)
+            text = "\n".join(page.extract_text() or "" for page in reader.pages)
         except UploadValidationError:
             raise
         except Exception as exc:
