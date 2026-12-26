@@ -6,7 +6,7 @@ import pytest
 from sqlalchemy import create_engine, text
 from sqlalchemy.orm import Session
 
-from app.db.models import ConversationMessage, ConversationThread
+from app.db.models import Company, ConversationMessage, ConversationThread, Membership, User
 
 
 ADMIN_URL = os.getenv("PG_ADMIN_URL", "").strip()
@@ -18,18 +18,20 @@ pytestmark = pytest.mark.skipif(
 )
 
 
-def test_scheduled_retention_worker_is_least_privilege_and_purges_expired_tenant_data(
-    tenant_records,
-):
+def test_scheduled_retention_worker_is_least_privilege_and_purges_expired_tenant_data():
     admin_engine = create_engine(ADMIN_URL)
     worker_engine = create_engine(RETENTION_URL)
-    company_id = tenant_records["company_a"]
-    actor_id = tenant_records["user_a"]
-    thread_id = uuid.uuid4()
+    company_id, actor_id, thread_id = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
     now = datetime.now(timezone.utc)
 
     try:
         with Session(admin_engine) as db:
+            db.add_all([
+                Company(id=company_id, company_name="Retention Worker Test", industry="Test"),
+                User(id=actor_id, issuer="https://retention-worker.test/", subject=str(actor_id)),
+            ])
+            db.flush()
+            db.add(Membership(user_id=actor_id, company_id=company_id, role="owner", is_active=True))
             db.add(
                 ConversationThread(
                     id=thread_id,
@@ -107,5 +109,9 @@ def test_scheduled_retention_worker_is_least_privilege_and_purges_expired_tenant
             assert audit.messages_deleted == 1
             assert audit.has_more is False
     finally:
+        with admin_engine.begin() as db:
+            db.execute(text("DELETE FROM memberships WHERE company_id = :id"), {"id": company_id})
+            db.execute(text("DELETE FROM companies WHERE id = :id"), {"id": company_id})
+            db.execute(text("DELETE FROM users WHERE id = :id"), {"id": actor_id})
         worker_engine.dispose()
         admin_engine.dispose()
