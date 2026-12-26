@@ -94,7 +94,10 @@ def main() -> int:
 if __name__ == "__main__":
     try:
         raise SystemExit(main())
+    except (ValueError, RuntimeError) as exc:
+        print(f"Retention worker configuration/authorization failure: {exc}", file=sys.stderr)
+        raise SystemExit(1)
     except Exception as exc:
-        # Keep exception output free of connection URLs and credential values.
-        print(f"Retention worker failed: {type(exc).__name__}: {exc}", file=sys.stderr)
+        # Driver exceptions can embed connection metadata; never print them.
+        print(f"Retention worker failed: {type(exc).__name__}", file=sys.stderr)
         raise SystemExit(1)
