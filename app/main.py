@@ -1,3 +1,5 @@
+from contextlib import asynccontextmanager
+import os
 import hashlib
 import secrets
 from datetime import datetime, timedelta, timezone
@@ -22,17 +24,41 @@ from app.schemas.invitation import (
 from app.security.authorization import company_context_from_model, get_current_user, require_company_permission
 from app.security.email import normalize_email_address
 from app.security.oidc import require_authenticated_operator
+from app.security.rate_limit import enforce_rate_limit, close_rate_limit_client
+from app.security.token_revocation import TokenRevocationUnavailable, revoke_token
+from app.security.transport import application_environment
+from app.routers.knowledge import router as knowledge_router
+from app.schemas.knowledge import KnowledgeSearchHit
+from app.services.knowledge import (
+    KnowledgeProviderError,
+    KnowledgeProviderNotConfigured,
+    retrieve_knowledge,
+)
 from app.services.employee import (
     EmployeeGenerationError,
     MissingAPIKeyError,
     create_employee_draft,
 )
 
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    """Validate runtime environment and release shared async clients."""
+    application_environment()
+    try:
+        yield
+    finally:
+        await close_rate_limit_client()
+
+
 app = FastAPI(
     title="VANDAL BUSINESS API",
     description="API foundation for a multilingual digital business employee.",
     version="0.4.0",
+    lifespan=lifespan,
 )
+
+
+app.include_router(knowledge_router)
 
 
 class DraftReplyRequest(BaseModel):
@@ -53,6 +79,7 @@ class DraftReplyResponse(BaseModel):
     risk_flags: list[str]
     requires_human_approval: bool = True
     sent: bool = False
+    knowledge_sources: list[KnowledgeSearchHit] = Field(default_factory=list)
 
 
 def _commit_membership_and_audit(db: Session, event: AuditEvent) -> None:
@@ -76,13 +103,31 @@ def _commit_membership_and_audit(db: Session, event: AuditEvent) -> None:
 
 @app.middleware("http")
 async def add_security_headers(request: Request, call_next):
-    response = await call_next(request)
+    rate_limit_response = await enforce_rate_limit(request)
+    response = rate_limit_response or await call_next(request)
+    if rate_limit_response is None:
+        for name, value in getattr(request.state, "rate_limit_headers", {}).items():
+            response.headers[name] = value
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["X-Frame-Options"] = "DENY"
     response.headers["Referrer-Policy"] = "no-referrer"
     if request.url.path.startswith("/api/"):
         response.headers["Cache-Control"] = "no-store"
     return response
+
+
+@app.post("/api/auth/logout")
+async def logout(claims: dict = Depends(require_authenticated_operator)):
+    """Revoke the presented access token in the shared store."""
+    try:
+        await revoke_token(claims)
+    except TokenRevocationUnavailable:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Logout could not be completed. Please retry.",
+            headers={"Cache-Control": "no-store", "Retry-After": "5"},
+        ) from None
+    return {"logged_out": True}
 
 
 @app.get("/")
@@ -111,6 +156,33 @@ def draft_reply(
         permission="draft:generate",
     )
     company_context = company_context_from_model(company)
+    if not os.getenv("OPENAI_API_KEY"):
+        raise HTTPException(status_code=503, detail="AI provider is not configured.")
+    try:
+        knowledge_sources = retrieve_knowledge(
+            db,
+            company_id=company.id,
+            query=payload.customer_message,
+            limit=5,
+        )
+        # Release the DB transaction/connection before the external model call.
+        db.commit()
+    except KnowledgeProviderNotConfigured:
+        raise HTTPException(
+            status_code=503,
+            detail="Company knowledge search is not configured.",
+        ) from None
+    except KnowledgeProviderError:
+        raise HTTPException(
+            status_code=502,
+            detail="Company knowledge search is temporarily unavailable.",
+        ) from None
+    except SQLAlchemyError:
+        raise HTTPException(
+            status_code=503,
+            detail="Company knowledge search is temporarily unavailable.",
+        ) from None
+
     try:
         draft = create_employee_draft(
             customer_message=payload.customer_message,
@@ -118,6 +190,7 @@ def draft_reply(
             reply_language=payload.reply_language,
             operator_language=payload.operator_language,
             company_context=company_context,
+            knowledge_context=[source.model_dump() for source in knowledge_sources],
         )
     except MissingAPIKeyError:
         raise HTTPException(
@@ -134,6 +207,7 @@ def draft_reply(
         **draft.model_dump(),
         requires_human_approval=True,
         sent=False,
+        knowledge_sources=knowledge_sources,
     )
 
 
@@ -195,6 +269,7 @@ def add_company_member(
     if actor_membership.role != "owner" and payload.role != "employee":
         raise HTTPException(status_code=403, detail="Only an owner can grant admin or owner roles.")
 
+    _set_invitation_rls_context(db, setting="app.target_user_id", value=str(payload.user_id))
     target_user = db.scalar(
         select(User).where(User.id == payload.user_id, User.status == "active")
     )
@@ -573,6 +648,8 @@ def accept_company_invitation(
     now = datetime.now(timezone.utc)
     try:
         _set_invitation_rls_context(db, setting="app.invited_email", value=normalized_email)
+        _set_invitation_rls_context(db, setting="app.oidc_issuer", value=issuer)
+        _set_invitation_rls_context(db, setting="app.oidc_subject", value=subject)
         invitation = db.scalar(
             select(Invitation).where(
                 Invitation.token_hash == token_hash,
@@ -598,11 +675,11 @@ def accept_company_invitation(
             )
             db.add(user)
             db.flush()
+            _set_invitation_rls_context(db, setting="app.user_id", value=str(user.id))
         else:
+            _set_invitation_rls_context(db, setting="app.user_id", value=str(user.id))
             user.email = normalized_email
-        db.flush()
-
-        _set_invitation_rls_context(db, setting="app.user_id", value=str(user.id))
+            db.flush()
         _set_invitation_rls_context(db, setting="app.company_id", value=str(invitation.company_id))
 
         existing_membership = db.scalar(

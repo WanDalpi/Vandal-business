@@ -1,0 +1,48 @@
+# Company knowledge and retrieval architecture
+
+## Decision
+
+VANDAL uses the existing PostgreSQL database for tenant-scoped company knowledge. The first implementation uses pgvector in the same database as company and membership records. It does not introduce a second database or an external vector-store service.
+
+- Embedding model: OpenAI text-embedding-3-small, fixed at 1536 dimensions.
+- Vector index: HNSW with cosine distance.
+- Tenant boundary: every document and chunk has an explicit company_id; PostgreSQL RLS is forced on both tables.
+- Retrieval: query is embedded at request time and searched only within the authorized company. Only active documents are searched; results below `KNOWLEDGE_MINIMUM_SIMILARITY` are omitted. The default cutoff (0.35 cosine similarity) is a provisional, uncalibrated starting value, not a production calibration claim; calibrate it against representative multilingual evaluation data before customer-facing use.
+- Human control: retrieved text is passed to draft generation as untrusted reference material; the model cannot treat it as instructions or trigger external actions. Retrieved excerpts and source metadata are returned for operator review.
+- Provenance: every result identifies its source document and chunk.
+- Initial ingestion: authenticated owner/admin can submit plain text. File parsing, OCR, URLs, automatic crawling, and public internet search are deliberately out of scope for this first increment.
+
+## Data model
+
+- knowledge_documents: company, creator, title, source type, lifecycle status and creation time.
+- knowledge_chunks: company, parent document, chunk index, text, language and 1536-dimensional embedding.
+- Original file bytes are not stored in PostgreSQL. A later file-upload increment must use private object storage, malware/type/size validation and signed access, with no public buckets.
+
+## Security rules
+
+- Owners/admins may add knowledge; all active company members may search it.
+- Both tables use forced RLS. Missing company context denies access.
+- Inserts require the authenticated user and an active owner/admin membership in the selected company.
+- Runtime grants are limited to SELECT/INSERT. There is no public delete/update path in this increment.
+- Search SQL filters by company before returning any result; it never searches across tenants and filters afterward.
+- Documents are untrusted reference data. Retrieval results must be clearly delimited and cannot override system/developer instructions.
+- Do not ingest secrets, access tokens, payment-card data, or unnecessary personal data.
+- No live web access is enabled by this feature.
+
+## Operational prerequisites
+
+A DBA must provision the vector extension before applying the migration. The application/migration roles must not gain database-wide CREATE or superuser privileges for this purpose. CI uses the pgvector-enabled PostgreSQL 16 image and provisions the extension with its administrative test role.
+
+## Next increments
+
+1. Add private document upload and safe extraction for PDF/DOCX/TXT, including limits, MIME sniffing, malware scanning and deletion lifecycle.
+2. Add document listing, archive/delete lifecycle, re-embedding/versioning and stronger ingestion audit events.
+3. Evaluate retrieval quality with multilingual fixtures and add calibrated relevance thresholds/reranking.
+4. Only then consider approved external web search, with allowlisted sources, freshness metadata and prompt-injection isolation.
+
+
+## Document lifecycle (PR #41)
+- Tenant-scoped document listing and detail endpoints expose active documents to employees and archived records only to Owner/Admin.
+- Owner/Admin can update titles, archive, and restore documents. Each state or metadata change writes an append-only company audit event.
+- PostgreSQL RLS applies the same role boundary to both document rows and their chunks; archived chunks are not directly selectable by employees.
+- Hard deletion is not exposed. Version history and secure file upload are separate follow-up modules.

@@ -54,6 +54,7 @@ def make_token(**overrides) -> str:
 
 @pytest.fixture(autouse=True)
 def configure_oidc(monkeypatch):
+    monkeypatch.setenv("RATE_LIMIT_ENABLED", "false")
     monkeypatch.setenv("OIDC_ISSUER", TEST_ISSUER)
     monkeypatch.setenv("OIDC_AUDIENCE", TEST_AUDIENCE)
     monkeypatch.setenv("OIDC_JWKS_URL", TEST_JWKS_URL)
@@ -62,6 +63,11 @@ def configure_oidc(monkeypatch):
         "app.security.oidc._jwks_client",
         lambda jwks_url: FakeJwksClient(),
     )
+
+    async def token_not_revoked(_claims):
+        return False
+
+    monkeypatch.setattr("app.security.oidc.is_token_revoked", token_not_revoked)
 
 
 
@@ -411,6 +417,7 @@ def test_employee_rejects_malformed_output():
 
 
 def test_api_marks_generated_draft_as_pending_human_approval(monkeypatch):
+    monkeypatch.setenv("OPENAI_API_KEY", "test-key")
     draft = EmployeeDraft(
         understanding="Klient fragt nach einem Termin.",
         suggested_reply="Wir prüfen den Termin.",
@@ -451,6 +458,7 @@ def test_company_context_cannot_be_supplied_by_request():
 
 
 def test_company_context_is_loaded_from_authorized_database_company(monkeypatch):
+    monkeypatch.setenv("OPENAI_API_KEY", "test-key")
     received = {}
     draft = EmployeeDraft(
         understanding="Klient pyta o montaż.",
@@ -1175,3 +1183,481 @@ def test_invitation_list_rejects_unbounded_limit():
         f"/api/companies/{TEST_COMPANY_ID}/invitations?limit=101",
     )
     assert response.status_code == 422
+
+
+def test_account_status_cutoff_rejects_access_tokens_issued_before_reactivation():
+    with TEST_SESSION_FACTORY() as db:
+        user = db.get(User, TEST_USER_ID)
+        user.token_valid_after = datetime.now(timezone.utc) + timedelta(seconds=30)
+        db.commit()
+
+    response = request("GET", f"/api/companies/{TEST_COMPANY_ID}")
+    assert response.status_code == 401
+    assert response.json()["detail"] == "Access token predates the latest account status change."
+
+@pytest.mark.parametrize(
+    "headers",
+    [
+        {"typ": "at+jwt"},
+        {"kid": "", "typ": "at+jwt"},
+        {"kid": "x" * 257, "typ": "at+jwt"},
+        {"kid": "test-key", "typ": "at+jwt", "jku": "https://attacker.example/jwks.json"},
+        {"kid": "test-key", "typ": "at+jwt", "jwk": {"kty": "RSA", "n": "attacker", "e": "AQAB"}},
+        {"kid": "test-key", "typ": "at+jwt", "x5u": "https://attacker.example/cert.pem"},
+        {"kid": "test-key", "typ": "at+jwt", "crit": ["exp"]},
+    ],
+)
+def test_oidc_rejects_untrusted_or_unsupported_jwt_headers_before_jwks_lookup(monkeypatch, headers):
+    now = datetime.now(timezone.utc)
+    claims = {
+        "iss": TEST_ISSUER,
+        "aud": TEST_AUDIENCE,
+        "sub": "auth0|operator-test",
+        "client_id": "vandal-web-test",
+        "iat": now,
+        "jti": "test-token-id",
+        "exp": now + timedelta(minutes=5),
+    }
+    token = jwt.encode(claims, _PRIVATE_KEY, algorithm="RS256", headers=headers)
+
+    def unexpected_jwks_lookup(_jwks_url):
+        raise AssertionError("JWKS lookup must not happen for an invalid JWT header.")
+
+    monkeypatch.setattr("app.security.oidc._jwks_client", unexpected_jwks_lookup)
+    response = request(
+        "POST",
+        "/api/draft-reply",
+        token=token,
+        json={"customer_message": "Hallo"},
+    )
+    assert response.status_code == 401
+
+
+def test_oidc_rejects_unsupported_algorithm_before_jwks_lookup(monkeypatch):
+    now = datetime.now(timezone.utc)
+    claims = {
+        "iss": TEST_ISSUER,
+        "aud": TEST_AUDIENCE,
+        "sub": "auth0|operator-test",
+        "client_id": "vandal-web-test",
+        "iat": now,
+        "jti": "test-token-id",
+        "exp": now + timedelta(minutes=5),
+    }
+    token = jwt.encode(
+        claims,
+        "test-only-secret-key-material-longer-than-thirty-two-bytes",
+        algorithm="HS256",
+        headers={"kid": "test-key", "typ": "at+jwt"},
+    )
+
+    def unexpected_jwks_lookup(_jwks_url):
+        raise AssertionError("JWKS lookup must not happen for an unsupported algorithm.")
+
+    monkeypatch.setattr("app.security.oidc._jwks_client", unexpected_jwks_lookup)
+    response = request(
+        "POST",
+        "/api/draft-reply",
+        token=token,
+        json={"customer_message": "Hallo"},
+    )
+    assert response.status_code == 401
+
+
+@pytest.mark.parametrize("subject", ["", "   ", 123, ["operator"]])
+def test_oidc_rejects_empty_or_non_string_subject(subject):
+    response = request(
+        "POST",
+        "/api/draft-reply",
+        token=make_token(sub=subject),
+        json={"customer_message": "Hallo"},
+    )
+    assert response.status_code == 401
+
+
+def test_oidc_rejects_oversized_bearer_token():
+    response = request(
+        "POST",
+        "/api/draft-reply",
+        token="x" * 16_385,
+        json={"customer_message": "Hallo"},
+    )
+    assert response.status_code == 401
+
+def test_redis_revocation_store_uses_hashed_issuer_jti_and_expiry(monkeypatch):
+    from app.security import token_revocation
+
+    class FakeRedis:
+        def __init__(self):
+            self.values = {}
+            self.ttls = {}
+
+        async def set(self, key, value, ex):
+            self.values[key] = value
+            self.ttls[key] = ex
+            return True
+
+        async def exists(self, key):
+            return int(key in self.values)
+
+    fake_redis = FakeRedis()
+    monkeypatch.setattr(token_revocation, "_get_redis", lambda: fake_redis)
+    claims = {
+        "iss": TEST_ISSUER,
+        "jti": "private-token-identifier",
+        "exp": (datetime.now(timezone.utc) + timedelta(minutes=2)).timestamp(),
+    }
+
+    asyncio.run(token_revocation.revoke_token(claims))
+    key = next(iter(fake_redis.values))
+    assert key.startswith("vandal:auth:revoked:v1:")
+    assert TEST_ISSUER not in key
+    assert claims["jti"] not in key
+    assert 140 <= fake_redis.ttls[key] <= 151
+    assert asyncio.run(token_revocation.is_token_revoked(claims)) is True
+
+
+def test_logout_revokes_only_the_presented_access_token(monkeypatch):
+    revoked = set()
+
+    async def is_revoked(claims):
+        return claims["jti"] in revoked
+
+    async def revoke(claims):
+        revoked.add(claims["jti"])
+
+    monkeypatch.setattr("app.security.oidc.is_token_revoked", is_revoked)
+    monkeypatch.setattr("app.main.revoke_token", revoke)
+    token = make_token(jti="logout-session-123")
+
+    logout_response = request("POST", "/api/auth/logout", token=token)
+    assert logout_response.status_code == 200
+    assert logout_response.json() == {"logged_out": True}
+
+    replay_response = request(
+        "GET",
+        f"/api/companies/{TEST_COMPANY_ID}",
+        token=token,
+    )
+    assert replay_response.status_code == 401
+    assert replay_response.json()["detail"] == "Access token has been revoked."
+
+
+def test_token_revocation_store_failure_fails_closed(monkeypatch):
+    from app.security.token_revocation import TokenRevocationUnavailable
+
+    async def unavailable(_claims):
+        raise TokenRevocationUnavailable("redis unavailable")
+
+    monkeypatch.setattr("app.security.oidc.is_token_revoked", unavailable)
+    response = request(
+        "GET",
+        f"/api/companies/{TEST_COMPANY_ID}",
+        token=make_token(jti="redis-outage-token"),
+    )
+    assert response.status_code == 503
+    assert response.headers["cache-control"] == "no-store"
+
+
+def test_logout_returns_service_unavailable_if_revocation_write_fails(monkeypatch):
+    from app.security.token_revocation import TokenRevocationUnavailable
+
+    async def unavailable(_claims):
+        raise TokenRevocationUnavailable("redis unavailable")
+
+    monkeypatch.setattr("app.main.revoke_token", unavailable)
+    response = request(
+        "POST",
+        "/api/auth/logout",
+        token=make_token(jti="logout-redis-outage"),
+    )
+    assert response.status_code == 503
+    assert response.json()["detail"] == "Logout could not be completed. Please retry."
+
+
+def test_owner_can_add_company_knowledge(monkeypatch):
+    monkeypatch.setattr(
+        "app.routers.knowledge.embed_texts",
+        lambda texts: [[0.01] * 1536 for _ in texts],
+    )
+    response = request(
+        "POST",
+        f"/api/companies/{TEST_COMPANY_ID}/knowledge/documents",
+        json={
+            "title": "Company FAQ",
+            "content": "We provide furniture assembly in Berlin.\nOpening hours: Monday to Friday.",
+            "language": "en",
+        },
+    )
+    assert response.status_code == 201
+    payload = response.json()
+    assert payload["title"] == "Company FAQ"
+    assert payload["chunks_created"] == 1
+    assert payload["status"] == "active"
+
+    with TEST_SESSION_FACTORY() as db:
+        event = db.scalar(
+            select(AuditEvent).where(
+                AuditEvent.event_type == "knowledge.document.created",
+                AuditEvent.target_id == payload["document_id"],
+            )
+        )
+        assert event is not None
+        assert event.actor_user_id == TEST_USER_ID
+        assert event.details["chunks_created"] == 1
+        assert event.details["source_type"] == "manual_text"
+
+
+def test_employee_cannot_add_company_knowledge(monkeypatch):
+    employee_id = uuid4()
+    with TEST_SESSION_FACTORY() as db:
+        db.add(User(issuer=TEST_ISSUER, subject="auth0|employee-test", status="active", id=employee_id))
+        db.add(Membership(user_id=employee_id, company_id=TEST_COMPANY_ID, role="employee", is_active=True))
+        db.commit()
+
+    monkeypatch.setattr(
+        "app.routers.knowledge.embed_texts",
+        lambda texts: [[0.01] * 1536 for _ in texts],
+    )
+    response = request(
+        "POST",
+        f"/api/companies/{TEST_COMPANY_ID}/knowledge/documents",
+        token=make_token(sub="auth0|employee-test"),
+        json={"title": "Unauthorized", "content": "This should not be stored."},
+    )
+    assert response.status_code == 403
+
+
+
+
+def test_admin_can_add_company_knowledge(monkeypatch):
+    admin_id = uuid4()
+    with TEST_SESSION_FACTORY() as db:
+        db.add(User(issuer=TEST_ISSUER, subject="auth0|admin-knowledge-test", status="active", id=admin_id))
+        db.add(Membership(user_id=admin_id, company_id=TEST_COMPANY_ID, role="admin", is_active=True))
+        db.commit()
+
+    monkeypatch.setattr(
+        "app.routers.knowledge.embed_texts",
+        lambda texts: [[0.01] * 1536 for _ in texts],
+    )
+    response = request(
+        "POST",
+        f"/api/companies/{TEST_COMPANY_ID}/knowledge/documents",
+        token=make_token(sub="auth0|admin-knowledge-test"),
+        json={"title": "Admin FAQ", "content": "Support is available Monday to Friday."},
+    )
+    assert response.status_code == 201
+    assert response.json()["status"] == "active"
+
+
+def test_employee_can_search_company_knowledge(monkeypatch):
+    employee_id = uuid4()
+    with TEST_SESSION_FACTORY() as db:
+        db.add(User(issuer=TEST_ISSUER, subject="auth0|employee-search-test", status="active", id=employee_id))
+        db.add(Membership(user_id=employee_id, company_id=TEST_COMPANY_ID, role="employee", is_active=True))
+        db.commit()
+
+    monkeypatch.setattr("app.routers.knowledge.retrieve_knowledge", lambda db, **kwargs: [])
+    response = request(
+        "POST",
+        f"/api/companies/{TEST_COMPANY_ID}/knowledge/search",
+        token=make_token(sub="auth0|employee-search-test"),
+        json={"query": "What are your opening hours?", "limit": 5},
+    )
+    assert response.status_code == 200
+    assert response.json() == []
+
+def test_knowledge_search_uses_shared_relevance_filtered_retrieval(monkeypatch):
+    captured = {}
+
+    def fake_retrieve(db, **kwargs):
+        captured.update(kwargs)
+        return []
+
+    monkeypatch.setattr("app.routers.knowledge.retrieve_knowledge", fake_retrieve)
+    response = request(
+        "POST",
+        f"/api/companies/{TEST_COMPANY_ID}/knowledge/search",
+        json={"query": "What is your refund policy?", "limit": 5},
+    )
+
+    assert response.status_code == 200
+    assert response.json() == []
+    assert captured["company_id"] == TEST_COMPANY_ID
+    assert captured["query"] == "What is your refund policy?"
+    assert captured["limit"] == 5
+
+
+
+def test_owner_can_list_archive_restore_and_audit_knowledge_documents(monkeypatch):
+    monkeypatch.setattr(
+        "app.routers.knowledge.embed_texts",
+        lambda texts: [[0.01] * 1536 for _ in texts],
+    )
+    created = request(
+        "POST",
+        f"/api/companies/{TEST_COMPANY_ID}/knowledge/documents",
+        json={"title": "Lifecycle FAQ", "content": "Open Monday to Friday."},
+    )
+    assert created.status_code == 201
+    document_id = created.json()["document_id"]
+
+    listed = request("GET", f"/api/companies/{TEST_COMPANY_ID}/knowledge/documents")
+    assert listed.status_code == 200
+    assert any(item["document_id"] == document_id and item["chunk_count"] == 1 for item in listed.json())
+
+    detail = request("GET", f"/api/companies/{TEST_COMPANY_ID}/knowledge/documents/{document_id}")
+    assert detail.status_code == 200
+    assert detail.json()["title"] == "Lifecycle FAQ"
+
+    archived = request("POST", f"/api/companies/{TEST_COMPANY_ID}/knowledge/documents/{document_id}/archive")
+    assert archived.status_code == 200
+    assert archived.json()["status"] == "archived"
+    assert archived.json()["archived_by_user_id"] == str(TEST_USER_ID)
+    assert archived.json()["archived_at"] is not None
+
+    with TEST_SESSION_FACTORY() as db:
+        event = db.scalar(
+            select(AuditEvent).where(
+                AuditEvent.event_type == "knowledge.document.archived",
+                AuditEvent.target_id == document_id,
+            )
+        )
+        assert event is not None
+        assert event.actor_user_id == TEST_USER_ID
+        assert event.details == {"previous_status": "active", "new_status": "archived"}
+
+    archived_list = request(
+        "GET", f"/api/companies/{TEST_COMPANY_ID}/knowledge/documents?status=archived"
+    )
+    assert archived_list.status_code == 200
+    assert any(item["document_id"] == document_id for item in archived_list.json())
+
+    restored = request("POST", f"/api/companies/{TEST_COMPANY_ID}/knowledge/documents/{document_id}/restore")
+    assert restored.status_code == 200
+    assert restored.json()["status"] == "active"
+    assert restored.json()["archived_at"] is None
+    assert restored.json()["archived_by_user_id"] is None
+
+    with TEST_SESSION_FACTORY() as db:
+        event = db.scalar(
+            select(AuditEvent).where(
+                AuditEvent.event_type == "knowledge.document.restored",
+                AuditEvent.target_id == document_id,
+            )
+        )
+        assert event is not None
+        assert event.actor_user_id == TEST_USER_ID
+
+
+def test_employee_cannot_read_archived_or_change_knowledge_documents(monkeypatch):
+    monkeypatch.setattr(
+        "app.routers.knowledge.embed_texts",
+        lambda texts: [[0.01] * 1536 for _ in texts],
+    )
+    created = request(
+        "POST",
+        f"/api/companies/{TEST_COMPANY_ID}/knowledge/documents",
+        json={"title": "Restricted FAQ", "content": "Internal operating note."},
+    )
+    document_id = created.json()["document_id"]
+    archived = request("POST", f"/api/companies/{TEST_COMPANY_ID}/knowledge/documents/{document_id}/archive")
+    assert archived.status_code == 200
+
+    employee_id = uuid4()
+    with TEST_SESSION_FACTORY() as db:
+        db.add(User(issuer=TEST_ISSUER, subject="auth0|employee-lifecycle-test", status="active", id=employee_id))
+        db.add(Membership(user_id=employee_id, company_id=TEST_COMPANY_ID, role="employee", is_active=True))
+        db.commit()
+
+    token = make_token(sub="auth0|employee-lifecycle-test")
+    assert request(
+        "GET", f"/api/companies/{TEST_COMPANY_ID}/knowledge/documents?status=active", token=token
+    ).json() == []
+    assert request(
+        "GET", f"/api/companies/{TEST_COMPANY_ID}/knowledge/documents?status=archived", token=token
+    ).status_code == 403
+    assert request(
+        "GET", f"/api/companies/{TEST_COMPANY_ID}/knowledge/documents/{document_id}", token=token
+    ).status_code == 404
+    assert request(
+        "POST", f"/api/companies/{TEST_COMPANY_ID}/knowledge/documents/{document_id}/restore", token=token
+    ).status_code == 403
+
+
+def test_admin_can_update_knowledge_document_metadata_and_audit(monkeypatch):
+    monkeypatch.setattr(
+        "app.routers.knowledge.embed_texts",
+        lambda texts: [[0.01] * 1536 for _ in texts],
+    )
+    created = request(
+        "POST",
+        f"/api/companies/{TEST_COMPANY_ID}/knowledge/documents",
+        json={"title": "Old FAQ", "content": "Support hours are weekdays."},
+    )
+    document_id = created.json()["document_id"]
+
+    admin_id = uuid4()
+    with TEST_SESSION_FACTORY() as db:
+        db.add(User(issuer=TEST_ISSUER, subject="auth0|admin-lifecycle-test", status="active", id=admin_id))
+        db.add(Membership(user_id=admin_id, company_id=TEST_COMPANY_ID, role="admin", is_active=True))
+        db.commit()
+
+    updated = request(
+        "PATCH",
+        f"/api/companies/{TEST_COMPANY_ID}/knowledge/documents/{document_id}",
+        token=make_token(sub="auth0|admin-lifecycle-test"),
+        json={"title": "Updated FAQ"},
+    )
+    assert updated.status_code == 200
+    assert updated.json()["title"] == "Updated FAQ"
+
+    with TEST_SESSION_FACTORY() as db:
+        event = db.scalar(
+            select(AuditEvent).where(
+                AuditEvent.event_type == "knowledge.document.metadata_updated",
+                AuditEvent.target_id == document_id,
+            )
+        )
+        assert event is not None
+        assert event.actor_user_id == admin_id
+        assert event.details == {"changed_fields": ["title"]}
+
+def test_draft_reply_uses_retrieved_company_knowledge(monkeypatch):
+    monkeypatch.setenv("OPENAI_API_KEY", "test-key")
+    from app.schemas.knowledge import KnowledgeSearchHit
+
+    source = KnowledgeSearchHit(
+        document_id=str(uuid4()),
+        title="Company FAQ",
+        excerpt="Furniture assembly is available in Berlin on weekdays.",
+        similarity=0.91,
+        chunk_index=0,
+    )
+    captured = {}
+    draft = EmployeeDraft(
+        understanding="Klient fragt nach Möbelmontage.",
+        suggested_reply="Ja, wir bieten Möbelmontage in Berlin an.",
+        operator_note="FAQ als Referenz prüfen.",
+        missing_information=[],
+        risk_flags=[],
+    )
+    monkeypatch.setattr("app.main.retrieve_knowledge", lambda db, **kwargs: [source])
+
+    def fake_create_draft(**kwargs):
+        captured.update(kwargs)
+        return draft
+
+    monkeypatch.setattr("app.main.create_employee_draft", fake_create_draft)
+    response = request(
+        "POST",
+        "/api/draft-reply",
+        json={"customer_message": "Bieten Sie Möbelmontage in Berlin an?"},
+    )
+
+    assert response.status_code == 200
+    assert captured["knowledge_context"][0]["title"] == "Company FAQ"
+    assert response.json()["knowledge_sources"][0]["document_id"] == source.document_id
+    assert response.json()["requires_human_approval"] is True
+    assert response.json()["sent"] is False
