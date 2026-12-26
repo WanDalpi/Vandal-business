@@ -5,12 +5,14 @@ on:
     branches:
       - main
       - "security/**"
+      - "feature/**"
   pull_request:
     branches:
       - main
       - feature/api-access-security
       - feature/user-authentication
       - "security/**"
+      - "feature/**"
 
 permissions:
   contents: read
@@ -20,7 +22,7 @@ jobs:
     runs-on: ubuntu-latest
     services:
       postgres:
-        image: postgres:16
+        image: pgvector/pgvector:pg16
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: postgres
@@ -78,6 +80,8 @@ jobs:
         run: |
           psql "$PG_ADMIN_URL" -v ON_ERROR_STOP=1 \
             -c "CREATE ROLE vandal_operator LOGIN PASSWORD 'operator_test_password' NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT BYPASSRLS"
+      - name: Provision pgvector extension for migrations
+        run: psql "$PG_ADMIN_URL" -v ON_ERROR_STOP=1 -c "CREATE EXTENSION IF NOT EXISTS vector"
       - name: Compile application and migrations
         run: python -m compileall -q app alembic
       - name: Validate migration graph

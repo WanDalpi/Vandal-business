@@ -233,3 +233,8 @@ must authenticate again and receive a fresh access token. Never put the operator
 credential in `DATABASE_URL`, `MIGRATION_DATABASE_URL`,
 `BOOTSTRAP_DATABASE_URL`, application environment variables, source control,
 or chat. Record only a non-sensitive reason code and short operational note.
+
+
+## Company knowledge prerequisites
+
+Migration `0007_company_knowledge` requires the PostgreSQL `vector` extension to be installed by a trusted DBA before migrations run. The API/migration roles are not granted database-wide CREATE or superuser privileges for extension installation. CI uses the `pgvector/pgvector:pg16` service image and creates the extension with its administrative test role. The migration creates forced-RLS `knowledge_documents` and `knowledge_chunks` tables, a cosine HNSW index, and narrowly grants the runtime role SELECT/INSERT. Do not manually disable RLS or broaden these grants.

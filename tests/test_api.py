@@ -1371,3 +1371,44 @@ def test_logout_returns_service_unavailable_if_revocation_write_fails(monkeypatc
     )
     assert response.status_code == 503
     assert response.json()["detail"] == "Logout could not be completed. Please retry."
+
+
+def test_owner_can_add_company_knowledge(monkeypatch):
+    monkeypatch.setattr(
+        "app.routers.knowledge.embed_texts",
+        lambda texts: [[0.01] * 1536 for _ in texts],
+    )
+    response = request(
+        "POST",
+        f"/api/companies/{TEST_COMPANY_ID}/knowledge/documents",
+        json={
+            "title": "Company FAQ",
+            "content": "We provide furniture assembly in Berlin.\nOpening hours: Monday to Friday.",
+            "language": "en",
+        },
+    )
+    assert response.status_code == 201
+    payload = response.json()
+    assert payload["title"] == "Company FAQ"
+    assert payload["chunks_created"] == 1
+    assert payload["status"] == "active"
+
+
+def test_employee_cannot_add_company_knowledge(monkeypatch):
+    employee_id = uuid4()
+    with TEST_SESSION_FACTORY() as db:
+        db.add(User(issuer=TEST_ISSUER, subject="auth0|employee-test", status="active", id=employee_id))
+        db.add(Membership(user_id=employee_id, company_id=TEST_COMPANY_ID, role="employee", is_active=True))
+        db.commit()
+
+    monkeypatch.setattr(
+        "app.routers.knowledge.embed_texts",
+        lambda texts: [[0.01] * 1536 for _ in texts],
+    )
+    response = request(
+        "POST",
+        f"/api/companies/{TEST_COMPANY_ID}/knowledge/documents",
+        token=make_token(sub="auth0|employee-test"),
+        json={"title": "Unauthorized", "content": "This should not be stored."},
+    )
+    assert response.status_code == 403

@@ -7,7 +7,7 @@ from sqlalchemy import create_engine, func, select, text, update, delete
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 
-from app.db.models import AuditEvent, Company, Invitation, Membership, OperatorAuditEvent, User
+from app.db.models import AuditEvent, Company, Invitation, KnowledgeChunk, KnowledgeDocument, Membership, OperatorAuditEvent, User
 
 
 ADMIN_URL = os.getenv("PG_ADMIN_URL", "").strip()
@@ -34,6 +34,8 @@ def tenant_records():
     invitation_a_id = uuid.uuid4()
     invitation_b_id = uuid.uuid4()
     invitation_admin_id = uuid.uuid4()
+    knowledge_doc_a_id = uuid.uuid4()
+    knowledge_doc_b_id = uuid.uuid4()
 
     with Session(admin_engine) as db:
         company_a = Company(
@@ -89,6 +91,29 @@ def tenant_records():
                 token_hash="c" * 64, expires_at=datetime.now(timezone.utc) + timedelta(days=2),
             ),
         ])
+        db.add_all([
+            KnowledgeDocument(
+                id=knowledge_doc_a_id, company_id=company_a_id,
+                created_by_user_id=user_a_id, title="Tenant A knowledge",
+            ),
+            KnowledgeDocument(
+                id=knowledge_doc_b_id, company_id=company_b_id,
+                created_by_user_id=user_b_id, title="Tenant B knowledge",
+            ),
+        ])
+        db.flush()
+        db.add_all([
+            KnowledgeChunk(
+                company_id=company_a_id, document_id=knowledge_doc_a_id,
+                chunk_index=0, content="Private A facts", language="en",
+                embedding=[0.01] * 1536,
+            ),
+            KnowledgeChunk(
+                company_id=company_b_id, document_id=knowledge_doc_b_id,
+                chunk_index=0, content="Private B facts", language="en",
+                embedding=[0.02] * 1536,
+            ),
+        ])
         db.commit()
 
     yield {
@@ -103,12 +128,16 @@ def tenant_records():
         "invitation_a": invitation_a_id,
         "invitation_b": invitation_b_id,
         "invitation_admin": invitation_admin_id,
+        "knowledge_doc_a": knowledge_doc_a_id,
+        "knowledge_doc_b": knowledge_doc_b_id,
     }
 
     with Session(admin_engine) as db:
         db.execute(text("ALTER TABLE operator_audit_events DISABLE TRIGGER operator_audit_events_append_only"))
         db.execute(OperatorAuditEvent.__table__.delete().where(OperatorAuditEvent.target_user_id.in_([user_a_id, user_b_id, coworker_id, admin_id])))
         db.execute(text("ALTER TABLE operator_audit_events ENABLE TRIGGER operator_audit_events_append_only"))
+        db.execute(KnowledgeChunk.__table__.delete().where(KnowledgeChunk.company_id.in_([company_a_id, company_b_id])))
+        db.execute(KnowledgeDocument.__table__.delete().where(KnowledgeDocument.company_id.in_([company_a_id, company_b_id])))
         db.execute(Invitation.__table__.delete().where(Invitation.company_id.in_([company_a_id, company_b_id])))
         db.execute(AuditEvent.__table__.delete().where(AuditEvent.company_id.in_([company_a_id, company_b_id])))
         db.execute(
@@ -1056,3 +1085,56 @@ def test_bootstrap_role_is_non_superuser_and_has_only_one_time_privileges(tenant
 
 
 OPERATOR_URL = os.getenv("OPERATOR_DATABASE_URL", "").strip()
+
+
+
+def test_knowledge_documents_and_chunks_are_isolated_by_company_rls(tenant_records):
+    engine = create_engine(APP_URL)
+    with Session(engine) as db:
+        assert db.scalars(select(KnowledgeDocument)).all() == []
+        assert db.scalars(select(KnowledgeChunk)).all() == []
+
+        _set_context(
+            db,
+            user_id=tenant_records["user_a"],
+            company_id=tenant_records["company_a"],
+        )
+        documents = db.scalars(select(KnowledgeDocument)).all()
+        chunks = db.scalars(select(KnowledgeChunk)).all()
+        assert [item.id for item in documents] == [tenant_records["knowledge_doc_a"]]
+        assert [item.document_id for item in chunks] == [tenant_records["knowledge_doc_a"]]
+        assert chunks[0].content == "Private A facts"
+
+        distance = KnowledgeChunk.embedding.cosine_distance([0.01] * 1536)
+        nearest = db.execute(
+            select(KnowledgeChunk, distance.label("distance"))
+            .where(KnowledgeChunk.company_id == tenant_records["company_a"])
+            .order_by(distance)
+            .limit(1)
+        ).one()
+        assert nearest[0].document_id == tenant_records["knowledge_doc_a"]
+        assert nearest.distance == pytest.approx(0.0, abs=1e-5)
+        db.rollback()
+    engine.dispose()
+
+
+def test_knowledge_document_insert_requires_admin_membership_and_selected_tenant(tenant_records):
+    engine = create_engine(APP_URL)
+    with Session(engine) as db:
+        _set_context(
+            db,
+            user_id=tenant_records["user_a"],
+            company_id=tenant_records["company_b"],
+        )
+        db.add(
+            KnowledgeDocument(
+                id=uuid.uuid4(),
+                company_id=tenant_records["company_b"],
+                created_by_user_id=tenant_records["user_a"],
+                title="Cross-tenant attempt",
+            )
+        )
+        with pytest.raises(DBAPIError):
+            db.flush()
+        db.rollback()
+    engine.dispose()
