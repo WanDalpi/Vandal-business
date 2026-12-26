@@ -10,7 +10,7 @@ from fastapi import Request
 from fastapi.responses import JSONResponse
 from redis.asyncio import Redis
 
-from app.security.transport import validate_redis_transport
+from app.security.transport import application_environment, validate_redis_transport
 
 _WINDOW_MS = 60_000
 _LIMITS = {
@@ -33,7 +33,16 @@ _redis_client_url: str | None = None
 
 
 def _enabled() -> bool:
-    return os.getenv("RATE_LIMIT_ENABLED", "true").strip().lower() not in {"0", "false", "no", "off"}
+    requested_disabled = os.getenv("RATE_LIMIT_ENABLED", "true").strip().lower() in {
+        "0", "false", "no", "off"
+    }
+    environment = application_environment()
+    # Disabling the distributed limiter is permitted only in isolated local
+    # development/test environments. A mistaken deployment variable must not
+    # silently remove API abuse protection in Staging or Production.
+    if requested_disabled and environment in {"staging", "production"}:
+        return True
+    return not requested_disabled
 
 
 def _scope_for(path: str) -> str:
@@ -65,7 +74,7 @@ def _get_redis() -> Redis:
     if _redis_client is None:
         redis_options = {
             "decode_responses": True,
-            "max_connections": 100,
+            "max_connections": 200,
             "socket_connect_timeout": 1,
             "socket_keepalive": True,
             "socket_timeout": 1,
@@ -83,8 +92,17 @@ def _get_redis() -> Redis:
 
 async def enforce_rate_limit(request: Request):
     """Return a 429/503 response when the request must not continue, else None."""
-    if not _enabled() or not request.url.path.startswith("/api/") or request.method == "OPTIONS":
+    if not request.url.path.startswith("/api/") or request.method == "OPTIONS":
         return None
+    try:
+        if not _enabled():
+            return None
+    except ValueError:
+        return JSONResponse(
+            status_code=503,
+            content={"detail": "API protection is temporarily unavailable."},
+            headers={"Cache-Control": "no-store", "Retry-After": "5"},
+        )
 
     scope = _scope_for(request.url.path)
     limit = _LIMITS[scope]

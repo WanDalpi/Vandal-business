@@ -30,9 +30,15 @@ Set `APP_ENV` explicitly to one of `development`, `test`, `staging`, or
    providers; never copy credentials into source control or issue trackers.
 3. Test successful connections and deliberate certificate/hostname failures
    in an isolated staging environment.
-4. Record actual negotiated TLS versions, cipher suites, certificate identity,
+4. Treat the Redis token-revocation denylist as security state, not a disposable
+   cache. Require a no-eviction policy, suitable persistence/HA guarantees,
+   memory-capacity alerts, and a tested recovery procedure. A Redis eviction or
+   data-loss event could otherwise make a revoked access token appear valid
+   until its JWT expires. Verify these properties with the selected provider;
+   a separate logical Redis database alone does not isolate memory eviction.
+5. Record actual negotiated TLS versions, cipher suites, certificate identity,
    and (where supported) key-exchange group from the live connections.
-5. For post-quantum readiness, separately verify whether the provider and TLS
+6. For post-quantum readiness, separately verify whether the provider and TLS
    implementation negotiate a standardized hybrid post-quantum key exchange.
    A `rediss://` URL or PostgreSQL `verify-full` setting means authenticated
    TLS, not post-quantum TLS.

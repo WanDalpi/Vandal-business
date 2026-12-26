@@ -64,6 +64,11 @@ def configure_oidc(monkeypatch):
         lambda jwks_url: FakeJwksClient(),
     )
 
+    async def token_not_revoked(_claims):
+        return False
+
+    monkeypatch.setattr("app.security.oidc.is_token_revoked", token_not_revoked)
+
 
 
 @pytest.fixture(autouse=True)
@@ -1276,3 +1281,93 @@ def test_oidc_rejects_oversized_bearer_token():
         json={"customer_message": "Hallo"},
     )
     assert response.status_code == 401
+
+def test_redis_revocation_store_uses_hashed_issuer_jti_and_expiry(monkeypatch):
+    from app.security import token_revocation
+
+    class FakeRedis:
+        def __init__(self):
+            self.values = {}
+            self.ttls = {}
+
+        async def set(self, key, value, ex):
+            self.values[key] = value
+            self.ttls[key] = ex
+            return True
+
+        async def exists(self, key):
+            return int(key in self.values)
+
+    fake_redis = FakeRedis()
+    monkeypatch.setattr(token_revocation, "_get_redis", lambda: fake_redis)
+    claims = {
+        "iss": TEST_ISSUER,
+        "jti": "private-token-identifier",
+        "exp": (datetime.now(timezone.utc) + timedelta(minutes=2)).timestamp(),
+    }
+
+    asyncio.run(token_revocation.revoke_token(claims))
+    key = next(iter(fake_redis.values))
+    assert key.startswith("vandal:auth:revoked:v1:")
+    assert TEST_ISSUER not in key
+    assert claims["jti"] not in key
+    assert 140 <= fake_redis.ttls[key] <= 151
+    assert asyncio.run(token_revocation.is_token_revoked(claims)) is True
+
+
+def test_logout_revokes_only_the_presented_access_token(monkeypatch):
+    revoked = set()
+
+    async def is_revoked(claims):
+        return claims["jti"] in revoked
+
+    async def revoke(claims):
+        revoked.add(claims["jti"])
+
+    monkeypatch.setattr("app.security.oidc.is_token_revoked", is_revoked)
+    monkeypatch.setattr("app.main.revoke_token", revoke)
+    token = make_token(jti="logout-session-123")
+
+    logout_response = request("POST", "/api/auth/logout", token=token)
+    assert logout_response.status_code == 200
+    assert logout_response.json() == {"logged_out": True}
+
+    replay_response = request(
+        "GET",
+        f"/api/companies/{TEST_COMPANY_ID}",
+        token=token,
+    )
+    assert replay_response.status_code == 401
+    assert replay_response.json()["detail"] == "Access token has been revoked."
+
+
+def test_token_revocation_store_failure_fails_closed(monkeypatch):
+    from app.security.token_revocation import TokenRevocationUnavailable
+
+    async def unavailable(_claims):
+        raise TokenRevocationUnavailable("redis unavailable")
+
+    monkeypatch.setattr("app.security.oidc.is_token_revoked", unavailable)
+    response = request(
+        "GET",
+        f"/api/companies/{TEST_COMPANY_ID}",
+        token=make_token(jti="redis-outage-token"),
+    )
+    assert response.status_code == 503
+    assert response.headers["cache-control"] == "no-store"
+
+
+def test_logout_returns_service_unavailable_if_revocation_write_fails(monkeypatch):
+    from app.security.token_revocation import TokenRevocationUnavailable
+
+    async def unavailable(_claims):
+        raise TokenRevocationUnavailable("redis unavailable")
+
+    monkeypatch.setattr("app.main.revoke_token", unavailable)
+    response = request(
+        "POST",
+        "/api/auth/logout",
+        token=make_token(jti="logout-redis-outage"),
+    )
+    assert response.status_code == 503
+    assert response.json()["detail"] == "Logout could not be completed. Please retry."

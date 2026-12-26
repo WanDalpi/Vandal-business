@@ -13,7 +13,7 @@ from uuid import UUID
 
 from sqlalchemy import create_engine, text
 
-from app.security.transport import validate_database_transport
+from app.security.transport import application_environment, validate_database_transport
 
 
 _REASON_CODES = (
@@ -39,6 +39,13 @@ def _parse_args() -> argparse.Namespace:
 
 def main() -> None:
     args = _parse_args()
+    try:
+        environment = application_environment()
+    except ValueError:
+        raise SystemExit("APP_ENV must be explicitly set to staging or production.") from None
+    if environment not in {"staging", "production"}:
+        raise SystemExit("Account lifecycle operations are permitted only in Staging or Production.")
+
     database_url = os.getenv("OPERATOR_DATABASE_URL", "").strip()
     if not database_url:
         raise SystemExit("OPERATOR_DATABASE_URL is required; never use DATABASE_URL or BOOTSTRAP_DATABASE_URL.")
