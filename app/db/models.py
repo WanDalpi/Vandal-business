@@ -404,3 +404,41 @@ class BusinessMemoryFact(Base):
     valid_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utc_now)
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+
+class DecisionRun(Base):
+    """Tenant-scoped, time-limited audit record for an advisory decision plan."""
+
+    __tablename__ = "decision_runs"
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('pending_review', 'approved', 'rejected', 'needs_info')",
+            name="ck_decision_runs_status",
+        ),
+        CheckConstraint(
+            "task_type IN ('complaint', 'inquiry', 'order', 'document', 'employee_issue', 'appointment', 'other')",
+            name="ck_decision_runs_task_type",
+        ),
+        CheckConstraint("confidence >= 0 AND confidence <= 1", name="ck_decision_runs_confidence"),
+        CheckConstraint("length(procedure_code) BETWEEN 1 AND 120", name="ck_decision_runs_procedure"),
+        CheckConstraint("operator_decision IS NULL OR length(operator_decision) <= 1000", name="ck_decision_runs_operator_decision"),
+        CheckConstraint("expires_at > created_at", name="ck_decision_runs_expiry"),
+        Index("ix_decision_runs_company_status_created", "company_id", "status", "created_at"),
+        Index("ix_decision_runs_creator_created", "created_by_user_id", "created_at"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    company_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), ForeignKey("companies.id", ondelete="RESTRICT"), nullable=False)
+    created_by_user_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), ForeignKey("users.id", ondelete="RESTRICT"), nullable=False)
+    task_type: Mapped[str] = mapped_column(String(32), nullable=False)
+    confidence: Mapped[float] = mapped_column(Float, nullable=False)
+    procedure_code: Mapped[str] = mapped_column(String(120), nullable=False)
+    plan_data: Mapped[dict] = mapped_column(JSON, nullable=False)
+    quality_data: Mapped[dict] = mapped_column(JSON, nullable=False)
+    status: Mapped[str] = mapped_column(String(20), nullable=False, default="pending_review")
+    operator_decision: Mapped[str | None] = mapped_column(String(1000), nullable=True)
+    reviewed_by_user_id: Mapped[uuid.UUID | None] = mapped_column(Uuid(as_uuid=True), ForeignKey("users.id", ondelete="RESTRICT"), nullable=True)
+    reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utc_now)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utc_now, onupdate=utc_now)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
