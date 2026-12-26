@@ -45,6 +45,12 @@ def upgrade() -> None:
         ON decision_runs FOR SELECT USING (
             company_id = nullif(current_setting('app.company_id', true), '')::uuid
             AND expires_at > now()
+            AND EXISTS (
+                SELECT 1 FROM public.memberships AS active_member
+                WHERE active_member.company_id = decision_runs.company_id
+                  AND active_member.user_id = nullif(current_setting('app.user_id', true), '')::uuid
+                  AND active_member.is_active IS TRUE
+            )
             AND (
                 created_by_user_id = nullif(current_setting('app.user_id', true), '')::uuid
                 OR EXISTS (
