@@ -7,7 +7,8 @@ Status: blueprint prepared; no resources provisioned and no deployment performed
 - Application: dedicated Render web service in Frankfurt.
 - Database: a new, dedicated Neon PostgreSQL project in AWS Frankfurt (`aws-eu-central-1`).
 - Cache and rate limiting: a new, dedicated Upstash Redis database in Frankfurt, using TLS.
-- Identity: the existing Auth0 Development tenant and a dedicated non-production API/client.
+- Identity: a newly created Auth0 Development tenant and a dedicated non-production API/client.
+- AI: a dedicated OpenAI API project/key for staging, with usage limits and budget alerts where available.
 - CI secrets: separate GitHub Environments named `staging` and `auth0-nonprod`.
 
 The Render Blueprint in `render.yaml` defines only the application service. It does not create Neon or Upstash resources and does not contain credentials.
@@ -21,6 +22,7 @@ The Render Blueprint in `render.yaml` defines only the application service. It d
 5. The web service receives only the database runtime-role URL. Migration, backup, bootstrap, operator, and retention-worker credentials must remain separate.
 6. No paid resource is to be created until the owner has reviewed the provider's current price and explicitly approved the spend.
 7. No production environment, domain, database, or secret is modified by this blueprint.
+8. Account registration, email verification, MFA, and acceptance of provider terms must be completed by the account owner. Never share passwords or one-time codes in chat.
 
 ## 1. Neon PostgreSQL
 
@@ -42,8 +44,11 @@ Create a new Redis database dedicated to staging. Do not share a production or u
 
 - Use the TLS endpoint (`rediss://`) with certificate and hostname verification.
 - Use a dedicated credential and the minimum command permissions required by the app.
-- Review the provider's documented persistence, backup, retention, and recovery guarantees for the selected plan.
-- Do not assume that managed Redis exposes native `CONFIG`, AOF, RDB, or `maxmemory-policy` inspection commands. Verify provider-managed persistence in the provider console and preserve the evidence.
+- Upstash documents Durable Storage as enabled by default, including on the Free plan; verify it is active for the actual staging database.
+- Keep Eviction disabled. Upstash documents this as the default; when the database reaches its size limit, writes are rejected rather than keys being evicted.
+- The Free plan has no multi-zone redundancy and does not include daily automated backups. It is acceptable only for synthetic-data staging, not production security state or business-critical data. Paid plans and add-ons have separate pricing; do not upgrade without explicit owner approval.
+- Keep Auto Upgrade disabled to prevent unexpected spend. Free tier limits currently include 250 MB and 500,000 commands/month; verify current quotas before use.
+- Do not assume that managed Redis exposes native `CONFIG`, AOF, RDB, or `maxmemory-policy` inspection commands. Verify provider-managed settings in the console and preserve evidence.
 - Do not widen ACLs merely to make a diagnostic workflow pass.
 
 The application uses Redis for shared token revocation and rate limiting and intentionally fails closed when the revocation store is unavailable.
@@ -51,6 +56,8 @@ The application uses Redis for shared token revocation and rate limiting and int
 ## 3. Render application service
 
 The Blueprint defines `vandal-business-staging` in Frankfurt on Render's Free plan with automatic deploy disabled. This avoids committing to a paid Render instance. Free services are for testing only: they spin down after 15 minutes without inbound traffic, take about a minute to wake, have ephemeral local storage, and may be suspended if they initiate unusually high outbound traffic. They are not suitable for production. See [Render's free-instance limits](https://render.com/docs/free). This repository change does not create or deploy the service.
+
+Create a separate OpenAI API project for staging and issue a dedicated API key. Set usage limits/budget alerts before enabling requests; ChatGPT subscriptions do not include API usage. Do not enable paid usage until the owner has reviewed and approved pricing and spending limits.
 
 Enter the following values only through Render's protected environment-variable interface:
 - `APP_ENV=staging`;
@@ -64,21 +71,22 @@ The `/` health check is liveness only. It does not prove database connectivity, 
 
 ## 4. Auth0 non-production
 
-Use the existing Auth0 Development tenant, not a production tenant or production client. The dedicated live RFC 9068 validation is prepared in PR #78 and uses the separate GitHub Environment `auth0-nonprod`.
+Create a new Auth0 Development tenant owned by the project owner. Do not use a production tenant or client. Configure the API and dedicated non-production M2M client using `docs/security/AUTH0_NONPROD_RFC9068_TEST.md` and verify the tenant's current plan supports the required M2M token flow before relying on it. The live RFC 9068 workflow uses the separate GitHub Environment `auth0-nonprod`; run it only after the tenant, API, client, variables, and secrets are configured. A skipped test is not a pass.
 
-Required values and secrets are documented in `docs/security/AUTH0_NONPROD_RFC9068_TEST.md` in PR #78. Run the manual workflow only after the PR is integrated and the dedicated environment is configured. A skipped test is not a pass.
+Account creation, email verification, and any provider-specific approvals must be completed by the owner. Never share passwords, client secrets, or one-time codes in chat.
 
 ## 5. Staging acceptance sequence
 
 After the infrastructure and credentials are deliberately provisioned, the acceptance gates are:
 
 1. Verify PostgreSQL TLS 1.2+ and the connected database/project identity.
-2. Verify Redis TLS, PING, provider persistence configuration, and fail-closed behavior.
+2. Verify Redis TLS, PING, Durable Storage and disabled Eviction; record that Free tier has no multi-zone redundancy/daily backup.
 3. Apply migrations with the migration-only role; verify RLS and tenant boundaries with synthetic tenants.
 4. Run the live Auth0 RFC 9068 validation with the dedicated non-production M2M client.
-5. Provision and run the least-privilege retention worker against synthetic expired data; verify counts-only audit evidence.
-6. Perform a backup and restore drill against a disposable isolated staging database. Never restore over the active staging database.
-7. Run the full user journey: login, choose company, receive customer message, generate AI decision, employee approval, audit record, retention.
+5. Verify the staging OpenAI API key with a minimal, budget-limited request.
+6. Provision and run the least-privilege retention worker against synthetic expired data; verify counts-only audit evidence.
+7. Perform a backup and restore drill against a disposable isolated staging database. Never restore over the active staging database.
+8. Run the full user journey: login, choose company, receive customer message, generate AI decision, employee approval, audit record, retention.
 
 A successful CI workflow or HTTP liveness response is not evidence that these live provider checks have passed. Record the workflow URL, timestamp, tested resource identity (never credentials), and result for each gate.
 
