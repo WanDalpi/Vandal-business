@@ -27,3 +27,4 @@ class KnowledgeSearchHit(BaseModel):
     excerpt: str
     similarity: float
     chunk_index: int
+

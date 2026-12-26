@@ -2,8 +2,14 @@
 import os
 import re
 from collections.abc import Sequence
+from uuid import UUID
 
 from openai import OpenAI
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
+
+from app.db.models import KnowledgeChunk, KnowledgeDocument
+from app.schemas.knowledge import KnowledgeSearchHit
 
 EMBEDDING_MODEL = "text-embedding-3-small"
 EMBEDDING_DIMENSIONS = 1536
@@ -62,3 +68,46 @@ def embed_texts(texts: Sequence[str]) -> list[list[float]]:
     if len(vectors) != len(texts) or any(len(vector) != EMBEDDING_DIMENSIONS for vector in vectors):
         raise KnowledgeProviderError("Embedding provider returned an unexpected vector shape.")
     return vectors
+
+
+
+def retrieve_knowledge(
+    db: Session,
+    *,
+    company_id: UUID,
+    query: str,
+    limit: int = 5,
+) -> list[KnowledgeSearchHit]:
+    """Retrieve relevant passages only from the already-authorized company."""
+    chunk_count = db.scalar(
+        select(func.count())
+        .select_from(KnowledgeChunk)
+        .where(KnowledgeChunk.company_id == company_id)
+    )
+    if not chunk_count:
+        return []
+
+    query_vector = embed_texts([query])[0]
+    distance = KnowledgeChunk.embedding.cosine_distance(query_vector)
+    rows = db.execute(
+        select(KnowledgeChunk, KnowledgeDocument, distance.label("distance"))
+        .join(KnowledgeDocument, KnowledgeDocument.id == KnowledgeChunk.document_id)
+        .where(
+            KnowledgeChunk.company_id == company_id,
+            KnowledgeDocument.company_id == company_id,
+            KnowledgeDocument.status == "active",
+        )
+        .order_by(distance)
+        .limit(max(1, min(limit, 10)))
+    ).all()
+
+    return [
+        KnowledgeSearchHit(
+            document_id=str(document.id),
+            title=document.title,
+            excerpt=chunk.content,
+            similarity=round(1.0 - float(distance_value), 4),
+            chunk_index=chunk.chunk_index,
+        )
+        for chunk, document, distance_value in rows
+    ]

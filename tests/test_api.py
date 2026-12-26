@@ -417,6 +417,7 @@ def test_employee_rejects_malformed_output():
 
 
 def test_api_marks_generated_draft_as_pending_human_approval(monkeypatch):
+    monkeypatch.setenv("OPENAI_API_KEY", "test-key")
     draft = EmployeeDraft(
         understanding="Klient fragt nach einem Termin.",
         suggested_reply="Wir prüfen den Termin.",
@@ -457,6 +458,7 @@ def test_company_context_cannot_be_supplied_by_request():
 
 
 def test_company_context_is_loaded_from_authorized_database_company(monkeypatch):
+    monkeypatch.setenv("OPENAI_API_KEY", "test-key")
     received = {}
     draft = EmployeeDraft(
         understanding="Klient pyta o montaż.",
@@ -1412,3 +1414,42 @@ def test_employee_cannot_add_company_knowledge(monkeypatch):
         json={"title": "Unauthorized", "content": "This should not be stored."},
     )
     assert response.status_code == 403
+
+
+def test_draft_reply_uses_retrieved_company_knowledge(monkeypatch):
+    monkeypatch.setenv("OPENAI_API_KEY", "test-key")
+    from app.schemas.knowledge import KnowledgeSearchHit
+
+    source = KnowledgeSearchHit(
+        document_id=str(uuid4()),
+        title="Company FAQ",
+        excerpt="Furniture assembly is available in Berlin on weekdays.",
+        similarity=0.91,
+        chunk_index=0,
+    )
+    captured = {}
+    draft = EmployeeDraft(
+        understanding="Klient fragt nach Möbelmontage.",
+        suggested_reply="Ja, wir bieten Möbelmontage in Berlin an.",
+        operator_note="FAQ als Referenz prüfen.",
+        missing_information=[],
+        risk_flags=[],
+    )
+    monkeypatch.setattr("app.main.retrieve_knowledge", lambda db, **kwargs: [source])
+
+    def fake_create_draft(**kwargs):
+        captured.update(kwargs)
+        return draft
+
+    monkeypatch.setattr("app.main.create_employee_draft", fake_create_draft)
+    response = request(
+        "POST",
+        "/api/draft-reply",
+        json={"customer_message": "Bieten Sie Möbelmontage in Berlin an?"},
+    )
+
+    assert response.status_code == 200
+    assert captured["knowledge_context"][0]["title"] == "Company FAQ"
+    assert response.json()["knowledge_sources"][0]["document_id"] == source.document_id
+    assert response.json()["requires_human_approval"] is True
+    assert response.json()["sent"] is False

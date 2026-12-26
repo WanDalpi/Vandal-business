@@ -1,4 +1,5 @@
 from contextlib import asynccontextmanager
+import os
 import hashlib
 import secrets
 from datetime import datetime, timedelta, timezone
@@ -27,6 +28,12 @@ from app.security.rate_limit import enforce_rate_limit, close_rate_limit_client
 from app.security.token_revocation import TokenRevocationUnavailable, revoke_token
 from app.security.transport import application_environment
 from app.routers.knowledge import router as knowledge_router
+from app.schemas.knowledge import KnowledgeSearchHit
+from app.services.knowledge import (
+    KnowledgeProviderError,
+    KnowledgeProviderNotConfigured,
+    retrieve_knowledge,
+)
 from app.services.employee import (
     EmployeeGenerationError,
     MissingAPIKeyError,
@@ -72,6 +79,7 @@ class DraftReplyResponse(BaseModel):
     risk_flags: list[str]
     requires_human_approval: bool = True
     sent: bool = False
+    knowledge_sources: list[KnowledgeSearchHit] = Field(default_factory=list)
 
 
 def _commit_membership_and_audit(db: Session, event: AuditEvent) -> None:
@@ -148,6 +156,33 @@ def draft_reply(
         permission="draft:generate",
     )
     company_context = company_context_from_model(company)
+    if not os.getenv("OPENAI_API_KEY"):
+        raise HTTPException(status_code=503, detail="AI provider is not configured.")
+    try:
+        knowledge_sources = retrieve_knowledge(
+            db,
+            company_id=company.id,
+            query=payload.customer_message,
+            limit=5,
+        )
+        # Release the DB transaction/connection before the external model call.
+        db.commit()
+    except KnowledgeProviderNotConfigured:
+        raise HTTPException(
+            status_code=503,
+            detail="Company knowledge search is not configured.",
+        ) from None
+    except KnowledgeProviderError:
+        raise HTTPException(
+            status_code=502,
+            detail="Company knowledge search is temporarily unavailable.",
+        ) from None
+    except SQLAlchemyError:
+        raise HTTPException(
+            status_code=503,
+            detail="Company knowledge search is temporarily unavailable.",
+        ) from None
+
     try:
         draft = create_employee_draft(
             customer_message=payload.customer_message,
@@ -155,6 +190,7 @@ def draft_reply(
             reply_language=payload.reply_language,
             operator_language=payload.operator_language,
             company_context=company_context,
+            knowledge_context=[source.model_dump() for source in knowledge_sources],
         )
     except MissingAPIKeyError:
         raise HTTPException(
@@ -171,6 +207,7 @@ def draft_reply(
         **draft.model_dump(),
         requires_human_approval=True,
         sent=False,
+        knowledge_sources=knowledge_sources,
     )
 
 
