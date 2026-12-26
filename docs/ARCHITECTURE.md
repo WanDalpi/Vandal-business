@@ -38,7 +38,9 @@ The permission mapping is centralized in `app/security/authorization.py`:
 ## OIDC access-token requirements
 
 - HTTPS issuer and JWKS URLs from trusted deployment configuration.
-- RS256 only; algorithm is not selected from the untrusted token header.
+- RS256 only; the untrusted header is checked for the exact algorithm and a bounded, non-empty `kid` before any JWKS lookup.
+- Rejects JWT headers that reference external keys/URLs (`jku`, `jwk`, `x5u`) or declare unsupported critical extensions.
+- Rejects oversized bearer tokens and empty/non-string subject identifiers.
 - RFC 9068 access-token profile with `typ=at+jwt` (or `application/at+jwt`).
 - Required claims include `iss`, `aud`, `exp`, `sub`, `iat`, `jti`, and `client_id`.
 - `client_id` must match the deployment-controlled `OIDC_ALLOWED_CLIENT_IDS` allowlist.
