@@ -520,6 +520,7 @@ def test_conversation_delete_and_expiry_purge_remove_all_dependent_memory(two_te
             db.execute(
                 delete(ConversationThread).where(ConversationThread.company_id == two_tenants["company_a"])
             )
+            db.execute(delete(DecisionRun).where(DecisionRun.company_id == two_tenants["company_a"]))
             db.execute(delete(AuditEvent).where(AuditEvent.company_id == two_tenants["company_a"]))
             db.execute(delete(Membership).where(Membership.user_id == employee_id))
             db.execute(delete(User).where(User.id == employee_id))
