@@ -153,3 +153,22 @@ def test_clamav_malformed_not_ok_status_fails_closed(monkeypatch):
     _fake_clamd(monkeypatch, b"stream: NOT OK\0")
     with pytest.raises(MalwareScannerUnavailable):
         scan_with_clamav(b"scanner returned an invalid status")
+
+
+
+def test_pdf_page_text_is_separated_by_real_newlines(monkeypatch):
+    from types import SimpleNamespace
+    from app.services import document_upload
+
+    class FakeReader:
+        is_encrypted = False
+        pages = [
+            SimpleNamespace(extract_text=lambda: "first page"),
+            SimpleNamespace(extract_text=lambda: "second page"),
+        ]
+
+    monkeypatch.setattr(document_upload, "PdfReader", lambda *_args, **_kwargs: FakeReader())
+    _filename, _media_type, extracted = document_upload.validate_and_extract(
+        "pages.pdf", "application/pdf", b"%PDF-1.4 synthetic fixture"
+    )
+    assert extracted == "first page\\nsecond page"
