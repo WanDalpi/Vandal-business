@@ -141,3 +141,8 @@ and Redis `rediss://`; unknown `APP_ENV` values fail closed. See
 [TRANSPORT_SECURITY.md](TRANSPORT_SECURITY.md) for deployment setup and the
 limits of these checks. These URL checks do not prove negotiated hybrid
 post-quantum TLS.
+
+
+### Redis durability boundary
+
+Redis currently stores only distributed rate-limit counters, each with a 60-second TTL; it is not the source of truth for users, companies, memberships, invitations, audit events, or other business records. PostgreSQL owns those records. The staging provider is Upstash, whose durability is provider-managed (durable block storage, paid-tier redundancy, and separately configured backups), not Redis OSS AOF/RDB. Upstash eviction must remain disabled; expiration of the application's short-lived rate-limit keys is intentional. A Redis outage fails closed for protected API requests (HTTP 503), and must never trigger an in-process fallback.
