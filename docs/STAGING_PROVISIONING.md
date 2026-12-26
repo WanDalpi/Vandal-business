@@ -50,13 +50,15 @@ The application uses Redis for shared token revocation and rate limiting and int
 
 ## 3. Render application service
 
-The Blueprint defines `vandal-business-staging` in Frankfurt with automatic deploy disabled. The selected Starter plan is a paid option; verify current pricing before creating anything. This repository change does not create or pay for the service.
+The Blueprint defines `vandal-business-staging` in Frankfurt on Render's Free plan with automatic deploy disabled. This avoids committing to a paid Render instance. Free services are for testing only: they spin down after 15 minutes without inbound traffic, take about a minute to wake, have ephemeral local storage, and may be suspended if they initiate unusually high outbound traffic. They are not suitable for production. See [Render's free-instance limits](https://render.com/docs/free). This repository change does not create or deploy the service.
 
 Enter the following values only through Render's protected environment-variable interface:
 - `APP_ENV=staging`;
 - `DATABASE_URL`: dedicated Neon staging runtime-role URL with `sslmode=verify-full`;
 - `REDIS_URL`: dedicated Upstash TLS URL;
-- `OIDC_ISSUER`, `OIDC_AUDIENCE`, `OIDC_JWKS_URL`, `OIDC_ALLOWED_CLIENT_IDS`: values from the non-production Auth0 tenant.
+- `OIDC_ISSUER`, `OIDC_AUDIENCE`, `OIDC_JWKS_URL`, `OIDC_ALLOWED_CLIENT_IDS`: values from the non-production Auth0 tenant;
+- `OPENAI_API_KEY`: a dedicated staging-only secret, required for draft generation and knowledge embeddings. Never reuse a production key;
+- `CONVERSATION_RETENTION_DAYS=30` (declared explicitly by the Blueprint).
 
 The `/` health check is liveness only. It does not prove database connectivity, Redis readiness, authentication, or tenant isolation.
 
