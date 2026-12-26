@@ -98,6 +98,7 @@ class DecisionRunSummary(BaseModel):
     confidence: float
     procedure_code: str
     status: str
+    plan_snapshot: dict
     operator_decision: str | None = None
     reviewed_by_user_id: str | None = None
     reviewed_at: datetime | None = None
