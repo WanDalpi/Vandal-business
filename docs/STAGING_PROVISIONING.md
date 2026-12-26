@@ -71,7 +71,7 @@ The `/` health check is liveness only. It does not prove database connectivity, 
 
 ## 4. Auth0 non-production
 
-Create a new Auth0 Development tenant owned by the project owner. Do not use a production tenant or client. Configure the API and dedicated non-production M2M client using `docs/security/AUTH0_NONPROD_RFC9068_TEST.md` and verify the tenant's current plan supports the required M2M token flow before relying on it. The live RFC 9068 workflow uses the separate GitHub Environment `auth0-nonprod`; run it only after the tenant, API, client, variables, and secrets are configured. A skipped test is not a pass.
+Create a new Auth0 Development tenant owned by the project owner. Do not use a production tenant or client. Configure the API and dedicated non-production M2M client using `docs/security/AUTH0_NONPROD_RFC9068_TEST.md`. **Verify that the selected Auth0 plan actually includes or permits M2M token issuance before relying on this flow**; current Auth0 pricing lists M2M Tokens as an add-on on the Professional plan, so do not assume a free tenant supports the required client-credentials test. If it does not, stop and evaluate an alternative OIDC provider before any paid upgrade. The live RFC 9068 workflow uses the separate GitHub Environment `auth0-nonprod`; run it only after the tenant, API, client, variables, and secrets are configured. A skipped test is not a pass.
 
 Account creation, email verification, and any provider-specific approvals must be completed by the owner. Never share passwords, client secrets, or one-time codes in chat.
 
