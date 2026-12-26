@@ -1,0 +1,38 @@
+# Render Blueprint for the isolated VANDAL BUSINESS staging API.
+# External Neon PostgreSQL and Upstash Redis are deliberately not provisioned
+# here; credentials are entered as protected values during Blueprint setup.
+services:
+  - type: web
+    name: vandal-business-staging
+    runtime: python
+    region: frankfurt
+    plan: starter
+    branch: ops/render-neon-upstash-staging-blueprint
+    autoDeploy: false
+    buildCommand: python -m pip install --upgrade pip && python -m pip install -r requirements.txt
+    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /
+    maxShutdownDelaySeconds: 60
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.11.11
+      - key: APP_ENV
+        value: staging
+      - key: RATE_LIMIT_ENABLED
+        value: "true"
+      - key: DATABASE_URL
+        sync: false
+      - key: REDIS_URL
+        sync: false
+      - key: OIDC_ISSUER
+        sync: false
+      - key: OIDC_AUDIENCE
+        sync: false
+      - key: OIDC_JWKS_URL
+        sync: false
+      - key: OIDC_ALLOWED_CLIENT_IDS
+        sync: false
+      - key: OPENAI_API_KEY
+        sync: false
+      - key: OPENAI_MODEL
+        value: gpt-4.1-mini
