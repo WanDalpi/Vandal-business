@@ -14,7 +14,9 @@ class KnowledgeDocumentCreated(BaseModel):
     document_id: str
     title: str
     chunks_created: int
+    source_type: str = "manual_text"
     status: str = "active"
+    current_version_number: int = 1
 
 
 class KnowledgeSearchRequest(BaseModel):
@@ -48,3 +50,29 @@ class KnowledgeDocumentSummary(BaseModel):
     archived_at: datetime | None = None
     archived_by_user_id: str | None = None
     chunk_count: int
+    current_version_number: int
+
+
+class KnowledgeDocumentVersionCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    title: str | None = Field(default=None, min_length=1, max_length=200)
+    content: str = Field(min_length=1, max_length=100000)
+    language: str = Field(default="und", min_length=2, max_length=20)
+    change_note: str | None = Field(default=None, max_length=500)
+
+
+class KnowledgeDocumentVersionSummary(BaseModel):
+    document_id: str
+    version_number: int
+    title: str
+    source_type: str
+    language: str
+    content_sha256: str | None = None
+    created_by_user_id: str
+    created_at: datetime
+    change_note: str | None = None
+    is_current: bool
+    original_filename: str | None = None
+    media_type: str | None = None
+    file_size_bytes: int | None = None
+    file_sha256: str | None = None

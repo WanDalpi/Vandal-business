@@ -7,7 +7,7 @@ from sqlalchemy import create_engine, func, select, text, update, delete
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 
-from app.db.models import AuditEvent, Company, Invitation, KnowledgeChunk, KnowledgeDocument, Membership, OperatorAuditEvent, User
+from app.db.models import AuditEvent, BusinessMemoryFact, Company, ConversationMessage, ConversationSummary, ConversationThread, Invitation, KnowledgeChunk, KnowledgeDocument, KnowledgeDocumentFile, KnowledgeDocumentVersion, Membership, OperatorAuditEvent, User
 
 
 ADMIN_URL = os.getenv("PG_ADMIN_URL", "").strip()
@@ -103,13 +103,26 @@ def tenant_records():
         ])
         db.flush()
         db.add_all([
+            KnowledgeDocumentVersion(
+                company_id=company_a_id, document_id=knowledge_doc_a_id, version_number=1,
+                title="Tenant A knowledge", source_type="manual_text", language="en",
+                created_by_user_id=user_a_id, change_note="RLS test fixture",
+            ),
+            KnowledgeDocumentVersion(
+                company_id=company_b_id, document_id=knowledge_doc_b_id, version_number=1,
+                title="Tenant B knowledge", source_type="manual_text", language="en",
+                created_by_user_id=user_b_id, change_note="RLS test fixture",
+            ),
+        ])
+        db.flush()
+        db.add_all([
             KnowledgeChunk(
-                company_id=company_a_id, document_id=knowledge_doc_a_id,
+                company_id=company_a_id, document_id=knowledge_doc_a_id, version_number=1,
                 chunk_index=0, content="Private A facts", language="en",
                 embedding=[0.01] * 1536,
             ),
             KnowledgeChunk(
-                company_id=company_b_id, document_id=knowledge_doc_b_id,
+                company_id=company_b_id, document_id=knowledge_doc_b_id, version_number=1,
                 chunk_index=0, content="Private B facts", language="en",
                 embedding=[0.02] * 1536,
             ),
@@ -137,6 +150,8 @@ def tenant_records():
         db.execute(OperatorAuditEvent.__table__.delete().where(OperatorAuditEvent.target_user_id.in_([user_a_id, user_b_id, coworker_id, admin_id])))
         db.execute(text("ALTER TABLE operator_audit_events ENABLE TRIGGER operator_audit_events_append_only"))
         db.execute(KnowledgeChunk.__table__.delete().where(KnowledgeChunk.company_id.in_([company_a_id, company_b_id])))
+        db.execute(KnowledgeDocumentFile.__table__.delete().where(KnowledgeDocumentFile.company_id.in_([company_a_id, company_b_id])))
+        db.execute(KnowledgeDocumentVersion.__table__.delete().where(KnowledgeDocumentVersion.company_id.in_([company_a_id, company_b_id])))
         db.execute(KnowledgeDocument.__table__.delete().where(KnowledgeDocument.company_id.in_([company_a_id, company_b_id])))
         db.execute(Invitation.__table__.delete().where(Invitation.company_id.in_([company_a_id, company_b_id])))
         db.execute(AuditEvent.__table__.delete().where(AuditEvent.company_id.in_([company_a_id, company_b_id])))
@@ -1170,6 +1185,210 @@ def test_employee_cannot_update_knowledge_document_lifecycle(tenant_records):
     engine.dispose()
 
 
+
+def test_version_history_and_chunks_are_current_only_for_employees(tenant_records):
+    admin_engine = create_engine(ADMIN_URL)
+    app_engine = create_engine(APP_URL)
+    with Session(admin_engine) as db:
+        db.execute(
+            text("SELECT set_config('app.user_id', :user_id, true)"),
+            {"user_id": str(tenant_records["user_a"])},
+        )
+        db.add(
+            KnowledgeDocumentVersion(
+                company_id=tenant_records["company_a"],
+                document_id=tenant_records["knowledge_doc_a"],
+                version_number=2,
+                title="Tenant A version 2",
+                source_type="manual_text",
+                language="en",
+                content_text="Version two private content.",
+                content_sha256="b" * 64,
+                created_by_user_id=tenant_records["user_a"],
+                change_note="Second version",
+            )
+        )
+        db.flush()
+        document = db.get(KnowledgeDocument, tenant_records["knowledge_doc_a"])
+        document.current_version_number = 2
+        db.flush()
+        db.add(
+            KnowledgeChunk(
+                company_id=tenant_records["company_a"],
+                document_id=tenant_records["knowledge_doc_a"],
+                version_number=2,
+                chunk_index=0,
+                content="Version two private content.",
+                language="en",
+                embedding=[0.03] * 1536,
+            )
+        )
+        db.commit()
+
+    with Session(app_engine) as db:
+        _set_context(db, user_id=tenant_records["coworker"], company_id=tenant_records["company_a"])
+        visible_versions = db.scalars(
+            select(KnowledgeDocumentVersion).where(
+                KnowledgeDocumentVersion.document_id == tenant_records["knowledge_doc_a"]
+            )
+        ).all()
+        visible_chunks = db.scalars(
+            select(KnowledgeChunk).where(KnowledgeChunk.document_id == tenant_records["knowledge_doc_a"])
+        ).all()
+        assert [version.version_number for version in visible_versions] == [2]
+        assert [chunk.version_number for chunk in visible_chunks] == [2]
+        db.rollback()
+
+    with Session(app_engine) as db:
+        _set_context(db, user_id=tenant_records["user_a"], company_id=tenant_records["company_a"])
+        visible_versions = db.scalars(
+            select(KnowledgeDocumentVersion).where(
+                KnowledgeDocumentVersion.document_id == tenant_records["knowledge_doc_a"]
+            ).order_by(KnowledgeDocumentVersion.version_number)
+        ).all()
+        visible_chunks = db.scalars(
+            select(KnowledgeChunk).where(KnowledgeChunk.document_id == tenant_records["knowledge_doc_a"])
+        ).all()
+        assert [version.version_number for version in visible_versions] == [1, 2]
+        assert sorted(chunk.version_number for chunk in visible_chunks) == [1, 2]
+        with pytest.raises(DBAPIError):
+            db.execute(
+                update(KnowledgeDocumentVersion)
+                .where(KnowledgeDocumentVersion.document_id == tenant_records["knowledge_doc_a"])
+                .values(title="Tampered history")
+            )
+        db.rollback()
+
+    admin_engine.dispose()
+    app_engine.dispose()
+
+
+def test_employee_cannot_insert_knowledge_document_version(tenant_records):
+    engine = create_engine(APP_URL)
+    with Session(engine) as db:
+        _set_context(db, user_id=tenant_records["coworker"], company_id=tenant_records["company_a"])
+        db.add(
+            KnowledgeDocumentVersion(
+                company_id=tenant_records["company_a"],
+                document_id=tenant_records["knowledge_doc_a"],
+                version_number=2,
+                title="Unauthorized version",
+                source_type="manual_text",
+                language="en",
+                created_by_user_id=tenant_records["coworker"],
+                change_note="should be denied",
+            )
+        )
+        with pytest.raises(DBAPIError):
+            db.flush()
+        db.rollback()
+    engine.dispose()
+
+def test_uploaded_file_bytes_are_private_to_owner_and_admin(tenant_records):
+    admin_engine = create_engine(ADMIN_URL)
+    app_engine = create_engine(APP_URL)
+    file_a = b"private tenant A fixture file"
+    file_b = b"private tenant B fixture file"
+    with Session(admin_engine) as db:
+        db.add_all([
+            KnowledgeDocumentVersion(
+                company_id=tenant_records["company_a"],
+                document_id=tenant_records["knowledge_doc_a"],
+                version_number=2,
+                title="Tenant A uploaded version",
+                source_type="file_upload",
+                language="en",
+                content_text="Private A file text",
+                content_sha256="c" * 64,
+                created_by_user_id=tenant_records["user_a"],
+                change_note="Upload fixture",
+                original_filename="private-a.txt",
+                media_type="text/plain",
+                file_size_bytes=len(file_a),
+                file_sha256="d" * 64,
+            ),
+            KnowledgeDocumentVersion(
+                company_id=tenant_records["company_b"],
+                document_id=tenant_records["knowledge_doc_b"],
+                version_number=2,
+                title="Tenant B uploaded version",
+                source_type="file_upload",
+                language="en",
+                content_text="Private B file text",
+                content_sha256="e" * 64,
+                created_by_user_id=tenant_records["user_b"],
+                change_note="Upload fixture",
+                original_filename="private-b.txt",
+                media_type="text/plain",
+                file_size_bytes=len(file_b),
+                file_sha256="f" * 64,
+            ),
+        ])
+        db.flush()
+        document_a = db.get(KnowledgeDocument, tenant_records["knowledge_doc_a"])
+        document_b = db.get(KnowledgeDocument, tenant_records["knowledge_doc_b"])
+        document_a.current_version_number = 2
+        document_b.current_version_number = 2
+        db.flush()
+        db.add_all([
+            KnowledgeDocumentFile(
+                company_id=tenant_records["company_a"],
+                document_id=tenant_records["knowledge_doc_a"],
+                version_number=2,
+                content=file_a,
+            ),
+            KnowledgeDocumentFile(
+                company_id=tenant_records["company_b"],
+                document_id=tenant_records["knowledge_doc_b"],
+                version_number=2,
+                content=file_b,
+            ),
+        ])
+        db.commit()
+
+    # An employee in tenant A cannot see file bytes.
+    with Session(app_engine) as db:
+        _set_context(db, user_id=tenant_records["coworker"], company_id=tenant_records["company_a"])
+        assert db.scalars(select(KnowledgeDocumentFile)).all() == []
+        db.rollback()
+
+    # Owner and Admin can read tenant A files, but neither can cross into tenant B.
+    for actor_id in (tenant_records["user_a"], tenant_records["admin"]):
+        with Session(app_engine) as db:
+            _set_context(db, user_id=actor_id, company_id=tenant_records["company_a"])
+            files = db.scalars(select(KnowledgeDocumentFile)).all()
+            assert len(files) == 1
+            assert files[0].content == file_a
+            assert db.scalars(
+                select(KnowledgeDocumentFile).where(
+                    KnowledgeDocumentFile.company_id == tenant_records["company_b"]
+                )
+            ).all() == []
+            with pytest.raises(DBAPIError):
+                db.execute(
+                    update(KnowledgeDocumentFile)
+                    .where(KnowledgeDocumentFile.document_id == tenant_records["knowledge_doc_a"])
+                    .values(content=b"tampered")
+                )
+            db.rollback()
+
+    # Tenant B's owner can see only tenant B's original file.
+    with Session(app_engine) as db:
+        _set_context(db, user_id=tenant_records["user_b"], company_id=tenant_records["company_b"])
+        files = db.scalars(select(KnowledgeDocumentFile)).all()
+        assert len(files) == 1
+        assert files[0].content == file_b
+        assert db.scalars(
+            select(KnowledgeDocumentFile).where(
+                KnowledgeDocumentFile.company_id == tenant_records["company_a"]
+            )
+        ).all() == []
+        db.rollback()
+
+    admin_engine.dispose()
+    app_engine.dispose()
+
+
 def test_knowledge_document_insert_requires_admin_membership_and_selected_tenant(tenant_records):
     engine = create_engine(APP_URL)
     with Session(engine) as db:
@@ -1190,6 +1409,381 @@ def test_knowledge_document_insert_requires_admin_membership_and_selected_tenant
             db.flush()
         db.rollback()
     engine.dispose()
+
+
+def test_conversation_history_is_scoped_by_tenant_and_employee_creator(tenant_records):
+    admin_engine = create_engine(ADMIN_URL)
+    app_engine = create_engine(APP_URL)
+    now = datetime.now(timezone.utc)
+    owner_thread = uuid.uuid4()
+    employee_thread = uuid.uuid4()
+    foreign_thread = uuid.uuid4()
+    expired_thread = uuid.uuid4()
+    with Session(admin_engine) as db:
+        db.add_all([
+            ConversationThread(
+                id=owner_thread, company_id=tenant_records["company_a"],
+                created_by_user_id=tenant_records["user_a"], title="Owner conversation",
+                created_at=now, expires_at=now + timedelta(days=30),
+            ),
+            ConversationThread(
+                id=employee_thread, company_id=tenant_records["company_a"],
+                created_by_user_id=tenant_records["coworker"], title="Employee conversation",
+                created_at=now, expires_at=now + timedelta(days=30),
+            ),
+            ConversationThread(
+                id=foreign_thread, company_id=tenant_records["company_b"],
+                created_by_user_id=tenant_records["user_b"], title="Foreign conversation",
+                created_at=now, expires_at=now + timedelta(days=30),
+            ),
+            ConversationThread(
+                id=expired_thread, company_id=tenant_records["company_a"],
+                created_by_user_id=tenant_records["user_a"], title="Expired conversation",
+                created_at=now - timedelta(days=31), expires_at=now - timedelta(days=1),
+            ),
+        ])
+        db.flush()
+        db.add_all([
+            ConversationMessage(
+                company_id=tenant_records["company_a"], thread_id=owner_thread,
+                actor_user_id=tenant_records["user_a"], sender_type="customer",
+                sequence_number=1, content="Private owner conversation",
+            ),
+            ConversationMessage(
+                company_id=tenant_records["company_a"], thread_id=employee_thread,
+                actor_user_id=tenant_records["coworker"], sender_type="customer",
+                sequence_number=1, content="Private employee conversation",
+            ),
+            ConversationMessage(
+                company_id=tenant_records["company_b"], thread_id=foreign_thread,
+                actor_user_id=tenant_records["user_b"], sender_type="customer",
+                sequence_number=1, content="Private tenant B conversation",
+            ),
+        ])
+        db.commit()
+
+    try:
+        with Session(app_engine) as db:
+            _set_context(db, user_id=tenant_records["user_a"], company_id=tenant_records["company_a"])
+            visible = db.scalars(select(ConversationThread).order_by(ConversationThread.id)).all()
+            assert {item.id for item in visible} == {owner_thread, employee_thread}
+            assert expired_thread not in {item.id for item in visible}
+            db.rollback()
+
+        with Session(app_engine) as db:
+            _set_context(db, user_id=tenant_records["coworker"], company_id=tenant_records["company_a"])
+            visible = db.scalars(select(ConversationThread)).all()
+            assert [item.id for item in visible] == [employee_thread]
+            messages = db.scalars(select(ConversationMessage)).all()
+            assert [item.content for item in messages] == ["Private employee conversation"]
+            db.rollback()
+
+        with Session(app_engine) as db:
+            _set_context(db, user_id=tenant_records["admin"], company_id=tenant_records["company_a"])
+            visible = db.scalars(select(ConversationThread)).all()
+            assert {item.id for item in visible} == {owner_thread, employee_thread}
+            assert expired_thread not in {item.id for item in visible}
+            assert db.scalars(
+                select(ConversationThread).where(ConversationThread.company_id == tenant_records["company_b"])
+            ).all() == []
+            with pytest.raises(DBAPIError):
+                db.execute(
+                    update(ConversationMessage)
+                    .where(ConversationMessage.thread_id == owner_thread)
+                    .values(content="tampered")
+                )
+            db.rollback()
+
+        with Session(app_engine) as db:
+            _set_context(db, user_id=tenant_records["user_b"], company_id=tenant_records["company_b"])
+            visible = db.scalars(select(ConversationThread)).all()
+            assert [item.id for item in visible] == [foreign_thread]
+            db.rollback()
+
+        # Deactivating a membership immediately removes direct RLS visibility,
+        # even if a stale caller supplies the previous company context.
+        with Session(admin_engine) as db:
+            db.execute(
+                update(Membership)
+                .where(
+                    Membership.user_id == tenant_records["coworker"],
+                    Membership.company_id == tenant_records["company_a"],
+                )
+                .values(is_active=False)
+            )
+            db.commit()
+        with Session(app_engine) as db:
+            _set_context(db, user_id=tenant_records["coworker"], company_id=tenant_records["company_a"])
+            assert db.scalars(select(ConversationThread)).all() == []
+            db.rollback()
+
+        # The database policy rejects a caller that tries to retain a thread
+        # beyond the one-year maximum even if it bypasses the application API.
+        with Session(app_engine) as db:
+            _set_context(db, user_id=tenant_records["user_a"], company_id=tenant_records["company_a"])
+            db.add(
+                ConversationThread(
+                    id=uuid.uuid4(), company_id=tenant_records["company_a"],
+                    created_by_user_id=tenant_records["user_a"], title="Over-retention attempt",
+                    created_at=now, expires_at=now + timedelta(days=366),
+                )
+            )
+            with pytest.raises(DBAPIError):
+                db.flush()
+            db.rollback()
+    finally:
+        with Session(admin_engine) as db:
+            db.execute(
+                ConversationMessage.__table__.delete().where(
+                    ConversationMessage.thread_id.in_([owner_thread, employee_thread, foreign_thread, expired_thread])
+                )
+            )
+            db.execute(
+                ConversationThread.__table__.delete().where(
+                    ConversationThread.id.in_([owner_thread, employee_thread, foreign_thread, expired_thread])
+                )
+            )
+            db.commit()
+        admin_engine.dispose()
+        app_engine.dispose()
+
+
+def test_business_memory_is_reviewed_tenant_scoped_and_creator_scoped(tenant_records):
+    admin_engine = create_engine(ADMIN_URL)
+    app_engine = create_engine(APP_URL)
+    now = datetime.now(timezone.utc)
+    owner_thread = uuid.uuid4()
+    employee_thread = uuid.uuid4()
+    foreign_thread = uuid.uuid4()
+    owner_message_id = uuid.uuid4()
+    employee_message_id = uuid.uuid4()
+    foreign_message_id = uuid.uuid4()
+    with Session(admin_engine) as db:
+        db.add_all([
+            ConversationThread(
+                id=owner_thread, company_id=tenant_records["company_a"],
+                created_by_user_id=tenant_records["user_a"], title="Owner memory source",
+                created_at=now, expires_at=now + timedelta(days=30),
+            ),
+            ConversationThread(
+                id=employee_thread, company_id=tenant_records["company_a"],
+                created_by_user_id=tenant_records["coworker"], title="Employee memory source",
+                created_at=now, expires_at=now + timedelta(days=30),
+            ),
+            ConversationThread(
+                id=foreign_thread, company_id=tenant_records["company_b"],
+                created_by_user_id=tenant_records["user_b"], title="Tenant B memory source",
+                created_at=now, expires_at=now + timedelta(days=30),
+            ),
+        ])
+        db.flush()
+        db.add_all([
+            ConversationMessage(
+                id=owner_message_id, company_id=tenant_records["company_a"], thread_id=owner_thread,
+                actor_user_id=tenant_records["user_a"], sender_type="customer",
+                sequence_number=1, content="Owner source message",
+            ),
+            ConversationMessage(
+                id=employee_message_id, company_id=tenant_records["company_a"], thread_id=employee_thread,
+                actor_user_id=tenant_records["coworker"], sender_type="customer",
+                sequence_number=1, content="Employee source message",
+            ),
+            ConversationMessage(
+                id=foreign_message_id, company_id=tenant_records["company_b"], thread_id=foreign_thread,
+                actor_user_id=tenant_records["user_b"], sender_type="customer",
+                sequence_number=1, content="Tenant B source message",
+            ),
+        ])
+        db.flush()
+        db.add_all([
+            ConversationSummary(
+                company_id=tenant_records["company_a"], conversation_id=owner_thread,
+                summary_text="Pending owner summary.", source_message_ids=[str(owner_message_id)],
+                source_through_sequence=1, status="pending_review",
+                created_by_user_id=tenant_records["user_a"], created_at=now,
+                expires_at=now + timedelta(days=30),
+            ),
+            ConversationSummary(
+                company_id=tenant_records["company_a"], conversation_id=employee_thread,
+                summary_text="Approved employee summary.", source_message_ids=[str(employee_message_id)],
+                source_through_sequence=1, status="approved",
+                created_by_user_id=tenant_records["coworker"], reviewed_by_user_id=tenant_records["admin"],
+                reviewed_at=now, created_at=now, expires_at=now + timedelta(days=30),
+            ),
+            ConversationSummary(
+                company_id=tenant_records["company_b"], conversation_id=foreign_thread,
+                summary_text="Tenant B summary.", source_message_ids=[str(foreign_message_id)],
+                source_through_sequence=1, status="approved",
+                created_by_user_id=tenant_records["user_b"], reviewed_by_user_id=tenant_records["user_b"],
+                reviewed_at=now, created_at=now, expires_at=now + timedelta(days=30),
+            ),
+            BusinessMemoryFact(
+                company_id=tenant_records["company_a"], fact_text="Pending fact A.",
+                category="service", scope="company", status="pending_review",
+                source_type="manual", source_message_ids=[], confidence=0.8,
+                created_by_user_id=tenant_records["user_a"], valid_from=now,
+                created_at=now, expires_at=now + timedelta(days=30),
+            ),
+            BusinessMemoryFact(
+                company_id=tenant_records["company_a"], fact_text="Approved fact A.",
+                category="service", scope="company", status="approved",
+                source_type="manual", source_message_ids=[], confidence=0.8,
+                created_by_user_id=tenant_records["user_a"], reviewed_by_user_id=tenant_records["admin"],
+                reviewed_at=now, valid_from=now, created_at=now, expires_at=now + timedelta(days=30),
+            ),
+            BusinessMemoryFact(
+                company_id=tenant_records["company_b"], fact_text="Approved fact B.",
+                category="service", scope="company", status="approved",
+                source_type="manual", source_message_ids=[], confidence=0.8,
+                created_by_user_id=tenant_records["user_b"], reviewed_by_user_id=tenant_records["user_b"],
+                reviewed_at=now, valid_from=now, created_at=now, expires_at=now + timedelta(days=30),
+            ),
+        ])
+        db.commit()
+
+    try:
+        # The runtime role cannot bypass the checked SECURITY DEFINER deletion API.
+        with Session(app_engine) as db:
+            _set_context(db, user_id=tenant_records["user_a"], company_id=tenant_records["company_a"])
+            with pytest.raises(DBAPIError):
+                db.execute(
+                    delete(ConversationThread).where(ConversationThread.id == owner_thread)
+                )
+            db.rollback()
+
+        # A caller cannot attach a message from another thread as provenance.
+        with Session(app_engine) as db:
+            _set_context(db, user_id=tenant_records["user_a"], company_id=tenant_records["company_a"])
+            db.add(
+                BusinessMemoryFact(
+                    company_id=tenant_records["company_a"], fact_text="Forged provenance.",
+                    category="service", scope="company", status="pending_review",
+                    source_type="conversation", source_conversation_id=owner_thread,
+                    source_message_ids=[str(employee_message_id)], confidence=0.8,
+                    created_by_user_id=tenant_records["user_a"], valid_from=now,
+                    created_at=now, expires_at=now + timedelta(days=30),
+                )
+            )
+            with pytest.raises(DBAPIError):
+                db.flush()
+            db.rollback()
+
+        with Session(app_engine) as db:
+            _set_context(db, user_id=tenant_records["user_a"], company_id=tenant_records["company_a"])
+            summaries = db.scalars(select(ConversationSummary)).all()
+            facts = db.scalars(select(BusinessMemoryFact)).all()
+            assert len(summaries) == 2
+            assert {item.fact_text for item in facts} == {"Pending fact A.", "Approved fact A."}
+            db.rollback()
+
+        with Session(app_engine) as db:
+            _set_context(db, user_id=tenant_records["coworker"], company_id=tenant_records["company_a"])
+            summaries = db.scalars(select(ConversationSummary)).all()
+            facts = db.scalars(select(BusinessMemoryFact)).all()
+            assert [item.summary_text for item in summaries] == ["Approved employee summary."]
+            assert [item.fact_text for item in facts] == ["Approved fact A."]
+            db.rollback()
+
+        with Session(app_engine) as db:
+            _set_context(db, user_id=tenant_records["user_b"], company_id=tenant_records["company_b"])
+            summaries = db.scalars(select(ConversationSummary)).all()
+            facts = db.scalars(select(BusinessMemoryFact)).all()
+            assert [item.summary_text for item in summaries] == ["Tenant B summary."]
+            assert [item.fact_text for item in facts] == ["Approved fact B."]
+            db.rollback()
+
+        # Owner can approve a pending fact, but the fact content/provenance
+        # itself remains immutable at the database privilege and trigger layers.
+        pending_fact_id = None
+        with Session(admin_engine) as db:
+            pending = db.scalar(
+                select(BusinessMemoryFact).where(
+                    BusinessMemoryFact.company_id == tenant_records["company_a"],
+                    BusinessMemoryFact.status == "pending_review",
+                )
+            )
+            pending_fact_id = pending.id
+        with Session(app_engine) as db:
+            _set_context(db, user_id=tenant_records["user_a"], company_id=tenant_records["company_a"])
+            pending = db.scalar(select(BusinessMemoryFact).where(BusinessMemoryFact.id == pending_fact_id))
+            pending.status = "approved"
+            pending.reviewed_by_user_id = tenant_records["user_a"]
+            pending.reviewed_at = now
+            db.commit()
+
+        with Session(app_engine) as db:
+            _set_context(db, user_id=tenant_records["user_a"], company_id=tenant_records["company_a"])
+            with pytest.raises(DBAPIError):
+                db.execute(
+                    update(BusinessMemoryFact)
+                    .where(BusinessMemoryFact.id == pending_fact_id)
+                    .values(fact_text="silently changed")
+                )
+            db.rollback()
+
+        with Session(app_engine) as db:
+            _set_context(db, user_id=tenant_records["coworker"], company_id=tenant_records["company_a"])
+            result = db.execute(
+                update(BusinessMemoryFact)
+                .where(BusinessMemoryFact.id == pending_fact_id)
+                .values(status="rejected", reviewed_by_user_id=tenant_records["coworker"], reviewed_at=now)
+            )
+            assert result.rowcount == 0
+            db.rollback()
+    finally:
+        with Session(admin_engine) as db:
+            db.execute(BusinessMemoryFact.__table__.delete().where(BusinessMemoryFact.company_id.in_([tenant_records["company_a"], tenant_records["company_b"]])))
+            db.execute(ConversationSummary.__table__.delete().where(ConversationSummary.company_id.in_([tenant_records["company_a"], tenant_records["company_b"]])))
+            db.execute(ConversationMessage.__table__.delete().where(ConversationMessage.thread_id.in_([owner_thread, employee_thread, foreign_thread])))
+            db.execute(ConversationThread.__table__.delete().where(ConversationThread.id.in_([owner_thread, employee_thread, foreign_thread])))
+            db.commit()
+        admin_engine.dispose()
+        app_engine.dispose()
+
+
+def test_conversation_retention_functions_use_restricted_migration_owner_and_safe_search_path():
+    engine = create_engine(ADMIN_URL)
+    with engine.connect() as connection:
+        functions = connection.execute(
+            text(
+                """
+                SELECT
+                    p.proname,
+                    p.prosecdef,
+                    p.proconfig,
+                    owner.rolname AS owner_name,
+                    owner.rolsuper,
+                    owner.rolbypassrls,
+                    has_function_privilege('vandal_app', p.oid, 'EXECUTE') AS app_can_execute,
+                    EXISTS (
+                        SELECT 1
+                        FROM aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) AS acl
+                        WHERE acl.grantee = 0 AND acl.privilege_type = 'EXECUTE'
+                    ) AS public_can_execute
+                FROM pg_proc AS p
+                JOIN pg_roles AS owner ON owner.oid = p.proowner
+                WHERE p.oid IN (
+                    'public.delete_conversation(uuid, uuid)'::regprocedure,
+                    'public.purge_expired_conversations(uuid, integer)'::regprocedure
+                )
+                ORDER BY p.proname
+                """
+            )
+        ).mappings().all()
+    engine.dispose()
+
+    assert {item["proname"] for item in functions} == {
+        "delete_conversation",
+        "purge_expired_conversations",
+    }
+    for function in functions:
+        assert function["prosecdef"] is True
+        assert function["owner_name"] == "vandal_migrator"
+        assert function["rolsuper"] is False
+        assert function["rolbypassrls"] is False
+        assert function["proconfig"] == ["search_path=pg_catalog"]
+        assert function["app_can_execute"] is True
+        assert function["public_can_execute"] is False
 
 
 
