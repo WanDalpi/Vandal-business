@@ -94,7 +94,6 @@ def upgrade() -> None:
                             LIMIT 1
                        ) AS actor_id
                   FROM public.memberships
-                 WHERE memberships.is_active IS TRUE
                  GROUP BY memberships.company_id
                  ORDER BY memberships.company_id
             LOOP
