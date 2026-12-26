@@ -1,12 +1,13 @@
 import os
 import uuid
+from datetime import datetime, timedelta, timezone
 
 import pytest
 from sqlalchemy import create_engine, func, select, text, update, delete
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 
-from app.db.models import AuditEvent, Company, Membership, User
+from app.db.models import AuditEvent, Company, Invitation, Membership, User
 
 
 ADMIN_URL = os.getenv("MIGRATION_DATABASE_URL", "").strip()
@@ -25,8 +26,12 @@ def tenant_records():
     user_a_id = uuid.uuid4()
     user_b_id = uuid.uuid4()
     coworker_id = uuid.uuid4()
+    admin_id = uuid.uuid4()
     audit_a_id = uuid.uuid4()
     audit_b_id = uuid.uuid4()
+    invitation_a_id = uuid.uuid4()
+    invitation_b_id = uuid.uuid4()
+    invitation_admin_id = uuid.uuid4()
 
     with Session(admin_engine) as db:
         company_a = Company(
@@ -45,14 +50,16 @@ def tenant_records():
             policies=[],
             confirmed_facts={},
         )
-        user_a = User(id=user_a_id, issuer="https://issuer.test/", subject=f"user-a-{user_a_id}")
+        user_a = User(id=user_a_id, issuer="https://issuer.test/", subject=f"user-a-{user_a_id}", email="invitee-a@example.test")
         user_b = User(id=user_b_id, issuer="https://issuer.test/", subject=f"user-b-{user_b_id}")
         coworker = User(id=coworker_id, issuer="https://issuer.test/", subject=f"coworker-{coworker_id}")
-        db.add_all([company_a, company_b, user_a, user_b, coworker])
+        admin = User(id=admin_id, issuer="https://issuer.test/", subject=f"admin-{admin_id}", email="admin@example.test")
+        db.add_all([company_a, company_b, user_a, user_b, coworker, admin])
         db.flush()
         db.add_all([
             Membership(user_id=user_a_id, company_id=company_a_id, role="owner", is_active=True),
             Membership(user_id=coworker_id, company_id=company_a_id, role="employee", is_active=True),
+            Membership(user_id=admin_id, company_id=company_a_id, role="admin", is_active=True),
             Membership(user_id=user_b_id, company_id=company_b_id, role="owner", is_active=True),
             AuditEvent(
                 id=audit_a_id, company_id=company_a_id, actor_user_id=user_a_id,
@@ -64,6 +71,21 @@ def tenant_records():
                 event_type="test.seeded", target_type="company", target_id=str(company_b_id),
                 details={"fixture": True},
             ),
+            Invitation(
+                id=invitation_a_id, company_id=company_a_id, invited_by_user_id=user_a_id,
+                invited_email="invitee-a@example.test", role="employee",
+                token_hash="a" * 64, expires_at=datetime.now(timezone.utc) + timedelta(days=2),
+            ),
+            Invitation(
+                id=invitation_b_id, company_id=company_b_id, invited_by_user_id=user_b_id,
+                invited_email="invitee-b@example.test", role="employee",
+                token_hash="b" * 64, expires_at=datetime.now(timezone.utc) + timedelta(days=2),
+            ),
+            Invitation(
+                id=invitation_admin_id, company_id=company_a_id, invited_by_user_id=user_a_id,
+                invited_email="privileged-invite@example.test", role="admin",
+                token_hash="c" * 64, expires_at=datetime.now(timezone.utc) + timedelta(days=2),
+            ),
         ])
         db.commit()
 
@@ -72,18 +94,24 @@ def tenant_records():
         "company_b": company_b_id,
         "user_a": user_a_id,
         "user_b": user_b_id,
+        "coworker": coworker_id,
+        "admin": admin_id,
         "audit_a": audit_a_id,
         "audit_b": audit_b_id,
+        "invitation_a": invitation_a_id,
+        "invitation_b": invitation_b_id,
+        "invitation_admin": invitation_admin_id,
     }
 
     with Session(admin_engine) as db:
+        db.execute(Invitation.__table__.delete().where(Invitation.company_id.in_([company_a_id, company_b_id])))
         db.execute(AuditEvent.__table__.delete().where(AuditEvent.company_id.in_([company_a_id, company_b_id])))
         db.execute(
             Membership.__table__.delete().where(
                 Membership.company_id.in_([company_a_id, company_b_id])
             )
         )
-        db.execute(User.__table__.delete().where(User.id.in_([user_a_id, user_b_id, coworker_id])))
+        db.execute(User.__table__.delete().where(User.id.in_([user_a_id, user_b_id, coworker_id, admin_id])))
         db.execute(Company.__table__.delete().where(Company.id.in_([company_a_id, company_b_id])))
         db.commit()
     admin_engine.dispose()
@@ -141,7 +169,7 @@ def test_rls_company_context_limits_roster_and_blocks_cross_tenant_writes(tenant
         roster = db.scalars(
             select(Membership).where(Membership.company_id == tenant_records["company_a"])
         ).all()
-        assert len(roster) == 2
+        assert len(roster) == 3
 
         foreign_company = db.scalar(
             select(Company).where(Company.id == tenant_records["company_b"])
@@ -259,4 +287,285 @@ def test_audit_event_insert_requires_selected_company_and_authenticated_actor(te
             )
         )
         db.commit()
+    engine.dispose()
+
+
+def test_invitation_lookup_is_limited_to_verified_email_context(tenant_records):
+    engine = create_engine(APP_URL)
+    with Session(engine) as db:
+        assert db.scalars(select(Invitation)).all() == []
+        db.execute(select(func.set_config("app.invited_email", "invitee-a@example.test", True)))
+        visible = db.scalars(select(Invitation)).all()
+        assert [item.id for item in visible] == [tenant_records["invitation_a"]]
+        db.rollback()
+    engine.dispose()
+
+
+def test_invitation_update_is_company_scoped_and_delete_is_denied(tenant_records):
+    engine = create_engine(APP_URL)
+    with Session(engine) as db:
+        _set_context(
+            db,
+            user_id=tenant_records["user_a"],
+            company_id=tenant_records["company_a"],
+        )
+        own = db.execute(
+            update(Invitation)
+            .where(Invitation.id == tenant_records["invitation_a"])
+            .values(revoked_at=datetime.now(timezone.utc))
+        )
+        assert own.rowcount == 1
+
+        foreign = db.execute(
+            update(Invitation)
+            .where(Invitation.id == tenant_records["invitation_b"])
+            .values(revoked_at=datetime.now(timezone.utc))
+        )
+        assert foreign.rowcount == 0
+
+        removed = db.execute(
+            delete(Invitation).where(Invitation.id == tenant_records["invitation_a"])
+        )
+        assert removed.rowcount == 0
+        db.rollback()
+    engine.dispose()
+
+
+def test_invitation_insert_requires_selected_company_and_inviter(tenant_records):
+    engine = create_engine(APP_URL)
+    with Session(engine) as db:
+        _set_context(
+            db,
+            user_id=tenant_records["user_a"],
+            company_id=tenant_records["company_a"],
+        )
+        db.add(Invitation(
+            company_id=tenant_records["company_a"],
+            invited_by_user_id=tenant_records["user_b"],
+            invited_email="wrong-actor@example.test",
+            role="employee",
+            token_hash="h" * 64,
+            expires_at=datetime.now(timezone.utc) + timedelta(days=2),
+        ))
+        with pytest.raises(DBAPIError):
+            db.flush()
+        db.rollback()
+
+        _set_context(
+            db,
+            user_id=tenant_records["user_a"],
+            company_id=tenant_records["company_a"],
+        )
+        db.add(Invitation(
+            company_id=tenant_records["company_b"],
+            invited_by_user_id=tenant_records["user_a"],
+            invited_email="wrong-company@example.test",
+            role="employee",
+            token_hash="d" * 64,
+            expires_at=datetime.now(timezone.utc) + timedelta(days=2),
+        ))
+        with pytest.raises(DBAPIError):
+            db.flush()
+        db.rollback()
+
+        _set_context(
+            db,
+            user_id=tenant_records["user_a"],
+            company_id=tenant_records["company_a"],
+        )
+        db.add(Invitation(
+            company_id=tenant_records["company_a"],
+            invited_by_user_id=tenant_records["user_a"],
+            invited_email="valid-invite@example.test",
+            role="employee",
+            token_hash="e" * 64,
+            expires_at=datetime.now(timezone.utc) + timedelta(days=2),
+        ))
+        db.commit()
+    engine.dispose()
+
+
+def test_invitation_identity_fields_are_immutable_in_postgresql(tenant_records):
+    engine = create_engine(APP_URL)
+    with Session(engine) as db:
+        _set_context(
+            db,
+            user_id=tenant_records["user_a"],
+            company_id=tenant_records["company_a"],
+        )
+        with pytest.raises(DBAPIError):
+            db.execute(
+                update(Invitation)
+                .where(Invitation.id == tenant_records["invitation_a"])
+                .values(token_hash="f" * 64)
+            )
+        db.rollback()
+    engine.dispose()
+
+
+def test_invitation_terminal_state_cannot_be_reopened(tenant_records):
+    engine = create_engine(APP_URL)
+    with Session(engine) as db:
+        _set_context(
+            db,
+            user_id=tenant_records["user_a"],
+            company_id=tenant_records["company_a"],
+        )
+        db.execute(select(func.set_config("app.invited_email", "invitee-a@example.test", True)))
+        accepted = db.execute(
+            update(Invitation)
+            .where(Invitation.id == tenant_records["invitation_a"])
+            .values(
+                accepted_at=datetime.now(timezone.utc),
+                accepted_by_user_id=tenant_records["user_a"],
+            )
+        )
+        assert accepted.rowcount == 1
+        db.commit()
+
+    with Session(engine) as db:
+        _set_context(
+            db,
+            user_id=tenant_records["user_a"],
+            company_id=tenant_records["company_a"],
+        )
+        reopened = db.execute(
+            update(Invitation)
+            .where(Invitation.id == tenant_records["invitation_a"])
+            .values(accepted_at=None, accepted_by_user_id=None)
+        )
+        assert reopened.rowcount == 0
+        db.rollback()
+    engine.dispose()
+
+
+def test_employee_cannot_revoke_company_invitation_at_database_layer(tenant_records):
+    engine = create_engine(APP_URL)
+    with Session(engine) as db:
+        _set_context(
+            db,
+            user_id=tenant_records["coworker"],
+            company_id=tenant_records["company_a"],
+        )
+        result = db.execute(
+            update(Invitation)
+            .where(Invitation.id == tenant_records["invitation_a"])
+            .values(revoked_at=datetime.now(timezone.utc))
+        )
+        assert result.rowcount == 0
+        db.rollback()
+    engine.dispose()
+
+
+def test_employee_cannot_create_invitation_at_database_layer(tenant_records):
+    engine = create_engine(APP_URL)
+    with Session(engine) as db:
+        _set_context(
+            db,
+            user_id=tenant_records["coworker"],
+            company_id=tenant_records["company_a"],
+        )
+        db.add(Invitation(
+            company_id=tenant_records["company_a"],
+            invited_by_user_id=tenant_records["coworker"],
+            invited_email="employee-created@example.test",
+            role="employee",
+            token_hash="g" * 64,
+            expires_at=datetime.now(timezone.utc) + timedelta(days=2),
+        ))
+        with pytest.raises(DBAPIError):
+            db.flush()
+        db.rollback()
+    engine.dispose()
+
+
+def test_admin_invitation_rls_allows_employee_invites_but_not_admin_invites(tenant_records):
+    engine = create_engine(APP_URL)
+    with Session(engine) as db:
+        _set_context(
+            db,
+            user_id=tenant_records["admin"],
+            company_id=tenant_records["company_a"],
+        )
+        db.add(Invitation(
+            company_id=tenant_records["company_a"],
+            invited_by_user_id=tenant_records["admin"],
+            invited_email="admin-created-employee@example.test",
+            role="employee",
+            token_hash="l" * 64,
+            expires_at=datetime.now(timezone.utc) + timedelta(days=2),
+        ))
+        db.commit()
+
+    with Session(engine) as db:
+        _set_context(
+            db,
+            user_id=tenant_records["admin"],
+            company_id=tenant_records["company_a"],
+        )
+        db.add(Invitation(
+            company_id=tenant_records["company_a"],
+            invited_by_user_id=tenant_records["admin"],
+            invited_email="admin-created-admin@example.test",
+            role="admin",
+            token_hash="m" * 64,
+            expires_at=datetime.now(timezone.utc) + timedelta(days=2),
+        ))
+        with pytest.raises(DBAPIError):
+            db.flush()
+        db.rollback()
+    engine.dispose()
+
+
+def test_admin_invitation_rls_allows_employee_revoke_but_not_admin_revoke(tenant_records):
+    engine = create_engine(APP_URL)
+    with Session(engine) as db:
+        _set_context(
+            db,
+            user_id=tenant_records["admin"],
+            company_id=tenant_records["company_a"],
+        )
+        employee_invite = db.execute(
+            update(Invitation)
+            .where(Invitation.id == tenant_records["invitation_a"])
+            .values(revoked_at=datetime.now(timezone.utc))
+        )
+        assert employee_invite.rowcount == 1
+        db.rollback()
+
+    with Session(engine) as db:
+        _set_context(
+            db,
+            user_id=tenant_records["admin"],
+            company_id=tenant_records["company_a"],
+        )
+        with pytest.raises(DBAPIError):
+            db.execute(
+                update(Invitation)
+                .where(Invitation.id == tenant_records["invitation_admin"])
+                .values(revoked_at=datetime.now(timezone.utc))
+            )
+        db.rollback()
+    engine.dispose()
+
+
+def test_invitation_acceptance_requires_invitee_email_to_match_database_identity(tenant_records):
+    engine = create_engine(APP_URL)
+    with Session(engine) as db:
+        _set_context(
+            db,
+            user_id=tenant_records["user_b"],
+            company_id=tenant_records["company_a"],
+        )
+        db.execute(select(func.set_config("app.invited_email", "invitee-a@example.test", True)))
+        with pytest.raises(DBAPIError):
+            db.execute(
+                update(Invitation)
+                .where(Invitation.id == tenant_records["invitation_a"])
+                .values(
+                    accepted_at=datetime.now(timezone.utc),
+                    accepted_by_user_id=tenant_records["user_b"],
+                )
+            )
+        db.rollback()
     engine.dispose()

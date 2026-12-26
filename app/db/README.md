@@ -28,7 +28,8 @@ or does not use the `postgresql+psycopg://` SQLAlchemy driver.
 
 Migration `0002_tenant_rls` enables and forces PostgreSQL RLS on
 `companies` and `memberships`. Migration `0003_audit_events` adds an
-append-only, tenant-scoped `audit_events` table with forced RLS.
+append-only, tenant-scoped `audit_events` table with forced RLS. Migration
+`0004_invitations` adds hashed one-time invitations with forced RLS.
 
 - The API sets `app.user_id` only after resolving an active internal user from
   the verified OIDC `(iss, sub)` pair.
@@ -45,9 +46,24 @@ append-only, tenant-scoped `audit_events` table with forced RLS.
 - Audit events can be read only in the selected company and inserted only
   when both company and actor match the transaction context. The runtime role
   has no RLS policy for updating or deleting audit events.
-- Missing context denies tenant table access. The runtime role must never be
-  a superuser, table owner, or have `BYPASSRLS`; PostgreSQL superusers and
-  bypass roles are not constrained by RLS.
+- Invitations can be read by the selected company or during acceptance only
+  after the API sets `app.invited_email` from a verified OIDC email claim.
+  Creation must match the selected company and inviter; updates are limited to
+  the selected company; deletes have no runtime RLS policy. Immutable
+  invitation identity fields are additionally protected by a PostgreSQL
+  trigger.
+- Missing context denies access to RLS-protected tenant tables. The `users`
+  identity directory is not yet RLS-protected in this iteration because the
+  API must resolve identities and existing users across company boundaries;
+  its access model needs a dedicated self/authorized-member policy before
+  production. The runtime role must never be a superuser, table owner, or have
+  `BYPASSRLS`; PostgreSQL superusers and bypass roles are not constrained by RLS.
+
+**Important boundary:** this invitation milestone does not yet provide
+database-wide RLS. The global `users` identity directory remains an explicit
+pre-production gap until its own self/authorized-member policies and
+PostgreSQL tests are integrated in the next security milestone. Do not use
+this intermediate state with real customer data.
 
 ## First owner bootstrap
 
@@ -76,16 +92,12 @@ company UUID in secure company admin records.
 - Only owner/admin can read the company member roster and audit events.
 - Owners can manage all company memberships; admins can manage employee memberships only. Only owners can grant admin or owner roles.
 - Membership changes and their audit events commit in the same database transaction. A company cannot lose its last active owner.
-- Membership management currently targets existing active internal accounts; invitation and external identity provisioning flows are not yet exposed.
+- Owners may invite employees or admins; admins may invite employees only. Invite acceptance requires an exact verified OIDC email match.
+- Invitation tokens are random, one-time, expire after 72 hours, and are stored only as SHA-256 hashes. The raw token is returned once to the authenticated inviter; the API does not send email or perform external delivery.
+- Invitation acceptance provisions a user only after verified email and a valid invitation, then creates the membership and audit event atomically.
 - Multiple active memberships require an explicit `company_id`; a foreign
   company returns a non-enumerating 404.
 - Draft company context is loaded from the authorized database company, not
   supplied by the request.
 
-PostgreSQL RLS and migration upgrade/downgrade are covered by a dedicated
-PostgreSQL CI service and a restricted application role. RLS tests must run
-against PostgreSQL, never SQLite or a superuser connection. Audit metadata
-must be deliberately allowlisted: never store access tokens, credentials,
-raw customer messages, payment data, or unnecessary personal information.
-Audit retention, export, backup, monitoring, and tamper-evident external
-archival remain operational work before production.
+PostgreSQL RLS, invitation policy/trigger enforcement, and migration upgrade/downgrade are covered by a dedicated PostgreSQL CI service and a restricted application role. RLS tests must run against PostgreSQL, never SQLite or a superuser connection. Audit metadata must be deliberately allowlisted: never store access tokens, credentials, raw customer messages, payment data, or unnecessary personal information. Audit retention, export, backup, monitoring, invitation delivery UX, and tamper-evident external archival remain operational work before production.
