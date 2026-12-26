@@ -2216,3 +2216,41 @@ def test_decision_plan_endpoint_rejects_foreign_company():
         },
     )
     assert response.status_code == 404
+
+
+def test_decision_run_is_persisted_and_operator_review_is_audited():
+    created = request(
+        "POST",
+        "/api/decision-plan",
+        json={
+            "customer_message": "Guten Tag, meine Lieferung ist beschädigt. Ich möchte reklamieren.",
+            "company_id": str(TEST_COMPANY_ID),
+        },
+    )
+    assert created.status_code == 200, created.text
+    plan = created.json()
+    assert plan["decision_run_id"]
+    assert plan["status"] == "pending_review"
+    assert plan["quality_review"]["passed"] is True
+    assert plan["requires_human_approval"] is True
+    assert plan["external_actions_allowed"] is False
+
+    history = request("GET", f"/api/companies/{TEST_COMPANY_ID}/decision-runs")
+    assert history.status_code == 200, history.text
+    assert any(item["run_id"] == plan["decision_run_id"] for item in history.json())
+
+    reviewed = request(
+        "POST",
+        f"/api/companies/{TEST_COMPANY_ID}/decision-runs/{plan['decision_run_id']}/review",
+        json={"status": "approved", "operator_decision": "Verified against the customer record."},
+    )
+    assert reviewed.status_code == 200, reviewed.text
+    assert reviewed.json()["status"] == "approved"
+    assert reviewed.json()["operator_decision"] == "Verified against the customer record."
+
+    duplicate = request(
+        "POST",
+        f"/api/companies/{TEST_COMPANY_ID}/decision-runs/{plan['decision_run_id']}/review",
+        json={"status": "rejected"},
+    )
+    assert duplicate.status_code == 409
