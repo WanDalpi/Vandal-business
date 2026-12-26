@@ -17,7 +17,7 @@ SIGNALS: dict[TaskType, tuple[str, ...]] = {
     TaskType.COMPLAINT: (
         "beschwerde", "reklamation", "unzufrieden", "kaputt", "defekt",
         "beschädigt", "problem mit", "refund", "complaint", "damaged",
-        "broken", "unhappy", "not satisfied", "reklamacja", "skarga",
+        "broken", "unhappy", "not satisfied", "complain", "complaining", "reklamacja", "skarga",
         "uszkodzony", "zepsuty", "niezadowolony", "şikayet", "hasarlı",
         "bozuk", "شكوى", "تالف", "жалоба", "пошкоджено", "зламан",
     ),
