@@ -90,6 +90,17 @@ After the infrastructure and credentials are deliberately provisioned, the accep
 
 A successful CI workflow or HTTP liveness response is not evidence that these live provider checks have passed. Record the workflow URL, timestamp, tested resource identity (never credentials), and result for each gate.
 
+## 6. First digital-employee conversation (API-only)
+
+The repository currently provides a FastAPI backend; it does not yet include a customer-facing web chat or operator dashboard. The first live conversation is therefore an API acceptance test through FastAPI Swagger UI at `/docs` on the staging service, using a short-lived non-production access token for a provisioned staging owner and a synthetic company.
+
+1. Open `/docs` and authorize with the staging bearer token. Never paste the token into GitHub, chat, or issue comments.
+2. Call `POST /api/draft-reply` with a synthetic German customer message, `reply_language: "de"`, and `operator_language: "pl"`. Use the company ID returned by the authorized staging company endpoint when required.
+3. Confirm the response includes a German `suggested_reply`, Polish `understanding` and `operator_note`, any `missing_information` and `risk_flags`, and `requires_human_approval: true` with `sent: false`.
+4. Verify the decision/audit record and company isolation with a second synthetic tenant. Do not send the draft to a real customer.
+
+A successful Swagger request proves the first API conversation only. A polished operator dashboard and customer-facing chat UI are a separate product milestone and must be designed and security-reviewed before being exposed.
+
 ## Cost and lifecycle
 
 Check current provider pricing, regional availability, quotas, backup retention, and deletion rules before creating resources. Start with the smallest suitable isolated resources, configure spend alerts where available, and remove disposable restore resources after evidence is captured.
