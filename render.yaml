@@ -7,7 +7,7 @@ services:
     runtime: python
     region: frankfurt
     plan: starter
-    branch: ops/render-neon-upstash-staging-blueprint
+    branch: main
     autoDeploy: false
     buildCommand: python -m pip install --upgrade pip && python -m pip install -r requirements.txt
     startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT
