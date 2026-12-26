@@ -7,7 +7,7 @@ from sqlalchemy import create_engine, func, select, text, update, delete
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 
-from app.db.models import AuditEvent, BusinessMemoryFact, Company, ConversationMessage, ConversationSummary, ConversationThread, Invitation, KnowledgeChunk, KnowledgeDocument, KnowledgeDocumentFile, KnowledgeDocumentVersion, Membership, OperatorAuditEvent, User
+from app.db.models import AuditEvent, BusinessMemoryFact, Company, ConversationMessage, ConversationSummary, ConversationThread, DecisionRun, Invitation, KnowledgeChunk, KnowledgeDocument, KnowledgeDocumentFile, KnowledgeDocumentVersion, Membership, OperatorAuditEvent, User
 
 
 ADMIN_URL = os.getenv("PG_ADMIN_URL", "").strip()
@@ -1805,3 +1805,63 @@ def test_archived_knowledge_document_requires_complete_archive_metadata(tenant_r
             db.flush()
         db.rollback()
     engine.dispose()
+
+
+def test_decision_runs_are_tenant_isolated_and_employee_creator_scoped(tenant_records):
+    admin_engine = create_engine(ADMIN_URL)
+    app_engine = create_engine(APP_URL)
+    now = datetime.now(timezone.utc)
+    run_a = uuid.uuid4()
+    run_a_employee = uuid.uuid4()
+    run_b = uuid.uuid4()
+    run_foreign = uuid.uuid4()
+
+    def make_run(run_id, company_id, creator_id):
+        return DecisionRun(
+            id=run_id,
+            company_id=company_id,
+            created_by_user_id=creator_id,
+            task_type="other",
+            confidence=0.5,
+            procedure_code="manual_triage",
+            plan_data={"steps": []},
+            quality_data={"algorithm_version": "0.1.0", "passed": True, "checks": {}, "issues": [], "warnings": []},
+            status="pending_review",
+            created_at=now,
+            updated_at=now,
+            expires_at=now + timedelta(days=10),
+        )
+
+    try:
+        with Session(admin_engine) as db:
+            db.add_all([
+                make_run(run_a, tenant_records["company_a"], tenant_records["user_a"]),
+                make_run(run_a_employee, tenant_records["company_a"], tenant_records["coworker"]),
+                make_run(run_b, tenant_records["company_b"], tenant_records["user_b"]),
+            ])
+            db.commit()
+
+        with Session(app_engine) as db:
+            _set_context(db, user_id=tenant_records["user_a"], company_id=tenant_records["company_a"])
+            visible = {item.id for item in db.scalars(select(DecisionRun)).all()}
+            assert visible == {run_a, run_a_employee}
+            db.rollback()
+
+        with Session(app_engine) as db:
+            _set_context(db, user_id=tenant_records["coworker"], company_id=tenant_records["company_a"])
+            visible = {item.id for item in db.scalars(select(DecisionRun)).all()}
+            assert visible == {run_a_employee}
+            db.rollback()
+
+        with Session(app_engine) as db:
+            _set_context(db, user_id=tenant_records["user_a"], company_id=tenant_records["company_a"])
+            db.add(make_run(run_foreign, tenant_records["company_b"], tenant_records["user_a"]))
+            with pytest.raises(DBAPIError):
+                db.flush()
+            db.rollback()
+    finally:
+        with Session(admin_engine) as db:
+            db.execute(delete(DecisionRun).where(DecisionRun.id.in_([run_a, run_a_employee, run_b, run_foreign])))
+            db.commit()
+        admin_engine.dispose()
+        app_engine.dispose()
