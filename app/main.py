@@ -12,7 +12,7 @@ from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app.db.models import (
-    AuditEvent, BusinessMemoryFact, Company, ConversationMessage, ConversationSummary, ConversationThread, Invitation, Membership, User,
+    AuditEvent, BusinessMemoryFact, Company, ConversationMessage, ConversationSummary, ConversationThread, DecisionRun, Invitation, Membership, User,
 )
 from app.db.session import get_db
 from app.schemas.membership import MemberCreateRequest, MemberUpdateRequest, MemberResponse
@@ -38,13 +38,17 @@ from app.security.request_limits import UploadRequestBodyLimitMiddleware
 from app.routers.knowledge import router as knowledge_router
 from app.routers.conversations import router as conversations_router
 from app.routers.memory import router as memory_router
+from app.routers.decision import router as decision_router
 from app.services.conversation_history import conversation_retention_days
 from app.schemas.knowledge import KnowledgeSearchHit
+from app.schemas.decision import DecisionKnowledgeSource, DecisionMemoryFact, DecisionQualityReview
 from app.services.knowledge import (
     KnowledgeProviderError,
     KnowledgeProviderNotConfigured,
     retrieve_knowledge,
 )
+from app.services.decision_engine import build_decision_plan
+from app.services.decision_quality import review_decision_plan, review_employee_answer
 from app.services.employee import (
     EmployeeGenerationError,
     MissingAPIKeyError,
@@ -72,6 +76,7 @@ app = FastAPI(
 app.include_router(knowledge_router)
 app.include_router(conversations_router)
 app.include_router(memory_router)
+app.include_router(decision_router)
 
 
 class DraftReplyRequest(BaseModel):
@@ -96,6 +101,10 @@ class DraftReplyResponse(BaseModel):
     knowledge_sources: list[KnowledgeSearchHit] = Field(default_factory=list)
     business_memory_facts: list[dict] = Field(default_factory=list)
     conversation_id: str | None = None
+    decision_quality_review: DecisionQualityReview | None = None
+    answer_quality_review: DecisionQualityReview | None = None
+    decision_run_id: str | None = None
+    decision_status: str = "pending_review"
 
 
 def _commit_membership_and_audit(db: Session, event: AuditEvent) -> None:
@@ -269,6 +278,30 @@ def draft_reply(
             query=payload.customer_message,
             limit=5,
         )
+        decision_plan = build_decision_plan(payload.customer_message, company_context.model_dump())
+        decision_plan.knowledge_sources = [
+            DecisionKnowledgeSource(
+                document_id=source.document_id,
+                title=source.title,
+                excerpt=source.excerpt,
+                similarity=source.similarity,
+                chunk_index=source.chunk_index,
+            )
+            for source in knowledge_sources
+        ]
+        decision_plan.knowledge_status = "available" if knowledge_sources else "empty"
+        decision_plan.approved_memory_facts = [
+            DecisionMemoryFact(
+                fact_id=str(fact.id),
+                fact_text=fact.fact_text,
+                category=fact.category,
+                confidence=float(fact.confidence),
+            )
+            for fact in approved_memory_rows
+        ]
+        decision_plan.quality_review = review_decision_plan(
+            decision_plan, decision_plan.knowledge_sources
+        )
         # Release the DB transaction/connection before the external model call.
         db.commit()
     except KnowledgeProviderNotConfigured:
@@ -310,6 +343,10 @@ def draft_reply(
             detail="VANDAL could not safely prepare a draft. Please try again.",
         ) from None
 
+    answer_quality_review = review_employee_answer(
+        decision_plan, draft, decision_plan.knowledge_sources
+    )
+
     # db.commit() above released the connection before the model call and
     # cleared transaction-local RLS context. Revalidate membership and restore
     # company/user GUCs before writing the conversation turn.
@@ -322,6 +359,42 @@ def draft_reply(
     )
     now = datetime.now(timezone.utc)
     try:
+        decision_run_id = uuid4()
+        decision_plan_snapshot = decision_plan.model_dump(
+            mode="json", exclude={"decision_run_id"}
+        )
+        decision_plan_snapshot["answer_quality_review"] = answer_quality_review.model_dump(mode="json")
+        decision_run = DecisionRun(
+            id=decision_run_id,
+            company_id=company.id,
+            created_by_user_id=current_user.id,
+            task_type=decision_plan.task_type.value,
+            confidence=decision_plan.confidence,
+            procedure_code=decision_plan.procedure_code,
+            plan_data=decision_plan_snapshot,
+            quality_data=decision_plan.quality_review.model_dump(mode="json"),
+            status="pending_review",
+            created_at=now,
+            updated_at=now,
+            expires_at=now + timedelta(days=retention_days),
+        )
+        db.add(decision_run)
+        db.add(
+            AuditEvent(
+                company_id=company.id,
+                actor_user_id=current_user.id,
+                event_type="decision.draft_generated",
+                target_type="decision_run",
+                target_id=str(decision_run.id),
+                details={
+                    "task_type": decision_plan.task_type.value,
+                    "procedure_code": decision_plan.procedure_code,
+                    "plan_quality_passed": decision_plan.quality_review.passed,
+                    "answer_quality_passed": answer_quality_review.passed,
+                },
+            )
+        )
+
         if payload.conversation_id is not None:
             thread = db.scalar(
                 select(ConversationThread)
@@ -376,6 +449,11 @@ def draft_reply(
                     "operator_language": payload.operator_language,
                     "conversation_summary_id": str(approved_conversation_summary.id) if approved_conversation_summary else None,
                     "business_memory_fact_ids": [fact["fact_id"] for fact in business_memory_facts],
+                    "decision_task_type": decision_plan.task_type.value,
+                    "decision_procedure_code": decision_plan.procedure_code,
+                    "decision_run_id": str(decision_run.id),
+                    "decision_quality_review": decision_plan.quality_review.model_dump(mode="json"),
+                    "answer_quality_review": answer_quality_review.model_dump(mode="json"),
                 },
             ),
         ])
@@ -413,6 +491,10 @@ def draft_reply(
         knowledge_sources=knowledge_sources,
         business_memory_facts=business_memory_facts,
         conversation_id=conversation_id,
+        decision_quality_review=decision_plan.quality_review,
+        answer_quality_review=answer_quality_review,
+        decision_run_id=str(decision_run.id),
+        decision_status=decision_run.status,
     )
 
 
