@@ -5,6 +5,7 @@ on:
     branches:
       - main
       - "security/**"
+      - "ops/**"
   pull_request:
     branches:
       - main
@@ -12,6 +13,7 @@ on:
       - feature/user-authentication
       - "security/**"
       - "security/secure-invitations"
+      - "ops/**"
 
 permissions:
   contents: read
