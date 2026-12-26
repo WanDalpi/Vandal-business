@@ -33,7 +33,7 @@ failed quality review remains visible and must be resolved by a human.
 
 ### Persistent process history
 
-- Decision plans are stored in `decision_runs` with plan and quality snapshots.
+- Decision plans and generated employee drafts are stored in `decision_runs` with plan and quality snapshots. Draft runs include the answer-quality result.
 - The raw customer message is deliberately not stored in this table.
 - Each record is visible to the application for up to 30 days, with tenant
   isolation and creator/reviewer audit metadata. Expired rows are hidden from
