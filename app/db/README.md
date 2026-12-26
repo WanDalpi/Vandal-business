@@ -135,7 +135,7 @@ application role any access to `operator_audit_events`.
 Example:
 
 ```bash
-OPERATOR_DATABASE_URL='postgresql+psycopg://vandal_operator:...@db-host/vandal' \
+APP_ENV=production OPERATOR_DATABASE_URL='postgresql+psycopg://vandal_operator:...@db-host/vandal' \
 python -m app.admin.manage_account \
   --user-id 'EXACT-USER-UUID' \
   --action disable \

@@ -39,6 +39,7 @@ The application requires a PostgreSQL database for authenticated routes. Set the
 OPENAI_API_KEY=...
 OPENAI_MODEL=gpt-4.1-mini
 DATABASE_URL=postgresql+psycopg://USER:PASSWORD@HOST:5432/DBNAME
+APP_ENV=development
 OIDC_ISSUER=https://YOUR_TENANT/
 OIDC_AUDIENCE=https://api.example.com
 OIDC_JWKS_URL=https://YOUR_TENANT/.well-known/jwks.json
@@ -58,7 +59,7 @@ alembic upgrade head
 Create the first company owner from a trusted admin environment, after the identity provider is configured and the database is migrated:
 
 ```bash
-python -m app.admin.bootstrap_owner \
+APP_ENV=production BOOTSTRAP_DATABASE_URL='postgresql+psycopg://...' python -m app.admin.bootstrap_owner \
   --issuer "https://YOUR_TENANT/" \
   --subject "YOUR-EXACT-OIDC-SUBJECT" \
   --company-name "Your Company GmbH" \
@@ -70,7 +71,7 @@ The bootstrap command requires interactive confirmation and only works while the
 Start the API:
 
 ```bash
-uvicorn app.main:app --reload
+uvicorn app.main:app --reload --env-file .env
 ```
 
 Open `http://127.0.0.1:8000/docs` for the local API documentation.
@@ -142,3 +143,10 @@ A repository-level assessment and staged PQC migration plan is maintained in
 currently post-quantum secure. The assessment does not enable experimental
 algorithms or change the existing pinned RS256 OIDC verifier. Deployment TLS
 and provider capabilities still require independent verification.
+
+## Transport security
+
+Deployment TLS requirements for PostgreSQL and Redis are documented in
+[Transport Security](docs/TRANSPORT_SECURITY.md). Staging and production require
+PostgreSQL `sslmode=verify-full` and Redis `rediss://`; local development
+remains configurable through the explicit `APP_ENV` policy.
