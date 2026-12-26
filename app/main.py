@@ -38,6 +38,7 @@ from app.security.request_limits import UploadRequestBodyLimitMiddleware
 from app.routers.knowledge import router as knowledge_router
 from app.routers.conversations import router as conversations_router
 from app.routers.memory import router as memory_router
+from app.routers.decision import router as decision_router
 from app.services.conversation_history import conversation_retention_days
 from app.schemas.knowledge import KnowledgeSearchHit
 from app.services.knowledge import (
@@ -72,6 +73,7 @@ app = FastAPI(
 app.include_router(knowledge_router)
 app.include_router(conversations_router)
 app.include_router(memory_router)
+app.include_router(decision_router)
 
 
 class DraftReplyRequest(BaseModel):
