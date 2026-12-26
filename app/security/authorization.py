@@ -40,6 +40,7 @@ ROLE_PERMISSIONS: dict[str, frozenset[str]] = {
         "conversation:read",
         "memory:propose",
         "memory:manage",
+        "decision:review",
         "conversation:delete",
     }),
     "employee": frozenset({
