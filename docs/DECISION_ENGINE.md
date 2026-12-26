@@ -25,15 +25,19 @@ language understanding.
 A second deterministic module independently checks plan structure, unique
 step codes, safe handling of uncertain task types, required risk controls,
 evidence shape, mandatory human approval, and disabled external actions.
-It does not reuse the classifier's signal rules and cannot authorize execution.
-A failed quality review remains visible and must be resolved by a human.
+A separate answer pass checks that the customer reply and operator notes are
+present, that the plan passed its quality gate, and that the reply does not
+claim unperformed actions such as a confirmed booking or issued refund. It does
+not reuse the classifier's signal rules and cannot authorize execution. A
+failed quality review remains visible and must be resolved by a human.
 
 ### Persistent process history
 
 - Decision plans are stored in `decision_runs` with plan and quality snapshots.
 - The raw customer message is deliberately not stored in this table.
-- Each record has a 30-day expiry, tenant isolation, and creator/reviewer audit
-  metadata.
+- Each record is visible to the application for up to 30 days, with tenant
+  isolation and creator/reviewer audit metadata. Expired rows are hidden from
+  normal application queries; physical deletion is not yet automated.
 - Company owners and admins can review a pending run as approved, rejected,
   or needing more information. A decision can only be reviewed once.
 - Review outcomes are recorded in the existing append-only business audit log.
