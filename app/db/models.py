@@ -415,6 +415,10 @@ class DecisionRun(Base):
             "status IN ('pending_review', 'approved', 'rejected', 'needs_info')",
             name="ck_decision_runs_status",
         ),
+        CheckConstraint(
+            "task_type IN ('complaint', 'inquiry', 'order', 'document', 'employee_issue', 'appointment', 'other')",
+            name="ck_decision_runs_task_type",
+        ),
         CheckConstraint("confidence >= 0 AND confidence <= 1", name="ck_decision_runs_confidence"),
         CheckConstraint("length(procedure_code) BETWEEN 1 AND 120", name="ck_decision_runs_procedure"),
         CheckConstraint("operator_decision IS NULL OR length(operator_decision) <= 1000", name="ck_decision_runs_operator_decision"),
