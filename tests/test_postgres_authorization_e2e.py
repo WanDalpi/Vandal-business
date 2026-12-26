@@ -12,7 +12,7 @@ from cryptography.hazmat.primitives.asymmetric import rsa
 from sqlalchemy import create_engine, delete, select
 from sqlalchemy.orm import Session
 
-from app.db.models import AuditEvent, BusinessMemoryFact, Company, ConversationMessage, ConversationSummary, ConversationThread, Membership, User
+from app.db.models import AuditEvent, BusinessMemoryFact, Company, ConversationMessage, ConversationSummary, ConversationThread, DecisionRun, Membership, User
 from app.main import app
 from app.security import oidc
 from app.security.rate_limit import close_rate_limit_client
@@ -121,6 +121,9 @@ def two_tenants(monkeypatch):
     }
 
     with Session(admin_engine) as db:
+        db.execute(delete(DecisionRun).where(
+            DecisionRun.company_id.in_([company_a_id, company_b_id])
+        ))
         db.execute(delete(Membership).where(
             Membership.company_id.in_([company_a_id, company_b_id])
         ))
@@ -297,6 +300,7 @@ def test_draft_and_summary_restore_rls_context_after_model_calls(two_tenants, mo
                         ConversationThread.id.in_(conversation_ids)
                     )
                 )
+            db.execute(delete(DecisionRun).where(DecisionRun.company_id == two_tenants["company_a"]))
             db.execute(delete(AuditEvent).where(AuditEvent.company_id == two_tenants["company_a"]))
             db.commit()
         admin_engine.dispose()
@@ -495,6 +499,7 @@ def test_conversation_delete_and_expiry_purge_remove_all_dependent_memory(two_te
             assert db.scalar(select(ConversationMessage.id).where(ConversationMessage.id == expired_message_id)) is None
             assert db.scalar(select(ConversationSummary.id).where(ConversationSummary.conversation_id == expired_thread_id)) is None
             assert db.scalar(select(BusinessMemoryFact.id).where(BusinessMemoryFact.source_conversation_id == expired_thread_id)) is None
+            db.execute(delete(DecisionRun).where(DecisionRun.company_id == two_tenants["company_a"]))
             db.execute(delete(AuditEvent).where(AuditEvent.company_id == two_tenants["company_a"]))
             db.execute(delete(Membership).where(Membership.user_id == employee_id))
             db.execute(delete(User).where(User.id == employee_id))
