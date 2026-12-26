@@ -102,3 +102,21 @@ than or equal to that cutoff, including old tokens presented after re-enable.
 The operator must separately revoke identity-provider sessions and refresh
 tokens in the provider console; external session revocation is not yet
 automated. A re-enabled user must obtain a fresh access token.
+
+## Distributed API abuse protection
+
+API rate limiting uses a shared Redis counter with an atomic Lua script. Increment
+and expiry occur in one operation, so multiple workers and application instances
+share the same limits. There is deliberately no in-memory fallback: when rate
+limiting is enabled (the default), a missing or unavailable Redis service fails
+closed with HTTP 503.
+
+Initial per-IP limits use a 60-second fixed window: 10 requests for invitation
+acceptance, 10 for invitation creation, 20 for AI draft generation, and 120 for
+other API routes. HTTP 429 responses include Retry-After and rate-limit headers.
+IP addresses are hashed before being used in Redis keys. The application does
+not trust X-Forwarded-For; forwarded client addresses must be configured only
+behind an explicitly trusted proxy. Set RATE_LIMIT_ENABLED=false only for
+isolated local tests/development. Staging requires a shared REDIS_URL and enabled
+limits. These are initial operational limits and must be tuned from observed
+legitimate traffic before public launch.
