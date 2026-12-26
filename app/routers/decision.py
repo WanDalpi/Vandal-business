@@ -42,6 +42,7 @@ def _run_summary(run: DecisionRun) -> DecisionRunSummary:
         confidence=float(run.confidence),
         procedure_code=run.procedure_code,
         status=run.status,
+        plan_snapshot=run.plan_data,
         operator_decision=run.operator_decision,
         reviewed_by_user_id=str(run.reviewed_by_user_id) if run.reviewed_by_user_id else None,
         reviewed_at=run.reviewed_at,
