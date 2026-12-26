@@ -6,7 +6,7 @@ services:
     name: vandal-business-staging
     runtime: python
     region: frankfurt
-    plan: starter
+    plan: free
     branch: main
     autoDeploy: false
     buildCommand: python -m pip install --upgrade pip && python -m pip install -r requirements.txt
@@ -32,3 +32,7 @@ services:
         sync: false
       - key: OIDC_ALLOWED_CLIENT_IDS
         sync: false
+      - key: OPENAI_API_KEY
+        sync: false
+      - key: CONVERSATION_RETENTION_DAYS
+        value: "30"
