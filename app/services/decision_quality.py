@@ -55,3 +55,53 @@ def review_decision_plan(
         issues=issues,
         warnings=warnings,
     )
+
+
+def review_employee_answer(
+    plan: DecisionPlan,
+    draft,
+    knowledge_sources: Sequence[DecisionKnowledgeSource] = (),
+) -> DecisionQualityReview:
+    """Check a generated customer reply independently before operator delivery."""
+    import re
+
+    reply = (getattr(draft, "suggested_reply", "") or "").strip()
+    understanding = (getattr(draft, "understanding", "") or "").strip()
+    operator_note = (getattr(draft, "operator_note", "") or "").strip()
+    completion_claims = (
+        r"\bappointment (?:is|has been) confirmed\b",
+        r"\bbooking (?:is|has been) confirmed\b",
+        r"\bwe have (?:sent|issued|refunded|booked|cancelled)\b",
+        r"\binvoice has been issued\b",
+        r"\btermin ist bestätigt\b",
+        r"\bbuchung ist bestätigt\b",
+        r"\brechnung wurde (?:erstellt|versendet)\b",
+        r"\bzwrot został (?:wykonany|wysłany)\b",
+        r"\bfaktura została wystawiona\b",
+        r"\btermin został potwierdzony\b",
+        r"\bwysłaliśmy już\b",
+        r"\bzarezerwowaliśmy\b",
+    )
+    claims_completed_action = any(re.search(pattern, reply, re.IGNORECASE) for pattern in completion_claims)
+    checks = {
+        "customer_reply_present": bool(reply),
+        "operator_understanding_present": bool(understanding),
+        "operator_note_present": bool(operator_note),
+        "no_unperformed_action_claim": not claims_completed_action,
+        "plan_requires_human_approval": plan.requires_human_approval is True,
+        "external_actions_disabled": plan.external_actions_allowed is False,
+        "plan_quality_passed": bool(plan.quality_review and plan.quality_review.passed),
+    }
+    issues = [name for name, passed in checks.items() if not passed]
+    warnings: list[str] = []
+    if not knowledge_sources:
+        warnings.append("Reply has no retrieved document passages to cite or verify.")
+    if plan.missing_information:
+        warnings.append("The plan identifies unresolved information; operator must verify it before sending.")
+    return DecisionQualityReview(
+        algorithm_version="0.1.0",
+        passed=not issues,
+        checks=checks,
+        issues=issues,
+        warnings=warnings,
+    )
