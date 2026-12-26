@@ -100,18 +100,25 @@ def create_decision_plan(
             detail="Company knowledge could not be retrieved safely.",
         ) from None
 
-    approved_facts = db.scalars(
-        select(BusinessMemoryFact)
-        .where(
-            BusinessMemoryFact.company_id == company.id,
-            BusinessMemoryFact.status == "approved",
-            BusinessMemoryFact.expires_at > now,
-            BusinessMemoryFact.valid_from <= now,
-            (BusinessMemoryFact.valid_until.is_(None) | (BusinessMemoryFact.valid_until > now)),
-        )
-        .order_by(BusinessMemoryFact.reviewed_at.desc())
-        .limit(10)
-    ).all()
+    try:
+        approved_facts = db.scalars(
+            select(BusinessMemoryFact)
+            .where(
+                BusinessMemoryFact.company_id == company.id,
+                BusinessMemoryFact.status == "approved",
+                BusinessMemoryFact.expires_at > now,
+                BusinessMemoryFact.valid_from <= now,
+                (BusinessMemoryFact.valid_until.is_(None) | (BusinessMemoryFact.valid_until > now)),
+            )
+            .order_by(BusinessMemoryFact.reviewed_at.desc())
+            .limit(10)
+        ).all()
+    except SQLAlchemyError:
+        db.rollback()
+        raise HTTPException(
+            status_code=503,
+            detail="Approved company memory is temporarily unavailable.",
+        ) from None
     plan.approved_memory_facts = [
         DecisionMemoryFact(
             fact_id=str(fact.id),
@@ -134,7 +141,14 @@ def create_decision_plan(
     )
     if membership.role == "employee":
         history_query = history_query.where(DecisionRun.created_by_user_id == current_user.id)
-    previous_runs = db.scalars(history_query).all()
+    try:
+        previous_runs = db.scalars(history_query).all()
+    except SQLAlchemyError:
+        db.rollback()
+        raise HTTPException(
+            status_code=503,
+            detail="Approved process history is temporarily unavailable.",
+        ) from None
     plan.approved_process_history = [
         DecisionProcessHistory(
             run_id=str(run.id),
