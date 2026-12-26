@@ -7,7 +7,7 @@ import pytest
 from sqlalchemy import create_engine, text
 from sqlalchemy.orm import Session
 
-from app.db.models import Company, KnowledgeChunk, KnowledgeDocument, Membership, User
+from app.db.models import Company, KnowledgeChunk, KnowledgeDocument, KnowledgeDocumentVersion, Membership, User
 from app.services.knowledge import retrieve_knowledge
 
 ADMIN_URL = os.getenv("PG_ADMIN_URL", "").strip()
@@ -60,16 +60,34 @@ def test_retrieve_knowledge_never_returns_a_closer_foreign_tenant_chunk(monkeypa
             ])
             admin.flush()
             admin.add_all([
+                KnowledgeDocumentVersion(
+                    company_id=company_a_id, document_id=document_a_id, version_number=1,
+                    title="Tenant A active knowledge", source_type="manual_text", language="en",
+                    created_by_user_id=user_a_id, change_note="RAG test fixture",
+                ),
+                KnowledgeDocumentVersion(
+                    company_id=company_b_id, document_id=document_b_id, version_number=1,
+                    title="Tenant B active knowledge", source_type="manual_text", language="en",
+                    created_by_user_id=user_b_id, change_note="RAG test fixture",
+                ),
+                KnowledgeDocumentVersion(
+                    company_id=company_a_id, document_id=document_archived_id, version_number=1,
+                    title="Tenant A archived knowledge", source_type="manual_text", language="en",
+                    created_by_user_id=user_a_id, change_note="RAG test fixture",
+                ),
+            ])
+            admin.flush()
+            admin.add_all([
                 KnowledgeChunk(
-                    company_id=company_a_id, document_id=document_a_id, chunk_index=0,
+                    company_id=company_a_id, document_id=document_a_id, version_number=1, chunk_index=0,
                     content="Tenant A verified excerpt.", language="en", embedding=vector_a,
                 ),
                 KnowledgeChunk(
-                    company_id=company_b_id, document_id=document_b_id, chunk_index=0,
+                    company_id=company_b_id, document_id=document_b_id, version_number=1, chunk_index=0,
                     content="Tenant B secret excerpt.", language="en", embedding=vector_b,
                 ),
                 KnowledgeChunk(
-                    company_id=company_a_id, document_id=document_archived_id, chunk_index=0,
+                    company_id=company_a_id, document_id=document_archived_id, version_number=1, chunk_index=0,
                     content="Archived Tenant A excerpt.", language="en", embedding=query_vector,
                 ),
             ])
@@ -93,6 +111,11 @@ def test_retrieve_knowledge_never_returns_a_closer_foreign_tenant_chunk(monkeypa
             admin.execute(
                 KnowledgeChunk.__table__.delete().where(
                     KnowledgeChunk.company_id.in_([company_a_id, company_b_id])
+                )
+            )
+            admin.execute(
+                KnowledgeDocumentVersion.__table__.delete().where(
+                    KnowledgeDocumentVersion.company_id.in_([company_a_id, company_b_id])
                 )
             )
             admin.execute(

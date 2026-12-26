@@ -46,3 +46,11 @@ A DBA must provision the vector extension before applying the migration. The app
 - Owner/Admin can update titles, archive, and restore documents. Each state or metadata change writes an append-only company audit event.
 - PostgreSQL RLS applies the same role boundary to both document rows and their chunks; archived chunks are not directly selectable by employees.
 - Hard deletion is not exposed. Version history and secure file upload are separate follow-up modules.
+
+
+## Immutable document versions (PR #43)
+- Every document starts at version 1. Each content change creates a new immutable version with its own title, language, content hash, creator, timestamp, and change note.
+- The document points to one current version. Retrieval and employee-facing history use only that version; Owner/Admin can inspect older versions.
+- Restoring an older version creates a new version rather than rewriting or deleting history.
+- Legacy version-1 records retain their original chunks; where no full text snapshot exists, restore reconstructs the text from ordered chunks.
+- PostgreSQL RLS and grants make version records append-only for the application role and isolate version history by tenant.

@@ -16,7 +16,7 @@ from jwt.exceptions import PyJWKClientConnectionError, PyJWKClientError
 
 from app.agent.employee import EmployeeGenerationError, parse_employee_output
 from app.main import app
-from app.db.models import AuditEvent, Base, Company, Invitation, Membership, User
+from app.db.models import AuditEvent, Base, Company, Invitation, KnowledgeChunk, KnowledgeDocument, KnowledgeDocumentVersion, Membership, User
 from app.db.session import get_db
 from app.schemas.company import CompanyContext
 from app.schemas.employee import EmployeeDraft
@@ -1624,6 +1624,129 @@ def test_admin_can_update_knowledge_document_metadata_and_audit(monkeypatch):
         assert event.actor_user_id == admin_id
         assert event.details == {"changed_fields": ["title"]}
 
+
+def test_document_versions_are_immutable_history_and_restore_creates_a_new_version(monkeypatch):
+    monkeypatch.setattr(
+        "app.routers.knowledge.embed_texts",
+        lambda texts: [[0.01 * (index + 1)] * 1536 for index, _ in enumerate(texts)],
+    )
+    created = request(
+        "POST",
+        f"/api/companies/{TEST_COMPANY_ID}/knowledge/documents",
+        json={"title": "Original FAQ", "content": "We are open Monday to Friday.", "language": "en"},
+    )
+    assert created.status_code == 201
+    document_id = created.json()["document_id"]
+    assert created.json()["current_version_number"] == 1
+
+    first_history = request("GET", f"/api/companies/{TEST_COMPANY_ID}/knowledge/documents/{document_id}/versions")
+    assert first_history.status_code == 200
+    assert [item["version_number"] for item in first_history.json()] == [1]
+    assert first_history.json()[0]["is_current"] is True
+
+    second = request(
+        "POST",
+        f"/api/companies/{TEST_COMPANY_ID}/knowledge/documents/{document_id}/versions",
+        json={
+            "title": "Updated FAQ",
+            "content": "We are now open Monday to Saturday.",
+            "language": "en",
+            "change_note": "Updated opening hours",
+        },
+    )
+    assert second.status_code == 201
+    assert second.json()["version_number"] == 2
+    assert second.json()["is_current"] is True
+
+    with TEST_SESSION_FACTORY() as db:
+        document = db.get(KnowledgeDocument, UUID(document_id))
+        assert document.current_version_number == 2
+        versions = db.scalars(
+            select(KnowledgeDocumentVersion)
+            .where(KnowledgeDocumentVersion.document_id == UUID(document_id))
+            .order_by(KnowledgeDocumentVersion.version_number)
+        ).all()
+        assert [item.version_number for item in versions] == [1, 2]
+        chunks = db.scalars(
+            select(KnowledgeChunk)
+            .where(KnowledgeChunk.document_id == UUID(document_id))
+            .order_by(KnowledgeChunk.version_number, KnowledgeChunk.chunk_index)
+        ).all()
+        assert sorted({item.version_number for item in chunks}) == [1, 2]
+
+    restored = request(
+        "POST",
+        f"/api/companies/{TEST_COMPANY_ID}/knowledge/documents/{document_id}/versions/1/restore",
+    )
+    assert restored.status_code == 201
+    assert restored.json()["version_number"] == 3
+    assert restored.json()["title"] == "Original FAQ"
+    assert restored.json()["is_current"] is True
+
+    with TEST_SESSION_FACTORY() as db:
+        document = db.get(KnowledgeDocument, UUID(document_id))
+        assert document.current_version_number == 3
+        current_chunks = db.scalars(
+            select(KnowledgeChunk)
+            .where(
+                KnowledgeChunk.document_id == UUID(document_id),
+                KnowledgeChunk.version_number == 3,
+            )
+            .order_by(KnowledgeChunk.chunk_index)
+        ).all()
+        assert len(current_chunks) == 1
+        assert current_chunks[0].content == "We are open Monday to Friday."
+        events = db.scalars(
+            select(AuditEvent).where(
+                AuditEvent.target_id == document_id,
+                AuditEvent.event_type.in_([
+                    "knowledge.document.version_created",
+                    "knowledge.document.version_restored",
+                ]),
+            )
+        ).all()
+        assert len(events) == 2
+
+
+def test_employee_sees_only_current_document_version_and_cannot_create_one(monkeypatch):
+    monkeypatch.setattr(
+        "app.routers.knowledge.embed_texts",
+        lambda texts: [[0.02] * 1536 for _ in texts],
+    )
+    created = request(
+        "POST",
+        f"/api/companies/{TEST_COMPANY_ID}/knowledge/documents",
+        json={"title": "Employee FAQ", "content": "Initial employee-facing content."},
+    )
+    document_id = created.json()["document_id"]
+    second = request(
+        "POST",
+        f"/api/companies/{TEST_COMPANY_ID}/knowledge/documents/{document_id}/versions",
+        json={"content": "Revised employee-facing content.", "language": "en"},
+    )
+    assert second.status_code == 201
+
+    employee_id = uuid4()
+    with TEST_SESSION_FACTORY() as db:
+        db.add(User(issuer=TEST_ISSUER, subject="auth0|employee-version-test", status="active", id=employee_id))
+        db.add(Membership(user_id=employee_id, company_id=TEST_COMPANY_ID, role="employee", is_active=True))
+        db.commit()
+
+    token = make_token(sub="auth0|employee-version-test")
+    history = request(
+        "GET",
+        f"/api/companies/{TEST_COMPANY_ID}/knowledge/documents/{document_id}/versions",
+        token=token,
+    )
+    assert history.status_code == 200
+    assert [item["version_number"] for item in history.json()] == [2]
+    denied = request(
+        "POST",
+        f"/api/companies/{TEST_COMPANY_ID}/knowledge/documents/{document_id}/versions",
+        token=token,
+        json={"content": "Employee must not change this."},
+    )
+    assert denied.status_code == 403
 def test_draft_reply_uses_retrieved_company_knowledge(monkeypatch):
     monkeypatch.setenv("OPENAI_API_KEY", "test-key")
     from app.schemas.knowledge import KnowledgeSearchHit

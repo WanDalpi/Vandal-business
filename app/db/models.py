@@ -3,7 +3,7 @@ from __future__ import annotations
 import uuid
 from datetime import datetime, timezone
 
-from sqlalchemy import Boolean, CheckConstraint, DateTime, ForeignKey, JSON, String, Text, UniqueConstraint
+from sqlalchemy import Boolean, CheckConstraint, DateTime, ForeignKey, ForeignKeyConstraint, Index, JSON, String, Text, UniqueConstraint
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 from sqlalchemy.types import Uuid
 from pgvector.sqlalchemy import Vector
@@ -153,6 +153,7 @@ class KnowledgeDocument(Base):
             "OR (status = 'archived' AND archived_at IS NOT NULL AND archived_by_user_id IS NOT NULL)",
             name="ck_knowledge_documents_archive_metadata",
         ),
+        CheckConstraint("current_version_number > 0", name="ck_knowledge_documents_current_version"),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
@@ -165,6 +166,7 @@ class KnowledgeDocument(Base):
     title: Mapped[str] = mapped_column(String(200), nullable=False)
     source_type: Mapped[str] = mapped_column(String(32), nullable=False, default="manual_text")
     status: Mapped[str] = mapped_column(String(16), nullable=False, default="active")
+    current_version_number: Mapped[int] = mapped_column(nullable=False, default=1)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utc_now)
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, default=utc_now, onupdate=utc_now
@@ -175,10 +177,49 @@ class KnowledgeDocument(Base):
     )
 
 
+class KnowledgeDocumentVersion(Base):
+    __tablename__ = "knowledge_document_versions"
+    __table_args__ = (
+        UniqueConstraint("document_id", "version_number", name="uq_knowledge_document_versions_document_number"),
+        CheckConstraint("version_number > 0", name="ck_knowledge_document_versions_number"),
+        CheckConstraint("length(title) BETWEEN 1 AND 200", name="ck_knowledge_document_versions_title"),
+        CheckConstraint("source_type IN ('manual_text')", name="ck_knowledge_document_versions_source_type"),
+        CheckConstraint("length(content_text) <= 100000 OR content_text IS NULL", name="ck_knowledge_document_versions_content_length"),
+        CheckConstraint("length(content_sha256) = 64 OR content_sha256 IS NULL", name="ck_knowledge_document_versions_hash_length"),
+        Index("ix_knowledge_document_versions_company_document", "company_id", "document_id", "version_number"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    company_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("companies.id", ondelete="RESTRICT"), nullable=False
+    )
+    document_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("knowledge_documents.id", ondelete="RESTRICT"), nullable=False
+    )
+    version_number: Mapped[int] = mapped_column(nullable=False)
+    title: Mapped[str] = mapped_column(String(200), nullable=False)
+    source_type: Mapped[str] = mapped_column(String(32), nullable=False, default="manual_text")
+    language: Mapped[str] = mapped_column(String(20), nullable=False, default="und")
+    content_text: Mapped[str | None] = mapped_column(Text, nullable=True)
+    content_sha256: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    created_by_user_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("users.id", ondelete="RESTRICT"), nullable=False
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utc_now)
+    change_note: Mapped[str | None] = mapped_column(String(500), nullable=True)
+
+
 class KnowledgeChunk(Base):
     __tablename__ = "knowledge_chunks"
     __table_args__ = (
-        UniqueConstraint("document_id", "chunk_index", name="uq_knowledge_chunks_document_index"),
+        UniqueConstraint("document_id", "version_number", "chunk_index", name="uq_knowledge_chunks_document_version_index"),
+        ForeignKeyConstraint(
+            ["document_id", "version_number"],
+            ["knowledge_document_versions.document_id", "knowledge_document_versions.version_number"],
+            ondelete="RESTRICT",
+            name="fk_knowledge_chunks_document_version",
+        ),
+        CheckConstraint("version_number > 0", name="ck_knowledge_chunks_version_number"),
         CheckConstraint("chunk_index >= 0", name="ck_knowledge_chunks_index"),
         CheckConstraint("length(content) BETWEEN 1 AND 12000", name="ck_knowledge_chunks_content"),
     )
@@ -190,6 +231,7 @@ class KnowledgeChunk(Base):
     document_id: Mapped[uuid.UUID] = mapped_column(
         Uuid(as_uuid=True), ForeignKey("knowledge_documents.id", ondelete="CASCADE"), nullable=False, index=True
     )
+    version_number: Mapped[int] = mapped_column(nullable=False, default=1)
     chunk_index: Mapped[int] = mapped_column(nullable=False)
     content: Mapped[str] = mapped_column(Text, nullable=False)
     language: Mapped[str] = mapped_column(String(20), nullable=False, default="und")
