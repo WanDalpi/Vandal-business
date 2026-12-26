@@ -436,6 +436,13 @@ def test_api_marks_generated_draft_as_pending_human_approval(monkeypatch):
     assert response.status_code == 200
     assert response.json()["requires_human_approval"] is True
     assert response.json()["sent"] is False
+    assert response.json()["decision_quality_review"]["passed"] is True
+    assert response.json()["answer_quality_review"]["passed"] is True
+    assert response.json()["decision_run_id"]
+    assert response.json()["decision_status"] == "pending_review"
+    history = request("GET", f"/api/companies/{TEST_COMPANY_ID}/decision-runs")
+    assert history.status_code == 200
+    assert any(item["run_id"] == response.json()["decision_run_id"] for item in history.json())
     assert response.json()["missing_information"] == ["Konkretes Datum"]
     assert response.headers["cache-control"] == "no-store"
     assert response.headers["x-content-type-options"] == "nosniff"
@@ -2186,3 +2193,73 @@ def test_business_memory_requires_human_review_and_preserves_provenance(monkeypa
     assert captured["conversation_summary"] == "Customer asked about the service; availability remains unconfirmed."
     assert any(item["fact_id"] == second_id for item in captured["approved_memory_facts"])
     assert continued.json()["business_memory_facts"][0]["fact_id"] == second_id
+
+
+def test_decision_plan_endpoint_classifies_task_without_external_actions():
+    response = request(
+        "POST",
+        "/api/decision-plan",
+        json={
+            "customer_message": "Guten Tag, meine Lieferung ist beschädigt. Ich möchte reklamieren.",
+            "company_id": str(TEST_COMPANY_ID),
+        },
+    )
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["task_type"] == "complaint"
+    assert payload["procedure_code"] == "complaint_intake"
+    assert payload["requires_human_approval"] is True
+    assert payload["external_actions_allowed"] is False
+    assert payload["known_company_context"]
+
+
+def test_decision_plan_endpoint_rejects_foreign_company():
+    response = request(
+        "POST",
+        "/api/decision-plan",
+        json={
+            "customer_message": "I have a question.",
+            "company_id": str(uuid4()),
+        },
+    )
+    assert response.status_code == 404
+
+
+def test_decision_run_is_persisted_and_operator_review_is_audited():
+    created = request(
+        "POST",
+        "/api/decision-plan",
+        json={
+            "customer_message": "Guten Tag, meine Lieferung ist beschädigt. Ich möchte reklamieren.",
+            "company_id": str(TEST_COMPANY_ID),
+        },
+    )
+    assert created.status_code == 200, created.text
+    plan = created.json()
+    assert plan["decision_run_id"]
+    assert plan["status"] == "pending_review"
+    assert plan["quality_review"]["passed"] is True
+    assert plan["requires_human_approval"] is True
+    assert plan["external_actions_allowed"] is False
+
+    history = request("GET", f"/api/companies/{TEST_COMPANY_ID}/decision-runs")
+    assert history.status_code == 200, history.text
+    saved_run = next(item for item in history.json() if item["run_id"] == plan["decision_run_id"])
+    assert saved_run["plan_snapshot"]["task_type"] == "complaint"
+    assert saved_run["status"] == "pending_review"
+
+    reviewed = request(
+        "POST",
+        f"/api/companies/{TEST_COMPANY_ID}/decision-runs/{plan['decision_run_id']}/review",
+        json={"status": "approved", "operator_decision": "Verified against the customer record."},
+    )
+    assert reviewed.status_code == 200, reviewed.text
+    assert reviewed.json()["status"] == "approved"
+    assert reviewed.json()["operator_decision"] == "Verified against the customer record."
+
+    duplicate = request(
+        "POST",
+        f"/api/companies/{TEST_COMPANY_ID}/decision-runs/{plan['decision_run_id']}/review",
+        json={"status": "rejected"},
+    )
+    assert duplicate.status_code == 409
