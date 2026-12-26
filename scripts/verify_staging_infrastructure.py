@@ -1,4 +1,9 @@
-"""Read-only live staging checks for PostgreSQL and Redis transport/durability."""
+"""Read-only live staging checks for PostgreSQL TLS and Upstash Redis TLS.
+
+Upstash durability is provider-managed and cannot be proven through Redis OSS
+AOF/RDB or CONFIG introspection. The GitHub Environment attestation is set only
+after an operator verifies the provider-side controls documented in the runbook.
+"""
 import os
 import sys
 
@@ -12,12 +17,40 @@ from app.security.transport import (
 )
 
 
+def verify_upstash_redis(redis_url: str, durability_attested: str) -> None:
+    """Verify live TLS connectivity and require a separate provider-side attestation."""
+    validate_redis_transport(redis_url)
+    if durability_attested.strip().lower() != "true":
+        raise RuntimeError(
+            "Upstash durability is not attested. Verify paid plan, Durable Storage, "
+            "Eviction disabled, and daily backups in the provider console; then set "
+            "GitHub Environment variable STAGING_REDIS_DURABILITY_ATTESTED=true."
+        )
+
+    client = Redis.from_url(
+        redis_url,
+        decode_responses=True,
+        socket_connect_timeout=5,
+        socket_timeout=5,
+        ssl_cert_reqs="required",
+        ssl_check_hostname=True,
+    )
+    try:
+        if client.ping() is not True:
+            raise RuntimeError("Upstash Redis PING did not return PONG.")
+        print("Upstash Redis TLS verified by live rediss:// connection; certificate and hostname verification required.")
+        print("Upstash provider durability attestation present; see recorded provider-console evidence.")
+    finally:
+        client.close()
+
+
 def main() -> int:
     if application_environment() != "staging":
         raise ValueError("This validation is restricted to APP_ENV=staging.")
 
     database_url = os.getenv("DATABASE_URL", "").strip()
     redis_url = os.getenv("REDIS_URL", "").strip()
+    durability_attested = os.getenv("STAGING_REDIS_DURABILITY_ATTESTED", "")
     if not database_url or not redis_url:
         raise ValueError("Staging database and Redis secrets are required.")
 
@@ -36,37 +69,7 @@ def main() -> int:
     finally:
         engine.dispose()
 
-    client = Redis.from_url(
-        redis_url,
-        decode_responses=True,
-        socket_connect_timeout=5,
-        socket_timeout=5,
-        ssl_cert_reqs="required",
-        ssl_check_hostname=True,
-    )
-    try:
-        if client.ping() is not True:
-            raise RuntimeError("Redis PING did not return PONG.")
-        memory = client.info("memory")
-        persistence = client.info("persistence")
-        policy = str(memory.get("maxmemory_policy", "")).lower()
-        if policy != "noeviction":
-            raise RuntimeError("Redis maxmemory-policy must be noeviction.")
-        if int(persistence.get("aof_enabled", 0)) == 1:
-            print("Redis persistence verified: AOF enabled")
-        else:
-            try:
-                save_config = client.config_get("save").get("save", "")
-            except Exception:
-                raise RuntimeError(
-                    "AOF is disabled and RDB save configuration is not readable; persistence cannot be verified."
-                ) from None
-            if not str(save_config).strip() or persistence.get("rdb_last_bgsave_status") != "ok":
-                raise RuntimeError("Redis requires active RDB save configuration and a successful last snapshot.")
-            print("Redis persistence verified: RDB snapshots")
-        print(f"Redis TLS verified; maxmemory-policy={policy}; ping=ok")
-    finally:
-        client.close()
+    verify_upstash_redis(redis_url, durability_attested)
     return 0
 
 
