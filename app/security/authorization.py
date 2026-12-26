@@ -25,6 +25,7 @@ ROLE_PERMISSIONS: dict[str, frozenset[str]] = {
         "conversation:read",
         "memory:propose",
         "memory:manage",
+        "conversation:delete",
     }),
     "admin": frozenset({
         "draft:generate",
@@ -38,6 +39,7 @@ ROLE_PERMISSIONS: dict[str, frozenset[str]] = {
         "conversation:read",
         "memory:propose",
         "memory:manage",
+        "conversation:delete",
     }),
     "employee": frozenset({
         "draft:generate",
@@ -45,6 +47,7 @@ ROLE_PERMISSIONS: dict[str, frozenset[str]] = {
         "knowledge:read",
         "conversation:read",
         "memory:propose",
+        "conversation:delete",
     }),
 }
 
