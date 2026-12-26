@@ -20,6 +20,7 @@ jobs:
       APP_ENV: staging
       DATABASE_URL: ${{ secrets.STAGING_DATABASE_URL }}
       REDIS_URL: ${{ secrets.STAGING_REDIS_URL }}
+      STAGING_REDIS_DURABILITY_ATTESTED: ${{ vars.STAGING_REDIS_DURABILITY_ATTESTED }}
     steps:
       - name: Check out repository
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
