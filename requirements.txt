@@ -9,6 +9,6 @@ SQLAlchemy>=2.0,<3.0
 alembic>=1.13,<2.0
 psycopg[binary]>=3.2,<4.0
 redis>=5.2,<7.0
-pgvector>=0.3.6,<1.0
+pgvector>=0.5.1,<1.0
 python-multipart>=0.0.20,<1.0
 pypdf>=7.2.0,<8.0
