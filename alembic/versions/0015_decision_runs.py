@@ -5,8 +5,8 @@ from alembic import op
 import sqlalchemy as sa
 from sqlalchemy.dialects import postgresql
 
-revision: str = "0014_decision_runs"
-down_revision: Union[str, None] = "0013_convo_retention_purge"
+revision: str = "0015_decision_runs"
+down_revision: Union[str, None] = "0014_scheduled_retention_worker"
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 
