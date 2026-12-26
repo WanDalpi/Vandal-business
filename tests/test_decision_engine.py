@@ -70,3 +70,22 @@ def test_independent_quality_gate_rejects_plan_that_allows_external_actions():
     review = review_decision_plan(plan)
     assert review.passed is False
     assert "external_actions_disabled" in review.issues
+
+
+def test_independent_quality_gate_rejects_unperformed_action_claim_in_reply():
+    from types import SimpleNamespace
+
+    from app.services.decision_quality import review_employee_answer
+
+    plan = build_decision_plan("I have a question about your services.")
+    plan.quality_review = __import__(
+        "app.services.decision_quality", fromlist=["review_decision_plan"]
+    ).review_decision_plan(plan)
+    draft = SimpleNamespace(
+        suggested_reply="Your appointment is confirmed.",
+        understanding="The customer asks for an appointment.",
+        operator_note="Check the calendar before confirming.",
+    )
+    review = review_employee_answer(plan, draft)
+    assert review.passed is False
+    assert "no_unperformed_action_claim" in review.issues
