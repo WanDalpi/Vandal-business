@@ -50,7 +50,7 @@ The permission mapping is centralized in `app/security/authorization.py`:
 
 Company access is checked in the application layer on every current company-scoped endpoint. The draft endpoint accepts no caller-supplied company facts; it uses the profile of the authorized company. There is no persistent customer record, conversation store, or background-job tenant data yet.
 
-PostgreSQL RLS is enabled and forced on `users`, `companies`, `memberships`, `audit_events`, and `invitations`. User reads are restricted to the exact verified OIDC identity, the current user, or a single target account lookup after owner/admin authorization. User inserts require the verified OIDC identity and invitation-email context; updates are limited to the current user's verified email change. A database trigger prevents runtime changes to identity keys, display name, and account status, and no runtime delete policy exists. The API sets transaction-local `app.oidc_issuer` and `app.oidc_subject` before identity lookup, `app.user_id` after resolving the verified internal user, `app.company_id` after resolving active membership, and `app.target_user_id` only after owner/admin authorization. Audit-event reads are limited to the selected company; inserts must match both selected company and authenticated actor; no runtime update/delete policies exist. Invitation lookup during acceptance is limited to the verified email placed in transaction-local `app.invited_email`; invitation writes remain company-scoped, deletes are denied, and a database trigger protects immutable token/identity fields. The runtime database role must be a non-superuser, non-owner role with `NOBYPASSRLS`. RLS supplements rather than replaces application-level authorization. These transaction settings are application-controlled context and do not make a compromised application process or arbitrary SQL execution safe.
+PostgreSQL RLS is enabled and forced on `users`, `companies`, `memberships`, `audit_events`, and `invitations`. User reads are restricted to the exact verified OIDC identity, the current user, or a single target account lookup after owner/admin authorization. User inserts require the verified OIDC identity and invitation-email context; updates are limited to the current user's verified email change. A database trigger prevents runtime changes to identity keys, display name, account status, and token-validity cutoff, and no runtime delete policy exists. The API sets transaction-local `app.oidc_issuer` and `app.oidc_subject` before identity lookup, `app.user_id` after resolving the verified internal user, `app.company_id` after resolving active membership, and `app.target_user_id` only after owner/admin authorization. Audit-event reads are limited to the selected company; inserts must match both selected company and authenticated actor; no runtime update/delete policies exist. Invitation lookup during acceptance is limited to the verified email placed in transaction-local `app.invited_email`; invitation writes remain company-scoped, deletes are denied, and a database trigger protects immutable token/identity fields. The runtime database role must be a non-superuser, non-owner role with `NOBYPASSRLS`. RLS supplements rather than replaces application-level authorization. These transaction settings are application-controlled context and do not make a compromised application process or arbitrary SQL execution safe.
 
 The PostgreSQL 16 integration workflow passed on 2026-12-22 for the RLS foundation (49 tests), append-only audit-event extension (51 tests), audited membership-management routes (61 tests), and secure invitation lifecycle (84 tests).
 
@@ -63,7 +63,7 @@ The PostgreSQL 16 integration workflow passed on 2026-12-22 for the RLS foundati
 
 ## Remaining security work before Staging
 
-1. Define and implement a restricted `users`-table access policy, then add account disablement and account lifecycle controls, including safe session/token revocation behavior.
+1. Integrate live identity-provider session/refresh-token revocation with the trusted operator workflow; the current operator CLI invalidates existing API access tokens but cannot revoke external IdP sessions.
 2. Add rate limiting, abuse controls, secret rotation, monitoring, retention/deletion, encryption and backup/restore procedures.
 3. Validate live OIDC provider configuration and verified-email claim mapping with the chosen identity provider.
 4. Complete invitation delivery UX and audit-log retention/export controls.
@@ -80,3 +80,25 @@ Owners can add an already-provisioned active account to their company and assign
 ## Secure invitation lifecycle
 
 Owners can invite employees or admins; admins can invite employees only. The API generates a cryptographically random one-time token, stores only its SHA-256 hash, and expires it after 72 hours. The raw token is returned once to the authenticated inviter for manual delivery; the API does not send email. Acceptance requires a valid OIDC token with `email_verified=true` and an exact normalized email match. The invitation, newly provisioned internal identity (when needed), membership, and audit event are committed in one transaction. Replays, revoked/expired tokens, disabled accounts, and existing memberships are rejected. Invitation role/email/token identity fields are immutable in PostgreSQL; only acceptance and revocation state can change.
+
+## Trusted account lifecycle operations
+
+Account disablement and re-enablement are out-of-band operations. The
+`app.admin.manage_account` CLI requires a dedicated `vandal_operator`
+database identity, separate from runtime and bootstrap credentials. This role
+is a non-superuser with RLS bypass, but its SQL privileges are restricted to
+reading users, updating only `users.status` and `users.token_valid_after`,
+reading operator audit events; only a fixed-search-path `SECURITY DEFINER` database trigger may insert audit rows. Its user-table reads are
+column-limited to ID and status. The API role cannot read the operator audit
+table.
+
+Each status transition and append-only operator audit event are committed in
+one transaction. A database trigger permits status/cutoff changes only when
+the PostgreSQL session identity is exactly `vandal_operator`, requires a
+reason context, and writes the audit record itself so a status change cannot
+commit without an audit event. Each transition
+advances `token_valid_after`; the API rejects JWTs whose `iat` is earlier
+than or equal to that cutoff, including old tokens presented after re-enable.
+The operator must separately revoke identity-provider sessions and refresh
+tokens in the provider console; external session revocation is not yet
+automated. A re-enabled user must obtain a fresh access token.

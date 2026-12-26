@@ -61,7 +61,7 @@ append-only, tenant-scoped `audit_events` table with forced RLS. Migration
   authorization. Inserts require the verified OIDC identity and invitation
   email context. Updates are limited to the current user changing email to
   the verified invitation email; a trigger prevents runtime changes to
-  identity keys, display name, or account status. There is no runtime delete
+  identity keys, display name, account status, or token-validity cutoff. There is no runtime delete
   policy. The first-owner bootstrap uses a separate trusted bypass credential.
 - Missing context denies access to RLS-protected tables. The runtime role must
   never be a superuser, table owner, or have `BYPASSRLS`; PostgreSQL superusers
@@ -87,6 +87,7 @@ company UUID in secure company admin records.
 
 - Internal users are matched by the exact pair `(iss, sub)`.
 - Disabled accounts are denied even when the external JWT remains valid.
+- Every trusted account status change advances `token_valid_after`; tokens with an earlier or equal `iat` remain invalid after re-enablement. The user must obtain a fresh access token.
 - Active memberships and database-owned roles govern access; token role
   claims are ignored.
 - Company access is checked on every company-scoped route.
@@ -103,3 +104,60 @@ company UUID in secure company admin records.
   supplied by the request.
 
 PostgreSQL RLS, invitation policy/trigger enforcement, and migration upgrade/downgrade are covered by a dedicated PostgreSQL CI service and a restricted application role. RLS tests must run against PostgreSQL, never SQLite or a superuser connection. Audit metadata must be deliberately allowlisted: never store access tokens, credentials, raw customer messages, payment data, or unnecessary personal information. Audit retention, export, backup, monitoring, invitation delivery UX, and tamper-evident external archival remain operational work before production.
+
+## Trusted account lifecycle operations
+
+Account enable/disable is deliberately not exposed through the public API or
+company owner/admin endpoints. Run the operator CLI only from a controlled
+operator environment. It requires a separate `OPERATOR_DATABASE_URL` that
+connects as the dedicated `vandal_operator` role. This role is a non-superuser
+with `BYPASSRLS`, and is intentionally more privileged than the runtime role. It must have no superuser, database/role creation, replication, inheritance, or role-membership privileges.
+It receives SELECT only on the `id` and `status` columns of users, UPDATE
+only on the `status` and `token_valid_after` columns, and SELECT on the operator audit table. Only a fixed-search-path
+`SECURITY DEFINER` database trigger may insert audit rows; the operator cannot
+forge audit entries.
+It must never be configured in the API process. Provision the role from a
+trusted database-administration session before applying migration
+`0006_operator_account_lifecycle`:
+
+```sql
+CREATE ROLE vandal_operator LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE
+  NOINHERIT BYPASSRLS;
+GRANT CONNECT ON DATABASE vandal TO vandal_operator;
+GRANT USAGE ON SCHEMA public TO vandal_operator;
+```
+
+Set its password through the database provider's secret manager, not in SQL
+history or source control. The migration grants only the required column and
+audit-table privileges when this role exists. Do not grant the runtime
+application role any access to `operator_audit_events`.
+
+Example:
+
+```bash
+OPERATOR_DATABASE_URL='postgresql+psycopg://vandal_operator:...@db-host/vandal' \
+python -m app.admin.manage_account \
+  --user-id 'EXACT-USER-UUID' \
+  --action disable \
+  --reason-code security_review \
+  --reason 'Access temporarily suspended after security review'
+```
+
+The command requires typing the exact action and UUID before it proceeds.
+It locks the user row and sets a transaction-local reason context. A database
+trigger requires that context, advances the token cutoff, and writes the
+operator audit event in the same transaction as the status change. Direct
+status changes without an audit reason are rejected by PostgreSQL. Re-enable uses `--action enable` and creates
+another event. The operator audit table is not readable by the runtime app
+role and has no update/delete grants; a database trigger also rejects
+modification/deletion.
+
+Disabling an account blocks API access immediately on subsequent requests and
+invalidates all access tokens issued before the status change. Separately
+revoke the user's identity-provider sessions and refresh tokens in the
+provider's admin console: this CLI does not revoke external IdP sessions.
+After re-enabling, the user must authenticate again and receive a fresh token.
+Never put the operator credential in `DATABASE_URL`, `BOOTSTRAP_DATABASE_URL`,
+application environment variables, source control, or chat. Record only a
+non-sensitive reason code and short operational note; do not put customer
+messages, secrets, or unnecessary personal data in the audit note.
