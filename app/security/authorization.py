@@ -22,6 +22,7 @@ ROLE_PERMISSIONS: dict[str, frozenset[str]] = {
         "company:audit:read",
         "integration:read",
         "integration:manage",
+        "integration:data:read",
         "knowledge:read",
         "knowledge:manage",
         "conversation:read",

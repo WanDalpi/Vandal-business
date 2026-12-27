@@ -221,4 +221,7 @@ def test_only_company_owners_and_admins_can_manage_integrations():
     assert "integration:manage" in ROLE_PERMISSIONS["owner"]
     assert "integration:manage" in ROLE_PERMISSIONS["admin"]
     assert "integration:manage" not in ROLE_PERMISSIONS["employee"]
+    assert "integration:data:read" in ROLE_PERMISSIONS["owner"]
+    assert "integration:data:read" in ROLE_PERMISSIONS["admin"]
+    assert "integration:data:read" not in ROLE_PERMISSIONS["employee"]
     assert "integration:read" in ROLE_PERMISSIONS["employee"]
