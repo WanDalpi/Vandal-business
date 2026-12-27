@@ -23,11 +23,11 @@ def public_config():
     audience = os.getenv("OIDC_AUDIENCE", "").strip()
     client_id = os.getenv("VANDAL_PUBLIC_CLIENT_ID", "").strip()
     parsed = urlparse(issuer)
-    if issuer and (parsed.scheme != "https" or not parsed.netloc):
+    if issuer and (parsed.scheme != "https" or not parsed.hostname or parsed.username or parsed.password or parsed.query or parsed.fragment):
         raise HTTPException(status_code=503, detail="The public sign-in configuration is invalid.")
     return {
         "issuer": issuer,
-        "domain": parsed.netloc,
+        "domain": parsed.hostname or "",
         "audience": audience,
         "client_id": client_id,
         "auth_configured": bool(issuer and audience and client_id),
