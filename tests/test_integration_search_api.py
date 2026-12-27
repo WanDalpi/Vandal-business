@@ -297,8 +297,8 @@ def test_connected_agent_requires_at_least_one_supported_tool(connected_app, mon
     client, company_id, _connection_id, _factory = connected_app
     monkeypatch.setenv("RATE_LIMIT_ENABLED", "false")
     broker = ToolBroker(capabilities=set(), executor=lambda _call: None)
-    monkeypatch.setattr(main_module, "create_company_tool_broker", lambda **_kwargs: broker)
-    monkeypatch.setattr(main_module, "OpenAI", lambda **_kwargs: object())
+    monkeypatch.setattr(agent_module, "create_company_tool_broker", lambda **_kwargs: broker)
+    monkeypatch.setattr(agent_module, "OpenAI", lambda **_kwargs: object())
 
     response = client.post(
         f"/api/companies/{company_id}/agent/ask",
