@@ -21,7 +21,7 @@ from pydantic import BaseModel, ConfigDict
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session
-from starlette.responses import RedirectResponse
+from starlette.responses import JSONResponse, RedirectResponse
 
 from app.db.models import (
     AuditEvent,
@@ -269,6 +269,34 @@ def begin_integration_authorization(
     return response
 
 
+
+@router.post("/api/companies/{company_id}/integrations/{provider}/authorize-url")
+def begin_integration_authorization_url(
+    company_id: UUID,
+    provider: Provider,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Return the OAuth URL to the same-origin UI without following a cross-origin fetch redirect."""
+    redirect_response = begin_integration_authorization(
+        company_id=company_id,
+        provider=provider,
+        response=Response(),
+        current_user=current_user,
+        db=db,
+    )
+    authorization_url = redirect_response.headers.get("location")
+    if not authorization_url:
+        raise HTTPException(status_code=503, detail="Could not start the secure connection flow.")
+    response = JSONResponse(
+        {"provider": provider, "authorization_url": authorization_url},
+        headers={"Cache-Control": "no-store", "Pragma": "no-cache"},
+    )
+    for cookie in redirect_response.headers.getlist("set-cookie"):
+        response.headers.append("set-cookie", cookie)
+    return response
+
+
 @router.get("/api/integrations/{provider}/callback")
 async def complete_integration_authorization(
     provider: Provider,
@@ -456,6 +484,20 @@ async def complete_integration_authorization(
         headers={"Cache-Control": "no-store", "Pragma": "no-cache"},
     )
     response.delete_cookie(OAUTH_COOKIE, path="/api/integrations", httponly=True, secure=_cookie_secure(), samesite="lax")
+    if os.getenv("VANDAL_PUBLIC_CLIENT_ID", "").strip():
+        redirect = RedirectResponse(
+            url=f"/app?connected={provider}",
+            status_code=status.HTTP_303_SEE_OTHER,
+            headers={"Cache-Control": "no-store", "Pragma": "no-cache"},
+        )
+        redirect.delete_cookie(
+            OAUTH_COOKIE,
+            path="/api/integrations",
+            httponly=True,
+            secure=_cookie_secure(),
+            samesite="lax",
+        )
+        return redirect
     return response
 
 
