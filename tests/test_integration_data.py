@@ -87,7 +87,7 @@ def test_microsoft_file_search_uses_fixed_graph_origin_and_limits(monkeypatch):
     assert items[0]["mime_type"] == "application/pdf"
     url, params, _headers = FakeAsyncClient.calls[0]
     assert url.startswith("https://graph.microsoft.com/v1.0/")
-    assert params["$top"] == 7
+    assert params["$top"] == 100
 
 
 def test_provider_errors_are_sanitized(monkeypatch):
