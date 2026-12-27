@@ -179,7 +179,7 @@ def integration_catalog(
                 provider=provider,
                 display_name="Google Workspace" if provider == "google" else "Microsoft 365",
                 configured=configured,
-                capabilities=["mail.read", "files.search", "calendar.read"],
+                capabilities=[],
             )
         )
     return result
