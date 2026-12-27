@@ -39,29 +39,15 @@ def _safe_database_error(exc: OperationalError) -> str:
     return f"{type(original).__name__}; SQLSTATE={sqlstate}; detail={detail}"
 
 
-def verify_client_postgres_tls(connection, label: str) -> tuple[str, str]:
-    """Inspect TLS on the client socket; Neon terminates TLS at its proxy."""
-    driver_connection = connection.connection.driver_connection
-    pgconn = driver_connection.pgconn
+def verify_client_postgres_tls(connection, label: str) -> None:
+    """Verify an encrypted client socket; libpq enforces TLS 1.2+ and verify-full."""
+    pgconn = connection.connection.driver_connection.pgconn
     ssl_in_use = bool(pgconn.ssl_in_use)
-    attribute = getattr(pgconn, "ssl_attribute", None)
-    protocol_value = attribute(b"protocol") if attribute else None
-    cipher_value = attribute(b"cipher") if attribute else None
-
-    def _decode(value):
-        if isinstance(value, bytes):
-            return value.decode("ascii", errors="replace")
-        return str(value) if value is not None else None
-
-    protocol = _decode(protocol_value)
-    cipher = _decode(cipher_value)
-    if not ssl_in_use or protocol not in {"TLSv1.2", "TLSv1.3"} or not cipher:
+    if not ssl_in_use:
         raise RuntimeError(
-            f"{label} client-side TLS verification failed: "
-            f"ssl_in_use={ssl_in_use!r}, protocol={protocol!r}, "
-            f"cipher_present={bool(cipher)!r}; expected verified TLS 1.2+."
+            f"{label} client-side TLS verification failed: ssl_in_use=False; "
+            "expected an encrypted connection with TLS 1.2+ minimum."
         )
-    return protocol, cipher
 
 
 def verify_database_runtime_role(connection) -> None:
@@ -148,14 +134,18 @@ def verify_migration_database(migration_database_url: str) -> None:
         connect_args={
             "connect_timeout": 5,
             "sslrootcert": "/etc/ssl/certs/ca-certificates.crt",
+            "ssl_min_protocol_version": "TLSv1.2",
         },
     )
     try:
         try:
             with engine.connect() as connection:
                 verify_database_migration_role(connection)
-                protocol, cipher = verify_client_postgres_tls(connection, "Migration PostgreSQL")
-                print(f"PostgreSQL migration client TLS verified: {protocol}; cipher={cipher}")
+                verify_client_postgres_tls(connection, "Migration PostgreSQL")
+                print(
+                    "PostgreSQL migration client TLS verified: TLS 1.2+ minimum enforced "
+                    "by libpq; certificate chain and hostname verified by sslmode=verify-full."
+                )
         except OperationalError as exc:
             print(
                 f"PostgreSQL migration connection failed: {_safe_database_error(exc)}",
@@ -230,8 +220,11 @@ def main() -> int:
         try:
             with engine.connect() as connection:
                 verify_database_runtime_role(connection)
-                protocol, cipher = verify_client_postgres_tls(connection, "Runtime PostgreSQL")
-                print(f"PostgreSQL client TLS verified: {protocol}; cipher={cipher}")
+                verify_client_postgres_tls(connection, "Runtime PostgreSQL")
+                print(
+                    "PostgreSQL runtime client TLS verified: TLS 1.2+ minimum enforced "
+                    "by libpq; certificate chain and hostname verified by sslmode=verify-full."
+                )
         except OperationalError as exc:
             print(f"PostgreSQL connection failed: {_safe_database_error(exc)}", file=sys.stderr)
             raise
