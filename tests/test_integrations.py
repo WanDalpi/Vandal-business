@@ -152,7 +152,8 @@ def integration_app(monkeypatch):
     engine.dispose()
 
 
-def test_google_oauth_connect_stores_encrypted_tokens_and_hides_secrets(integration_app):
+def test_google_oauth_connect_stores_encrypted_tokens_and_hides_secrets(integration_app, monkeypatch):
+    monkeypatch.delenv("VANDAL_PUBLIC_CLIENT_ID", raising=False)
     client, company_id, factory = integration_app
     started = client.post(f"/api/companies/{company_id}/integrations/google/authorize", follow_redirects=False)
     assert started.status_code == 303
@@ -225,3 +226,23 @@ def test_only_company_owners_and_admins_can_manage_integrations():
     assert "integration:data:read" in ROLE_PERMISSIONS["admin"]
     assert "integration:data:read" not in ROLE_PERMISSIONS["employee"]
     assert "integration:read" in ROLE_PERMISSIONS["employee"]
+
+
+def test_google_oauth_callback_returns_to_dashboard_when_spa_is_configured(integration_app, monkeypatch):
+    client, company_id, _factory = integration_app
+    monkeypatch.setenv("VANDAL_PUBLIC_CLIENT_ID", "public-spa-client")
+    started = client.post(
+        f"/api/companies/{company_id}/integrations/google/authorize",
+        follow_redirects=False,
+    )
+    query = parse_qs(urlparse(started.headers["location"]).query)
+    state = query["state"][0]
+
+    callback = client.get(
+        f"/api/integrations/google/callback?code=mock-code&state={state}",
+        follow_redirects=False,
+    )
+
+    assert callback.status_code == 303
+    assert callback.headers["location"] == "/app?connected=google"
+    assert "vandal_integration_oauth=" in callback.headers.get("set-cookie", "")
