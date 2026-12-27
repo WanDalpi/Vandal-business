@@ -219,6 +219,7 @@ def test_employee_cannot_search_company_connected_data(connected_app):
 def test_connected_agent_uses_read_tools_and_returns_source_metadata(connected_app, monkeypatch):
     client, company_id, _connection_id, factory = connected_app
     monkeypatch.setenv("RATE_LIMIT_ENABLED", "false")
+    monkeypatch.setenv("OPENAI_API_KEY", "test-key")
 
     async def executor(_invocation):
         return {"items": []}
@@ -297,6 +298,7 @@ def test_connected_agent_denies_employee_access(connected_app, monkeypatch):
 def test_connected_agent_requires_at_least_one_supported_tool(connected_app, monkeypatch):
     client, company_id, _connection_id, _factory = connected_app
     monkeypatch.setenv("RATE_LIMIT_ENABLED", "false")
+    monkeypatch.setenv("OPENAI_API_KEY", "test-key")
     broker = ToolBroker(capabilities=set(), executor=lambda _call: None)
     monkeypatch.setattr(agent_module, "create_company_tool_broker", lambda **_kwargs: broker)
     monkeypatch.setattr(agent_module, "OpenAI", lambda **_kwargs: object())
