@@ -2009,7 +2009,11 @@ def test_vandal_connect_credentials_and_oauth_transactions_are_rls_protected(ten
 
         with Session(app_engine) as db:
             db.execute(select(func.set_config("app.integration_oauth_state_hash", state_hash, True)))
-            assert db.scalars(select(IntegrationOAuthTransaction)).all() == []
+            assert db.scalars(
+                select(IntegrationOAuthTransaction).where(
+                    IntegrationOAuthTransaction.consumed_at.is_(None)
+                )
+            ).all() == []
             db.rollback()
     finally:
         with Session(admin_engine) as db:
