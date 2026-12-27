@@ -38,9 +38,14 @@ def verify_upstash_redis(redis_url: str, durability_attested: str) -> None:
         ssl_check_hostname=True,
     )
     try:
-        if client.ping() is not True:
-            raise RuntimeError("Upstash Redis PING did not return PONG.")
+        # The staging ACL intentionally omits PING. EVAL is already required by
+        # the application's atomic rate limiter; this constant-only script is
+        # read-only, touches no keys, and verifies the authenticated TLS session.
+        probe = client.eval("return 1", 0)
+        if probe != 1:
+            raise RuntimeError("Upstash Redis ACL-compatible EVAL probe failed.")
         print("Upstash Redis TLS verified; certificate and hostname checks are required.")
+        print("Upstash Redis ACL-compatible EVAL probe succeeded without accessing keys.")
         print("Provider persistence/eviction settings attested by the staging owner.")
     finally:
         client.close()
