@@ -442,3 +442,79 @@ class DecisionRun(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utc_now)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utc_now, onupdate=utc_now)
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+
+
+class IntegrationConnection(Base):
+    __tablename__ = "integration_connections"
+    __table_args__ = (
+        UniqueConstraint("id", "company_id", name="uq_integration_connections_id_company"),
+        UniqueConstraint("company_id", "provider", "provider_account_id", name="uq_integration_connections_company_provider_account"),
+        CheckConstraint("provider IN ('google', 'microsoft')", name="ck_integration_connections_provider"),
+        CheckConstraint("status IN ('connected', 'disconnected', 'error')", name="ck_integration_connections_status"),
+        Index("ix_integration_connections_company_status", "company_id", "status"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    company_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("companies.id", ondelete="RESTRICT"), nullable=False
+    )
+    provider: Mapped[str] = mapped_column(String(24), nullable=False)
+    provider_account_id: Mapped[str] = mapped_column(String(255), nullable=False)
+    display_name: Mapped[str] = mapped_column(String(320), nullable=False)
+    granted_scopes: Mapped[list[str]] = mapped_column(JSON, nullable=False, default=list)
+    status: Mapped[str] = mapped_column(String(20), nullable=False, default="connected")
+    authorized_by_user_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("users.id", ondelete="RESTRICT"), nullable=False
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utc_now)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utc_now, onupdate=utc_now)
+    last_success_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class IntegrationCredential(Base):
+    __tablename__ = "integration_credentials"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["connection_id", "company_id"],
+            ["integration_connections.id", "integration_connections.company_id"],
+            ondelete="CASCADE",
+            name="fk_integration_credentials_connection_company",
+        ),
+        CheckConstraint("key_version = 'v1'", name="ck_integration_credentials_key_version"),
+    )
+
+    connection_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True)
+    company_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
+    encrypted_access_token: Mapped[bytes] = mapped_column(LargeBinary, nullable=False)
+    encrypted_refresh_token: Mapped[bytes] = mapped_column(LargeBinary, nullable=False)
+    token_expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    key_version: Mapped[str] = mapped_column(String(8), nullable=False, default="v1")
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utc_now, onupdate=utc_now)
+
+
+class IntegrationOAuthTransaction(Base):
+    __tablename__ = "integration_oauth_transactions"
+    __table_args__ = (
+        UniqueConstraint("state_hash", name="uq_integration_oauth_transactions_state_hash"),
+        CheckConstraint("provider IN ('google', 'microsoft')", name="ck_integration_oauth_transactions_provider"),
+        CheckConstraint("length(state_hash) = 64", name="ck_integration_oauth_transactions_state_hash"),
+        CheckConstraint("expires_at > created_at", name="ck_integration_oauth_transactions_expiry"),
+        CheckConstraint("consumed_at IS NULL OR consumed_at >= created_at", name="ck_integration_oauth_transactions_consumed"),
+        Index("ix_integration_oauth_transactions_expiry", "expires_at"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    state_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    company_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("companies.id", ondelete="CASCADE"), nullable=False
+    )
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    provider: Mapped[str] = mapped_column(String(24), nullable=False)
+    encrypted_code_verifier: Mapped[bytes] = mapped_column(LargeBinary, nullable=False)
+    redirect_uri: Mapped[str] = mapped_column(String(1000), nullable=False)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    consumed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utc_now)
