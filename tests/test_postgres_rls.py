@@ -1985,12 +1985,25 @@ def test_vandal_connect_credentials_and_oauth_transactions_are_rls_protected(ten
         # It can consume the exact selected state once, but cannot replay it.
         with Session(app_engine) as db:
             db.execute(select(func.set_config("app.integration_oauth_state_hash", state_hash, True)))
+            configured_state = db.scalar(
+                select(func.current_setting("app.integration_oauth_state_hash", True))
+            )
+            assert configured_state == state_hash
+            policy_check = db.scalar(
+                text("""
+                    SELECT with_check FROM pg_policies
+                    WHERE schemaname = 'public'
+                      AND tablename = 'integration_oauth_transactions'
+                      AND policyname = 'integration_oauth_transactions_update_callback'
+                """)
+            )
+            assert policy_check and "consumed_at IS NOT NULL" in policy_check
             transaction = db.scalar(
                 select(IntegrationOAuthTransaction).where(
                     IntegrationOAuthTransaction.id == transaction_id
                 )
             )
-            assert transaction is not None
+            assert transaction is not None and transaction.consumed_at is None
             transaction.consumed_at = datetime.now(timezone.utc)
             db.commit()
 
