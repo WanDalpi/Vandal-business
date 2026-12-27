@@ -95,7 +95,7 @@ app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
 @app.get("/app", include_in_schema=False)
 def serve_vandal_app():
     issuer = os.getenv("OIDC_ISSUER", "").strip()
-    auth_host = urlparse(issuer).netloc
+    auth_host = urlparse(issuer).hostname
     auth_origin = f"https://{auth_host}" if auth_host else "'none'"
     csp = (
         "default-src 'self'; "
