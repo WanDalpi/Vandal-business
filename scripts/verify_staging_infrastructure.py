@@ -26,13 +26,13 @@ def _safe_database_error(exc: OperationalError) -> str:
     detail = str(original)
     # Defensive redaction in case a driver includes a URI or password in its error.
     detail = re.sub(
-        r"(?i)(postgres(?:ql)?(?:\\+[^:/@]+)?://)[^@\\s]+@",
-        r"\\1[REDACTED]@",
+        r"(?i)(postgres(?:ql)?(?:\+[^:/@]+)?://)[^@\s]+@",
+        r"\1[REDACTED]@",
         detail,
     )
     detail = re.sub(
-        r"(?i)(password\\s*[=:]\\s*)[^\\s,;]+",
-        r"\\1[REDACTED]",
+        r"(?i)(password\s*[=:]\s*)[^\s,;]+",
+        r"\1[REDACTED]",
         detail,
     )
     sqlstate = getattr(original, "sqlstate", None) or "unavailable"
@@ -44,30 +44,28 @@ def verify_database_runtime_role(connection) -> None:
     role = connection.execute(
         text(
             """
-            SELECT r.rolsuper, r.rolcreatedb, r.rolcreaterole, r.rolbypassrls,
-                   EXISTS (
-                       SELECT 1
-                       FROM pg_class c
-                       JOIN pg_namespace n ON n.oid = c.relnamespace
-                       WHERE c.relowner = r.oid
-                         AND n.nspname NOT IN ('pg_catalog', 'information_schema')
-                         AND c.relkind IN ('r', 'p')
-                   ) AS owns_application_tables
+            SELECT
+                COALESCE(bool_or(
+                    r.rolsuper OR r.rolcreatedb OR r.rolcreaterole OR r.rolbypassrls
+                ), false) AS has_privileged_role,
+                EXISTS (
+                    SELECT 1
+                    FROM pg_class c
+                    JOIN pg_namespace n ON n.oid = c.relnamespace
+                    WHERE pg_has_role(current_user, c.relowner, 'MEMBER')
+                      AND n.nspname NOT IN ('pg_catalog', 'information_schema')
+                      AND c.relkind IN ('r', 'p')
+                ) AS owns_application_tables
             FROM pg_roles AS r
-            WHERE r.rolname = current_user
+            WHERE pg_has_role(current_user, r.oid, 'MEMBER')
             """
         )
     ).one()
-    if (
-        role.rolsuper
-        or role.rolcreatedb
-        or role.rolcreaterole
-        or role.rolbypassrls
-        or role.owns_application_tables
-    ):
+    if role.has_privileged_role or role.owns_application_tables:
         raise RuntimeError(
             "Staging DATABASE_URL must use a least-privilege runtime role: "
-            "no superuser, CREATEDB, CREATEROLE, BYPASSRLS, or application-table ownership."
+            "no superuser, CREATEDB, CREATEROLE, BYPASSRLS, privileged role membership, "
+            "or application-table ownership."
         )
     print("PostgreSQL runtime role is non-privileged and does not own application tables.")
 
