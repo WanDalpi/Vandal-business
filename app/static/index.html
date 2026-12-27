@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>VANDAL BUSINESS</title>
+  <link rel="stylesheet" href="/static/app.css">
+  <script defer src="https://cdn.auth0.com/js/auth0-spa-js/2.32/auth0-spa-js.production.js"></script>
+  <script defer src="/static/app.js"></script>
+</head>
+<body>
+  <div class="shell">
+    <header class="topbar">
+      <a class="brand" href="/app" aria-label="VANDAL BUSINESS Startseite">
+        <span class="brand-mark">V</span>
+        <span>VANDAL <small>BUSINESS</small></span>
+      </a>
+      <div id="account-controls" class="account-controls" hidden>
+        <span id="user-label" class="user-label"></span>
+        <button id="logout-button" class="button button-quiet" type="button">Abmelden</button>
+      </div>
+    </header>
+
+    <main>
+      <section id="login-view" class="login-view">
+        <div class="eyebrow">YOUR DIGITAL BUSINESS EMPLOYEE</div>
+        <h1>Dein Unternehmen.<br><span>Ein intelligenter Arbeitsplatz.</span></h1>
+        <p class="lead">Verbinde deine Arbeits-Apps und frage VANDAL nach Informationen aus deinem Unternehmensalltag.</p>
+        <button id="login-button" class="button button-primary button-large" type="button" disabled>Anmelden</button>
+        <p id="setup-note" class="setup-note" hidden></p>
+        <p id="login-error" class="error-text" role="alert"></p>
+      </section>
+
+      <section id="dashboard-view" hidden>
+        <div class="dashboard-heading">
+          <div>
+            <div class="eyebrow">VANDAL WORKSPACE</div>
+            <h1>Guten Tag.</h1>
+            <p class="muted">Deine verbundenen Arbeits-Apps an einem Ort.</p>
+          </div>
+          <label class="company-picker">
+            <span>Unternehmen</span>
+            <select id="company-select" aria-label="Unternehmen auswählen"></select>
+          </label>
+        </div>
+
+        <section class="panel">
+          <div class="panel-heading">
+            <div>
+              <div class="eyebrow">CONNECT</div>
+              <h2>Deine Apps</h2>
+              <p class="muted">Einmal verbinden. VANDAL kann anschließend freigegebene Informationen lesen.</p>
+            </div>
+            <span id="connection-count" class="count-pill">0 verbunden</span>
+          </div>
+          <div id="integration-list" class="integration-grid">
+            <p class="muted">Verbindungen werden geladen …</p>
+          </div>
+          <p id="integration-error" class="error-text" role="alert"></p>
+        </section>
+
+        <section id="ask-panel" class="panel ask-panel">
+          <div class="panel-heading">
+            <div>
+              <div class="eyebrow">ASK VANDAL</div>
+              <h2>Was möchtest du wissen?</h2>
+              <p class="muted">VANDAL durchsucht nur verbundene Apps, für die du Leserechte hast.</p>
+            </div>
+            <span class="read-only-pill">READ ONLY</span>
+          </div>
+          <form id="ask-form">
+            <label class="sr-only" for="question-input">Frage an VANDAL</label>
+            <textarea id="question-input" rows="3" maxlength="2000" placeholder="Zum Beispiel: Finde die letzte Rechnung von Example GmbH …" required></textarea>
+            <div class="ask-actions">
+              <span class="muted small">Keine E-Mails werden versendet und keine Dateien verändert.</span>
+              <button id="ask-button" class="button button-primary" type="submit">VANDAL fragen <span aria-hidden="true">→</span></button>
+            </div>
+          </form>
+          <p id="ask-error" class="error-text" role="alert"></p>
+          <section id="answer-panel" class="answer-panel" hidden aria-live="polite">
+            <h3>Antwort von VANDAL</h3>
+            <p id="answer-text" class="answer-text"></p>
+            <div id="source-list" class="source-list"></div>
+            <p class="review-note">Bitte wichtige Angaben anhand der Originalquelle prüfen.</p>
+          </section>
+        </section>
+
+        <section id="employee-note" class="panel notice-panel" hidden>
+          <h2>Dein Teamzugang</h2>
+          <p>Du kannst den Verbindungsstatus sehen. Das Durchsuchen von Unternehmenspostfächern und Dateien ist zunächst auf Eigentümer und Administratoren beschränkt.</p>
+        </section>
+      </section>
+    </main>
+
+    <footer>
+      <span>VANDAL BUSINESS</span>
+      <span>Mehrsprachig. Unternehmensbezogen. Kontrolliert.</span>
+    </footer>
+  </div>
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+</body>
+</html>

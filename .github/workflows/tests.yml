@@ -92,6 +92,8 @@ jobs:
         run: psql "$PG_ADMIN_URL" -v ON_ERROR_STOP=1 -c "CREATE EXTENSION IF NOT EXISTS vector"
       - name: Compile application and migrations
         run: python -m compileall -q app alembic
+      - name: Validate browser app JavaScript
+        run: node --check app/static/app.js
       - name: Validate migration graph
         run: alembic heads
       - name: Verify PostgreSQL migration upgrade and downgrade

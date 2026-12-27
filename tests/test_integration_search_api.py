@@ -334,3 +334,67 @@ def test_company_tool_broker_withholds_ambiguous_provider_accounts(connected_app
         user = db.scalar(select(User))
         broker = create_company_tool_broker(db=db, current_user=user, company_id=company_id)
         assert broker.definitions == []
+
+
+def test_public_ui_config_exposes_only_public_oidc_values(connected_app, monkeypatch):
+    client, _company_id, _connection_id, _factory = connected_app
+    monkeypatch.setenv("OIDC_ISSUER", "https://login.example.test/")
+    monkeypatch.setenv("OIDC_AUDIENCE", "https://api.example.test")
+    monkeypatch.setenv("VANDAL_PUBLIC_CLIENT_ID", "public-spa-client")
+
+    response = client.get("/api/public-config")
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload == {
+        "issuer": "https://login.example.test",
+        "domain": "login.example.test",
+        "audience": "https://api.example.test",
+        "client_id": "public-spa-client",
+        "auth_configured": True,
+    }
+    assert "client_secret" not in payload
+
+
+def test_company_selector_returns_only_current_users_active_memberships(connected_app):
+    client, company_id, _connection_id, _factory = connected_app
+
+    response = client.get("/api/me/companies")
+
+    assert response.status_code == 200
+    assert response.json() == [{
+        "id": str(company_id),
+        "name": "Read Search GmbH",
+        "role": "owner",
+    }]
+
+
+def test_ui_oauth_start_returns_json_url_and_http_only_state_cookie(connected_app, monkeypatch):
+    client, company_id, _connection_id, _factory = connected_app
+    monkeypatch.setenv("RATE_LIMIT_ENABLED", "false")
+
+    response = client.post(
+        f"/api/companies/{company_id}/integrations/google/authorize-url"
+    )
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["provider"] == "google"
+    assert payload["authorization_url"].startswith("https://accounts.google.com/o/oauth2/v2/auth?")
+    cookie = response.headers.get("set-cookie", "")
+    assert "vandal_integration_oauth=" in cookie
+    assert "httponly" in cookie.lower()
+    assert "samesite=lax" in cookie.lower()
+    assert "client-secret" not in response.text
+
+
+def test_vandal_web_app_shell_is_same_origin_and_has_csp(connected_app):
+    client, _company_id, _connection_id, _factory = connected_app
+
+    response = client.get("/app")
+
+    assert response.status_code == 200
+    assert "VANDAL BUSINESS" in response.text
+    assert response.headers["content-security-policy"].split(";")[1].strip() == "script-src 'self' https://cdn.auth0.com"
+    assert response.headers["cache-control"] == "no-store"
+    assert "VANDAL_PUBLIC_CLIENT_ID" not in response.text
