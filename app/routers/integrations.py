@@ -514,7 +514,7 @@ async def search_connected_application_data(
 ):
     """Search bounded mail or file metadata from one authorized company connection."""
     company, _membership = require_company_permission(
-        db=db, user=current_user, company_id=company_id, permission="integration:read"
+        db=db, user=current_user, company_id=company_id, permission="integration:data:read"
     )
     _set_rls_context(db, user_id=current_user.id, company_id=company.id)
     connection = db.scalar(
