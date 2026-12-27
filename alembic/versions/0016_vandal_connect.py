@@ -69,6 +69,9 @@ def upgrade() -> None:
         sa.Column("created_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.func.now()),
         sa.UniqueConstraint("state_hash", name="uq_integration_oauth_transactions_state_hash"),
         sa.CheckConstraint("provider IN ('google', 'microsoft')", name="ck_integration_oauth_transactions_provider"),
+        sa.CheckConstraint("length(state_hash) = 64", name="ck_integration_oauth_transactions_state_hash"),
+        sa.CheckConstraint("expires_at > created_at", name="ck_integration_oauth_transactions_expiry"),
+        sa.CheckConstraint("consumed_at IS NULL OR consumed_at >= created_at", name="ck_integration_oauth_transactions_consumed"),
     )
     op.create_index("ix_integration_oauth_transactions_expiry", "integration_oauth_transactions", ["expires_at"])
 
