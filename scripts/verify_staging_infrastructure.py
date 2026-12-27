@@ -6,16 +6,37 @@ attestation records the owner's console verification; it is not an independent
 provider API check.
 """
 import os
+import re
 import sys
 
 from redis import Redis
 from sqlalchemy import create_engine, text
+from sqlalchemy.exc import OperationalError
 
 from app.security.transport import (
     application_environment,
     validate_database_transport,
     validate_redis_transport,
 )
+
+
+def _safe_database_error(exc: OperationalError) -> str:
+    """Return actionable driver diagnostics without exposing connection secrets."""
+    original = exc.orig
+    detail = str(original)
+    # Defensive redaction in case a driver includes a URI or password in its error.
+    detail = re.sub(
+        r"(?i)(postgres(?:ql)?(?:\+[^:/@]+)?://)[^@\s]+@",
+        r"\1[REDACTED]@",
+        detail,
+    )
+    detail = re.sub(
+        r"(?i)(password\s*[=:]\s*)[^\s,;]+",
+        r"\1[REDACTED]",
+        detail,
+    )
+    sqlstate = getattr(original, "sqlstate", None) or "unavailable"
+    return f"{type(original).__name__}; SQLSTATE={sqlstate}; detail={detail}"
 
 
 def verify_upstash_redis(redis_url: str, durability_attested: str) -> None:
@@ -66,13 +87,17 @@ def main() -> int:
 
     engine = create_engine(parsed, pool_pre_ping=True, connect_args={"connect_timeout": 5})
     try:
-        with engine.connect() as connection:
-            tls = connection.execute(
-                text("SELECT ssl, version, cipher FROM pg_stat_ssl WHERE pid = pg_backend_pid()")
-            ).one()
-            if tls.ssl is not True or tls.version not in {"TLSv1.2", "TLSv1.3"}:
-                raise RuntimeError("PostgreSQL connection did not negotiate verified TLS 1.2+.")
-            print(f"PostgreSQL TLS verified: {tls.version}; cipher={tls.cipher}")
+        try:
+            with engine.connect() as connection:
+                tls = connection.execute(
+                    text("SELECT ssl, version, cipher FROM pg_stat_ssl WHERE pid = pg_backend_pid()")
+                ).one()
+                if tls.ssl is not True or tls.version not in {"TLSv1.2", "TLSv1.3"}:
+                    raise RuntimeError("PostgreSQL connection did not negotiate verified TLS 1.2+.")
+                print(f"PostgreSQL TLS verified: {tls.version}; cipher={tls.cipher}")
+        except OperationalError as exc:
+            print(f"PostgreSQL connection failed: {_safe_database_error(exc)}", file=sys.stderr)
+            raise
     finally:
         engine.dispose()
 
@@ -85,6 +110,9 @@ if __name__ == "__main__":
         raise SystemExit(main())
     except (ValueError, RuntimeError) as exc:
         print(f"Staging validation failed: {exc}", file=sys.stderr)
+        raise SystemExit(1)
+    except OperationalError:
+        # A sanitized driver diagnostic was emitted at the connection boundary.
         raise SystemExit(1)
     except Exception as exc:
         print(f"Staging validation failed: {type(exc).__name__}", file=sys.stderr)
