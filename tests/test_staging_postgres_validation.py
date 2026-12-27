@@ -39,9 +39,12 @@ def test_staging_postgres_uses_system_ca_bundle_and_keeps_verify_full(monkeypatc
             return False
 
         def execute(self, statement):
+            self.statement = str(statement)
             return self
 
         def one(self):
+            if "FROM pg_roles AS r" in self.statement:
+                return SimpleNamespace(has_privileged_role=False, owns_application_tables=False)
             return SimpleNamespace(ssl=True, version="TLSv1.3", cipher="TLS_AES_256_GCM_SHA384")
 
     class FakeEngine:
@@ -65,6 +68,30 @@ def test_staging_postgres_uses_system_ca_bundle_and_keeps_verify_full(monkeypatc
     assert captured["connect_args"]["connect_timeout"] == 5
     assert captured["url"].query["sslmode"] == "verify-full"
     assert captured["disposed"] is True
+
+
+def test_database_runtime_role_rejects_bypassrls_or_privileged_membership():
+    class FakeConnection:
+        def execute(self, statement):
+            return self
+
+        def one(self):
+            return SimpleNamespace(has_privileged_role=True, owns_application_tables=False)
+
+    with pytest.raises(RuntimeError, match="least-privilege runtime role"):
+        validation.verify_database_runtime_role(FakeConnection())
+
+
+def test_database_runtime_role_rejects_application_table_owner():
+    class FakeConnection:
+        def execute(self, statement):
+            return self
+
+        def one(self):
+            return SimpleNamespace(has_privileged_role=False, owns_application_tables=True)
+
+    with pytest.raises(RuntimeError, match="least-privilege runtime role"):
+        validation.verify_database_runtime_role(FakeConnection())
 
 
 def test_database_error_diagnostic_does_not_expose_plain_password_assignment():
