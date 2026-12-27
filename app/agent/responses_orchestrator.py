@@ -70,7 +70,7 @@ def run_with_read_tools(
         "instructions": instructions,
         "input": request_input,
         "tools": tools,
-        "tool_choice": "auto",
+        "tool_choice": "required",
         "parallel_tool_calls": False,
         "store": False,
     }
@@ -118,6 +118,7 @@ def run_with_read_tools(
 
             request_input.extend(tool_outputs)
             request_args["input"] = request_input
+            request_args["tool_choice"] = "auto"
             response = client.responses.create(**request_args)
 
     except ToolBrokerError:
