@@ -131,6 +131,8 @@ def _provider_config(provider: str) -> ProviderConfig:
 
 
 def _set_rls_context(db: Session, *, user_id: UUID | None = None, company_id: UUID | None = None, state_hash: str | None = None) -> None:
+    if db.get_bind().dialect.name != "postgresql":
+        return
     values = {
         "app.user_id": str(user_id) if user_id else "",
         "app.company_id": str(company_id) if company_id else "",
