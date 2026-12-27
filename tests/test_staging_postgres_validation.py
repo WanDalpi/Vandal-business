@@ -63,7 +63,7 @@ def test_staging_postgres_uses_system_ca_bundle_and_keeps_verify_full(monkeypatc
 
     assert captured["connect_args"]["sslrootcert"] == "/etc/ssl/certs/ca-certificates.crt"
     assert captured["connect_args"]["connect_timeout"] == 5
-    assert "sslmode=verify-full" in captured["url"]
+    assert captured["url"].query["sslmode"] == "verify-full"
     assert captured["disposed"] is True
 
 
