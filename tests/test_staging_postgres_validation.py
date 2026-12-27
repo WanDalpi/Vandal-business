@@ -28,8 +28,9 @@ def test_staging_postgres_uses_system_ca_bundle_and_keeps_verify_full(monkeypatc
         "DATABASE_URL",
         "postgresql+psycopg://user:secret@db.example.test/app?sslmode=verify-full",
     )
+    monkeypatch.setenv("MIGRATION_DATABASE_URL", "postgresql+psycopg://migrator:secret@db.example.test/app?sslmode=verify-full")
     monkeypatch.setenv("REDIS_URL", "rediss://cache.example.test:6379/0")
-    captured = {}
+    captured = {"engines": []}
 
     class FakeConnection:
         def __enter__(self):
@@ -45,6 +46,14 @@ def test_staging_postgres_uses_system_ca_bundle_and_keeps_verify_full(monkeypatc
         def one(self):
             if "FROM pg_roles AS r" in self.statement:
                 return SimpleNamespace(has_privileged_role=False, owns_application_tables=False)
+            if "FROM pg_roles r" in self.statement:
+                return SimpleNamespace(
+                    role_name="vandal_migrator",
+                    has_privileged_attributes=False,
+                    inherits_privileged_role=False,
+                    has_schema_usage=True,
+                    has_schema_create=True,
+                )
             return SimpleNamespace(ssl=True, version="TLSv1.3", cipher="TLS_AES_256_GCM_SHA384")
 
     class FakeEngine:
@@ -52,11 +61,10 @@ def test_staging_postgres_uses_system_ca_bundle_and_keeps_verify_full(monkeypatc
             return FakeConnection()
 
         def dispose(self):
-            captured["disposed"] = True
+            captured["disposed_count"] = captured.get("disposed_count", 0) + 1
 
     def fake_create_engine(url, **kwargs):
-        captured["url"] = url
-        captured.update(kwargs)
+        captured["engines"].append({"url": url, **kwargs})
         return FakeEngine()
 
     monkeypatch.setattr(validation, "create_engine", fake_create_engine)
@@ -64,10 +72,14 @@ def test_staging_postgres_uses_system_ca_bundle_and_keeps_verify_full(monkeypatc
 
     assert validation.main() == 0
 
-    assert captured["connect_args"]["sslrootcert"] == "/etc/ssl/certs/ca-certificates.crt"
-    assert captured["connect_args"]["connect_timeout"] == 5
-    assert captured["url"].query["sslmode"] == "verify-full"
-    assert captured["disposed"] is True
+    assert len(captured["engines"]) == 2
+    assert all(
+        engine["connect_args"]["sslrootcert"] == "/etc/ssl/certs/ca-certificates.crt"
+        for engine in captured["engines"]
+    )
+    assert all(engine["connect_args"]["connect_timeout"] == 5 for engine in captured["engines"])
+    assert all(engine["url"].query["sslmode"] == "verify-full" for engine in captured["engines"])
+    assert captured["disposed_count"] == 2
 
 
 def test_database_runtime_role_rejects_bypassrls_or_privileged_membership():
