@@ -364,6 +364,6 @@ def test_company_selector_returns_only_current_users_active_memberships(connecte
     assert response.status_code == 200
     assert response.json() == [{
         "id": str(company_id),
-        "name": "Example GmbH",
+        "name": "Read Search GmbH",
         "role": "owner",
     }]
