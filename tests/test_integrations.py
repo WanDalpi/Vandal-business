@@ -23,6 +23,7 @@ from app.db.models import (
 from app.db.session import get_db
 from app.main import app
 from app.routers import integrations
+from app.security.authorization import ROLE_PERMISSIONS
 from app.security.integration_crypto import (
     IntegrationEncryptionUnavailable,
     decrypt_secret,
@@ -213,3 +214,11 @@ def test_disconnect_deletes_local_credentials(integration_app):
     assert client.get(f"/api/companies/{company_id}/integrations").json()[0]["status"] == "disconnected"
     with factory() as db:
         assert db.get(IntegrationCredential, __import__("uuid").UUID(connection["id"])) is None
+
+
+
+def test_only_company_owners_and_admins_can_manage_integrations():
+    assert "integration:manage" in ROLE_PERMISSIONS["owner"]
+    assert "integration:manage" in ROLE_PERMISSIONS["admin"]
+    assert "integration:manage" not in ROLE_PERMISSIONS["employee"]
+    assert "integration:read" in ROLE_PERMISSIONS["employee"]
