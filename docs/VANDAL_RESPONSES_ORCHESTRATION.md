@@ -14,6 +14,7 @@
 
 - The orchestrator uses `store=false` for Responses API calls.
 - It manually replays output items and matching `function_call_output` items instead of relying on server-side stored response state.
+- The first model response is required to call a connected-app tool; later rounds may return a final answer.
 - Parallel tool calls are disabled.
 - The tool loop is limited to three rounds and the broker enforces its own per-request call budget.
 - Tool errors are converted to generic orchestration errors; credentials and provider error bodies are never sent to the model.
