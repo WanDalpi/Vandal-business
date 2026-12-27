@@ -39,6 +39,7 @@ from app.routers.knowledge import router as knowledge_router
 from app.routers.conversations import router as conversations_router
 from app.routers.memory import router as memory_router
 from app.routers.decision import router as decision_router
+from app.routers.integrations import router as integrations_router
 from app.services.conversation_history import conversation_retention_days
 from app.schemas.knowledge import KnowledgeSearchHit
 from app.schemas.decision import DecisionKnowledgeSource, DecisionMemoryFact, DecisionQualityReview
@@ -77,6 +78,7 @@ app.include_router(knowledge_router)
 app.include_router(conversations_router)
 app.include_router(memory_router)
 app.include_router(decision_router)
+app.include_router(integrations_router)
 
 
 class DraftReplyRequest(BaseModel):

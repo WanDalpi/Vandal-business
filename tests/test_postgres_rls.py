@@ -7,7 +7,7 @@ from sqlalchemy import create_engine, func, select, text, update, delete
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 
-from app.db.models import AuditEvent, BusinessMemoryFact, Company, ConversationMessage, ConversationSummary, ConversationThread, DecisionRun, Invitation, KnowledgeChunk, KnowledgeDocument, KnowledgeDocumentFile, KnowledgeDocumentVersion, Membership, OperatorAuditEvent, User
+from app.db.models import IntegrationConnection, IntegrationCredential, IntegrationOAuthTransaction, AuditEvent, BusinessMemoryFact, Company, ConversationMessage, ConversationSummary, ConversationThread, DecisionRun, Invitation, KnowledgeChunk, KnowledgeDocument, KnowledgeDocumentFile, KnowledgeDocumentVersion, Membership, OperatorAuditEvent, User
 
 
 ADMIN_URL = os.getenv("PG_ADMIN_URL", "").strip()
@@ -1881,6 +1881,151 @@ def test_decision_runs_are_tenant_isolated_and_employee_creator_scoped(tenant_re
     finally:
         with Session(admin_engine) as db:
             db.execute(delete(DecisionRun).where(DecisionRun.id.in_([run_a, run_a_employee, run_b, run_new, run_foreign])))
+            db.commit()
+        admin_engine.dispose()
+        app_engine.dispose()
+
+
+
+def test_vandal_connect_credentials_and_oauth_transactions_are_rls_protected(tenant_records):
+    admin_engine = create_engine(ADMIN_URL)
+    app_engine = create_engine(APP_URL)
+    now = datetime.now(timezone.utc)
+    connection_a_id = uuid.uuid4()
+    connection_b_id = uuid.uuid4()
+    transaction_id = uuid.uuid4()
+    state_hash = "f" * 64
+    with Session(admin_engine) as db:
+        db.add_all([
+            IntegrationConnection(
+                id=connection_a_id, company_id=tenant_records["company_a"], provider="google",
+                provider_account_id="google-account-a", display_name="a@example.test",
+                granted_scopes=["gmail.readonly"], status="connected",
+                authorized_by_user_id=tenant_records["user_a"], created_at=now, updated_at=now,
+            ),
+            IntegrationConnection(
+                id=connection_b_id, company_id=tenant_records["company_b"], provider="microsoft",
+                provider_account_id="microsoft-account-b", display_name="b@example.test",
+                granted_scopes=["Mail.Read"], status="connected",
+                authorized_by_user_id=tenant_records["user_b"], created_at=now, updated_at=now,
+            ),
+        ])
+        db.flush()
+        db.add_all([
+            IntegrationCredential(
+                connection_id=connection_a_id, company_id=tenant_records["company_a"],
+                encrypted_access_token=b"ciphertext-a", encrypted_refresh_token=b"refresh-ciphertext-a",
+                token_expires_at=now + timedelta(hours=1), key_version="v1", updated_at=now,
+            ),
+            IntegrationCredential(
+                connection_id=connection_b_id, company_id=tenant_records["company_b"],
+                encrypted_access_token=b"ciphertext-b", encrypted_refresh_token=b"refresh-ciphertext-b",
+                token_expires_at=now + timedelta(hours=1), key_version="v1", updated_at=now,
+            ),
+            IntegrationOAuthTransaction(
+                id=transaction_id, state_hash=state_hash,
+                company_id=tenant_records["company_a"], user_id=tenant_records["user_a"],
+                provider="google", encrypted_code_verifier=b"encrypted-verifier",
+                redirect_uri="https://vandal.example/api/integrations/google/callback",
+                created_at=now, expires_at=now + timedelta(minutes=10),
+            ),
+        ])
+        db.commit()
+
+    try:
+        # Owner can read only their own company's encrypted credential row.
+        with Session(app_engine) as db:
+            _set_context(db, user_id=tenant_records["user_a"], company_id=tenant_records["company_a"])
+            credentials = db.scalars(select(IntegrationCredential)).all()
+            assert [item.connection_id for item in credentials] == [connection_a_id]
+            visible_connections = db.scalars(select(IntegrationConnection)).all()
+            assert [item.id for item in visible_connections] == [connection_a_id]
+            db.rollback()
+
+        # Employee can see the connection status but cannot read credential rows.
+        with Session(app_engine) as db:
+            _set_context(db, user_id=tenant_records["coworker"], company_id=tenant_records["company_a"])
+            assert db.scalars(select(IntegrationConnection)).all()[0].id == connection_a_id
+            assert db.scalars(select(IntegrationCredential)).all() == []
+            db.rollback()
+
+        # Another tenant cannot read either connection or credentials.
+        with Session(app_engine) as db:
+            _set_context(db, user_id=tenant_records["user_b"], company_id=tenant_records["company_b"])
+            credentials = db.scalars(select(IntegrationCredential)).all()
+            assert [item.connection_id for item in credentials] == [connection_b_id]
+            assert db.scalars(
+                select(IntegrationCredential).where(IntegrationCredential.connection_id == connection_a_id)
+            ).all() == []
+            db.rollback()
+
+        # The OAuth callback can claim only the exact, unconsumed state hash.
+        with Session(app_engine) as db:
+            assert db.scalars(select(IntegrationOAuthTransaction)).all() == []
+            db.execute(select(func.set_config("app.integration_oauth_state_hash", state_hash, True)))
+            transaction = db.scalar(
+                select(IntegrationOAuthTransaction).where(
+                    IntegrationOAuthTransaction.id == transaction_id
+                )
+            )
+            assert transaction is not None
+            db.rollback()
+
+        # The app role cannot rewrite the state hash itself.
+        with Session(app_engine) as db:
+            db.execute(select(func.set_config("app.integration_oauth_state_hash", state_hash, True)))
+            with pytest.raises(DBAPIError):
+                db.execute(
+                    update(IntegrationOAuthTransaction)
+                    .where(IntegrationOAuthTransaction.id == transaction_id)
+                    .values(state_hash="e" * 64)
+                )
+            db.rollback()
+
+        # It can consume the exact selected state once, but cannot replay it.
+        with Session(app_engine) as db:
+            db.execute(select(func.set_config("app.integration_oauth_state_hash", state_hash, True)))
+            configured_state = db.scalar(
+                select(func.current_setting("app.integration_oauth_state_hash", True))
+            )
+            assert configured_state == state_hash
+            policy_check = db.scalar(
+                text("""
+                    SELECT with_check FROM pg_policies
+                    WHERE schemaname = 'public'
+                      AND tablename = 'integration_oauth_transactions'
+                      AND policyname = 'integration_oauth_transactions_update_callback'
+                """)
+            )
+            assert policy_check and "consumed_at IS NOT NULL" in policy_check
+            transaction = db.scalar(
+                select(IntegrationOAuthTransaction).where(
+                    IntegrationOAuthTransaction.id == transaction_id
+                )
+            )
+            assert transaction is not None and transaction.consumed_at is None
+            transaction.consumed_at = datetime.now(timezone.utc)
+            db.commit()
+
+        with Session(app_engine) as db:
+            db.execute(select(func.set_config("app.integration_oauth_state_hash", state_hash, True)))
+            assert db.scalars(
+                select(IntegrationOAuthTransaction).where(
+                    IntegrationOAuthTransaction.consumed_at.is_(None)
+                )
+            ).all() == []
+            db.rollback()
+    finally:
+        with Session(admin_engine) as db:
+            db.execute(IntegrationCredential.__table__.delete().where(
+                IntegrationCredential.connection_id.in_([connection_a_id, connection_b_id])
+            ))
+            db.execute(IntegrationOAuthTransaction.__table__.delete().where(
+                IntegrationOAuthTransaction.id == transaction_id
+            ))
+            db.execute(IntegrationConnection.__table__.delete().where(
+                IntegrationConnection.id.in_([connection_a_id, connection_b_id])
+            ))
             db.commit()
         admin_engine.dispose()
         app_engine.dispose()
