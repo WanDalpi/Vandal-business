@@ -367,3 +367,34 @@ def test_company_selector_returns_only_current_users_active_memberships(connecte
         "name": "Read Search GmbH",
         "role": "owner",
     }]
+
+
+def test_ui_oauth_start_returns_json_url_and_http_only_state_cookie(connected_app, monkeypatch):
+    client, company_id, _connection_id, _factory = connected_app
+    monkeypatch.setenv("RATE_LIMIT_ENABLED", "false")
+
+    response = client.post(
+        f"/api/companies/{company_id}/integrations/google/authorize-url"
+    )
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["provider"] == "google"
+    assert payload["authorization_url"].startswith("https://accounts.google.com/o/oauth2/v2/auth?")
+    cookie = response.headers.get("set-cookie", "")
+    assert "vandal_oauth_state=" in cookie
+    assert "HttpOnly" in cookie
+    assert "SameSite=lax" in cookie
+    assert "client-secret" not in response.text
+
+
+def test_vandal_web_app_shell_is_same_origin_and_has_csp(connected_app):
+    client, _company_id, _connection_id, _factory = connected_app
+
+    response = client.get("/app")
+
+    assert response.status_code == 200
+    assert "VANDAL BUSINESS" in response.text
+    assert "cdn.auth0.com" in response.headers["content-security-policy"]
+    assert response.headers["cache-control"] == "no-store"
+    assert "VANDAL_PUBLIC_CLIENT_ID" not in response.text
