@@ -382,9 +382,9 @@ def test_ui_oauth_start_returns_json_url_and_http_only_state_cookie(connected_ap
     assert payload["provider"] == "google"
     assert payload["authorization_url"].startswith("https://accounts.google.com/o/oauth2/v2/auth?")
     cookie = response.headers.get("set-cookie", "")
-    assert "vandal_oauth_state=" in cookie
-    assert "HttpOnly" in cookie
-    assert "SameSite=lax" in cookie
+    assert "vandal_integration_oauth=" in cookie
+    assert "httponly" in cookie.lower()
+    assert "samesite=lax" in cookie.lower()
     assert "client-secret" not in response.text
 
 
