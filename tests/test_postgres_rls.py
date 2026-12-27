@@ -1969,6 +1969,18 @@ def test_vandal_connect_credentials_and_oauth_transactions_are_rls_protected(ten
                 )
             )
             assert transaction is not None
+            with pytest.raises(DBAPIError):
+                with db.begin_nested():
+                    db.execute(
+                        update(IntegrationOAuthTransaction)
+                        .where(IntegrationOAuthTransaction.id == transaction_id)
+                        .values(state_hash="e" * 64)
+                    )
+            transaction = db.scalar(
+                select(IntegrationOAuthTransaction).where(
+                    IntegrationOAuthTransaction.id == transaction_id
+                )
+            )
             transaction.consumed_at = datetime.now(timezone.utc)
             db.commit()
 
