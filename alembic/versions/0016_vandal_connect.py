@@ -199,7 +199,8 @@ def upgrade() -> None:
             IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'vandal_app') THEN
                 GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.integration_connections TO vandal_app;
                 GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.integration_credentials TO vandal_app;
-                GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.integration_oauth_transactions TO vandal_app;
+                GRANT SELECT, INSERT ON TABLE public.integration_oauth_transactions TO vandal_app;
+                GRANT UPDATE (consumed_at) ON TABLE public.integration_oauth_transactions TO vandal_app;
             END IF;
         END
         $grant$
