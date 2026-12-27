@@ -1969,21 +1969,28 @@ def test_vandal_connect_credentials_and_oauth_transactions_are_rls_protected(ten
                 )
             )
             assert transaction is not None
+            db.rollback()
+
+        # The app role cannot rewrite the state hash itself.
+        with Session(app_engine) as db:
+            db.execute(select(func.set_config("app.integration_oauth_state_hash", state_hash, True)))
             with pytest.raises(DBAPIError):
-                with db.begin_nested():
-                    db.execute(
-                        update(IntegrationOAuthTransaction)
-                        .where(IntegrationOAuthTransaction.id == transaction_id)
-                        .values(state_hash="e" * 64)
-                    )
-            # Reassert the callback GUC after rolling back the deliberately
-            # denied column-level update inside the savepoint.
+                db.execute(
+                    update(IntegrationOAuthTransaction)
+                    .where(IntegrationOAuthTransaction.id == transaction_id)
+                    .values(state_hash="e" * 64)
+                )
+            db.rollback()
+
+        # It can consume the exact selected state once, but cannot replay it.
+        with Session(app_engine) as db:
             db.execute(select(func.set_config("app.integration_oauth_state_hash", state_hash, True)))
             transaction = db.scalar(
                 select(IntegrationOAuthTransaction).where(
                     IntegrationOAuthTransaction.id == transaction_id
                 )
             )
+            assert transaction is not None
             transaction.consumed_at = datetime.now(timezone.utc)
             db.commit()
 
