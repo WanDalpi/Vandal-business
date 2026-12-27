@@ -20,6 +20,7 @@ from app.db.models import (
 from app.db.session import get_db
 from app.main import app
 from app.routers import agent as agent_module
+from app.agent.company_tools import create_company_tool_broker
 from app.agent.responses_orchestrator import AgentToolRunResult
 from app.agent.tool_broker import ToolBroker
 from app.routers import integrations
@@ -305,3 +306,29 @@ def test_connected_agent_requires_at_least_one_supported_tool(connected_app, mon
         json={"question": "Search my mail."},
     )
     assert response.status_code == 409
+
+
+def test_company_tool_broker_withholds_ambiguous_provider_accounts(connected_app):
+    _client, company_id, _connection_id, factory = connected_app
+    with factory() as db:
+        user = db.scalar(select(User))
+        broker = create_company_tool_broker(db=db, current_user=user, company_id=company_id)
+        assert [tool["name"] for tool in broker.definitions] == ["search_google_mail"]
+
+        db.add(
+            IntegrationConnection(
+                company_id=company_id,
+                provider="google",
+                provider_account_id="google-account-2",
+                display_name="second@example.test",
+                granted_scopes=["https://www.googleapis.com/auth/gmail.readonly"],
+                status="connected",
+                authorized_by_user_id=user.id,
+            )
+        )
+        db.commit()
+
+    with factory() as db:
+        user = db.scalar(select(User))
+        broker = create_company_tool_broker(db=db, current_user=user, company_id=company_id)
+        assert broker.definitions == []
