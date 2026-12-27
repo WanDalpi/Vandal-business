@@ -306,14 +306,18 @@
       elements.askError.textContent = error.message || "VANDAL konnte die verbundenen Apps nicht durchsuchen.";
     } finally {
       elements.askButton.disabled = false;
-      elements.askButton.innerHTML = 'VANDAL fragen <span aria-hidden="true">→</span>';
+      elements.askButton.textContent = "VANDAL fragen →";
     }
   }
 
   async function loadDashboard() {
     await loadCompanies();
-    await loadIntegrations();
     showDashboard();
+    try {
+      await loadIntegrations();
+    } catch (error) {
+      elements.integrationError.textContent = error.message || "Verbindungen konnten nicht geladen werden.";
+    }
     const params = new URLSearchParams(window.location.search);
     const connected = params.get("connected");
     if (connected) {
@@ -355,6 +359,7 @@
         window.history.replaceState({}, document.title, connected ? `/app?connected=${encodeURIComponent(connected)}` : "/app");
       }
 
+      elements.loginButton.disabled = false;
       if (await state.auth.isAuthenticated()) {
         await loadDashboard();
       } else {
