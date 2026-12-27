@@ -1,4 +1,6 @@
 from contextlib import asynccontextmanager
+from pathlib import Path
+from urllib.parse import urlparse
 import os
 import hashlib
 import secrets
@@ -6,6 +8,8 @@ from datetime import datetime, timedelta, timezone
 from uuid import UUID, uuid4
 
 from fastapi import Depends, FastAPI, HTTPException, Query, Request, status
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
@@ -41,6 +45,7 @@ from app.routers.memory import router as memory_router
 from app.routers.decision import router as decision_router
 from app.routers.integrations import router as integrations_router
 from app.routers.agent import router as agent_router
+from app.routers.profile import router as profile_router
 from app.services.conversation_history import conversation_retention_days
 from app.schemas.knowledge import KnowledgeSearchHit
 from app.schemas.decision import DecisionKnowledgeSource, DecisionMemoryFact, DecisionQualityReview
@@ -81,6 +86,37 @@ app.include_router(memory_router)
 app.include_router(decision_router)
 app.include_router(integrations_router)
 app.include_router(agent_router)
+app.include_router(profile_router)
+
+STATIC_DIR = Path(__file__).resolve().parent / "static"
+app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
+
+
+@app.get("/app", include_in_schema=False)
+def serve_vandal_app():
+    issuer = os.getenv("OIDC_ISSUER", "").strip()
+    auth_host = urlparse(issuer).netloc
+    auth_origin = f"https://{auth_host}" if auth_host else "'none'"
+    csp = (
+        "default-src 'self'; "
+        "script-src 'self' https://cdn.auth0.com; "
+        "style-src 'self'; "
+        "img-src 'self' data:; "
+        f"connect-src 'self' {auth_origin}; "
+        f"frame-src {auth_origin}; "
+        f"form-action 'self' {auth_origin}; "
+        "base-uri 'self'; frame-ancestors 'none'; object-src 'none'"
+    )
+    return FileResponse(
+        STATIC_DIR / "index.html",
+        headers={
+            "Cache-Control": "no-store",
+            "Content-Security-Policy": csp,
+            "X-Content-Type-Options": "nosniff",
+            "Referrer-Policy": "no-referrer",
+        },
+    )
+
 
 
 class DraftReplyRequest(BaseModel):
