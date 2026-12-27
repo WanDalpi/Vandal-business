@@ -18,8 +18,8 @@ from app.db.models import (
     User,
 )
 from app.db.session import get_db
-import app.main as main_module
 from app.main import app
+from app.routers import agent as agent_module
 from app.agent.responses_orchestrator import AgentToolRunResult
 from app.agent.tool_broker import ToolBroker
 from app.routers import integrations
@@ -223,9 +223,9 @@ def test_connected_agent_uses_read_tools_and_returns_source_metadata(connected_a
         return {"items": []}
 
     broker = ToolBroker(capabilities={("google", "mail")}, executor=executor)
-    monkeypatch.setattr(main_module, "create_company_tool_broker", lambda **_kwargs: broker)
+    monkeypatch.setattr(agent_module, "create_company_tool_broker", lambda **_kwargs: broker)
     monkeypatch.setattr(
-        main_module,
+        agent_module,
         "run_with_read_tools",
         lambda **_kwargs: AgentToolRunResult(
             output_text="Znalazłem fakturę od Example GmbH.",
@@ -245,7 +245,7 @@ def test_connected_agent_uses_read_tools_and_returns_source_metadata(connected_a
             tool_call_count=1,
         ),
     )
-    monkeypatch.setattr(main_module, "OpenAI", lambda **_kwargs: object())
+    monkeypatch.setattr(agent_module, "OpenAI", lambda **_kwargs: object())
 
     response = client.post(
         f"/api/companies/{company_id}/agent/ask",
