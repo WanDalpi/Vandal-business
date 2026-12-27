@@ -119,7 +119,7 @@ def _provider_config(provider: str) -> ProviderConfig:
     expected_path = f"/api/integrations/{provider}/callback"
     if (
         parsed.scheme != "https" and os.getenv("APP_ENV", "production").lower() not in {"development", "test"}
-    ) or not parsed.netloc or parsed.path != expected_path or parsed.query or parsed.fragment:
+    ) or not parsed.netloc or parsed.username or parsed.password or parsed.path != expected_path or parsed.query or parsed.fragment:
         raise HTTPException(status_code=503, detail="This integration is not configured yet.")
     return ProviderConfig(
         client_id=client_id,
@@ -169,12 +169,11 @@ def integration_catalog(
     require_company_permission(db=db, user=current_user, company_id=company_id, permission="integration:read")
     result = []
     for provider, spec in PROVIDERS.items():
-        configured = bool(
-            os.getenv(str(spec["client_id_env"]), "").strip()
-            and os.getenv(str(spec["client_secret_env"]), "").strip()
-            and os.getenv(str(spec["redirect_env"]), "").strip()
-            and encryption_is_configured()
-        )
+        try:
+            _provider_config(provider)
+            configured = True
+        except HTTPException:
+            configured = False
         result.append(
             IntegrationCatalogItem(
                 provider=provider,
@@ -255,6 +254,7 @@ def begin_integration_authorization(
     response = RedirectResponse(
         url=f"{config.authorization_endpoint}?{urlencode(params)}",
         status_code=status.HTTP_303_SEE_OTHER,
+        headers={"Cache-Control": "no-store", "Pragma": "no-cache"},
     )
     response.set_cookie(
         OAUTH_COOKIE,
@@ -333,6 +333,8 @@ async def complete_integration_authorization(
             )
             token_response.raise_for_status()
             token_data = token_response.json()
+            if not isinstance(token_data, dict):
+                raise ValueError("Invalid provider token response.")
             access_token = token_data.get("access_token")
             refresh_token = token_data.get("refresh_token")
             expires_in = token_data.get("expires_in")
@@ -348,6 +350,8 @@ async def complete_integration_authorization(
             )
             profile_response.raise_for_status()
             profile = profile_response.json()
+            if not isinstance(profile, dict):
+                raise ValueError("Invalid provider profile response.")
     except (httpx.HTTPError, ValueError, TypeError):
         raise HTTPException(
             status_code=502,
