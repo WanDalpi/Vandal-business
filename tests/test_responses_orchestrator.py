@@ -59,6 +59,8 @@ def test_responses_tool_loop_replays_items_without_server_storage():
     assert client.responses.calls[0]["store"] is False
     assert client.responses.calls[1]["store"] is False
     assert client.responses.calls[0]["parallel_tool_calls"] is False
+    assert client.responses.calls[0]["tool_choice"] == "required"
+    assert client.responses.calls[1]["tool_choice"] == "auto"
     assert client.responses.calls[1]["input"][1]["type"] == "function_call"
     tool_output = client.responses.calls[1]["input"][2]
     assert tool_output["type"] == "function_call_output"

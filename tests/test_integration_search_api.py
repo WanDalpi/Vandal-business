@@ -19,6 +19,10 @@ from app.db.models import (
 )
 from app.db.session import get_db
 from app.main import app
+from app.routers import agent as agent_module
+from app.agent.company_tools import create_company_tool_broker
+from app.agent.responses_orchestrator import AgentToolRunResult
+from app.agent.tool_broker import ToolBroker
 from app.routers import integrations
 from app.security.integration_crypto import decrypt_secret, encrypt_secret
 
@@ -210,3 +214,123 @@ def test_employee_cannot_search_company_connected_data(connected_app):
         params={"kind": "mail", "q": "invoice"},
     )
     assert response.status_code == 403
+
+
+def test_connected_agent_uses_read_tools_and_returns_source_metadata(connected_app, monkeypatch):
+    client, company_id, _connection_id, factory = connected_app
+    monkeypatch.setenv("RATE_LIMIT_ENABLED", "false")
+    monkeypatch.setenv("OPENAI_API_KEY", "test-key")
+
+    async def executor(_invocation):
+        return {"items": []}
+
+    broker = ToolBroker(capabilities={("google", "mail")}, executor=executor)
+    monkeypatch.setattr(agent_module, "create_company_tool_broker", lambda **_kwargs: broker)
+    monkeypatch.setattr(
+        agent_module,
+        "run_with_read_tools",
+        lambda **_kwargs: AgentToolRunResult(
+            output_text="Znalazłem fakturę od Example GmbH.",
+            tool_results=(
+                {
+                    "provider": "google",
+                    "kind": "mail",
+                    "items": [{
+                        "id": "message-1",
+                        "subject": "Invoice Example GmbH",
+                        "date": "2026-12-27",
+                        "snippet": "Private message preview",
+                        "web_url": "https://mail.example.test/message-1",
+                    }],
+                },
+            ),
+            tool_call_count=1,
+        ),
+    )
+    monkeypatch.setattr(agent_module, "OpenAI", lambda **_kwargs: object())
+
+    response = client.post(
+        f"/api/companies/{company_id}/agent/ask",
+        json={"question": "Znajdź ostatnią fakturę."},
+    )
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["answer"] == "Znalazłem fakturę od Example GmbH."
+    assert payload["tool_call_count"] == 1
+    assert payload["requires_human_review"] is True
+    assert payload["sources"] == [{
+        "provider": "google",
+        "kind": "mail",
+        "id": "message-1",
+        "label": "Invoice Example GmbH",
+        "date": "2026-12-27",
+        "web_url": "https://mail.example.test/message-1",
+    }]
+    with factory() as db:
+        event = db.scalar(
+            select(AuditEvent).where(AuditEvent.event_type == "agent.connected_data_answered")
+        )
+        assert event is not None
+        assert event.details == {
+            "tool_call_count": 1,
+            "source_count": 1,
+            "providers": ["google"],
+        }
+        assert "Private message preview" not in str(event.details)
+
+
+def test_connected_agent_denies_employee_access(connected_app, monkeypatch):
+    client, company_id, _connection_id, factory = connected_app
+    monkeypatch.setenv("RATE_LIMIT_ENABLED", "false")
+    with factory() as db:
+        membership = db.scalar(select(Membership).where(Membership.company_id == company_id))
+        membership.role = "employee"
+        db.commit()
+
+    response = client.post(
+        f"/api/companies/{company_id}/agent/ask",
+        json={"question": "Search the mailbox."},
+    )
+    assert response.status_code == 403
+
+
+def test_connected_agent_requires_at_least_one_supported_tool(connected_app, monkeypatch):
+    client, company_id, _connection_id, _factory = connected_app
+    monkeypatch.setenv("RATE_LIMIT_ENABLED", "false")
+    monkeypatch.setenv("OPENAI_API_KEY", "test-key")
+    broker = ToolBroker(capabilities=set(), executor=lambda _call: None)
+    monkeypatch.setattr(agent_module, "create_company_tool_broker", lambda **_kwargs: broker)
+    monkeypatch.setattr(agent_module, "OpenAI", lambda **_kwargs: object())
+
+    response = client.post(
+        f"/api/companies/{company_id}/agent/ask",
+        json={"question": "Search my mail."},
+    )
+    assert response.status_code == 409
+
+
+def test_company_tool_broker_withholds_ambiguous_provider_accounts(connected_app):
+    _client, company_id, _connection_id, factory = connected_app
+    with factory() as db:
+        user = db.scalar(select(User))
+        broker = create_company_tool_broker(db=db, current_user=user, company_id=company_id)
+        assert [tool["name"] for tool in broker.definitions] == ["search_google_mail"]
+
+        db.add(
+            IntegrationConnection(
+                company_id=company_id,
+                provider="google",
+                provider_account_id="google-account-2",
+                display_name="second@example.test",
+                granted_scopes=["https://www.googleapis.com/auth/gmail.readonly"],
+                status="connected",
+                authorized_by_user_id=user.id,
+            )
+        )
+        db.commit()
+
+    with factory() as db:
+        user = db.scalar(select(User))
+        broker = create_company_tool_broker(db=db, current_user=user, company_id=company_id)
+        assert broker.definitions == []
