@@ -179,7 +179,7 @@ def upgrade() -> None:
         CREATE POLICY integration_oauth_transactions_select_callback
         ON public.integration_oauth_transactions FOR SELECT USING (
             state_hash = current_setting('app.integration_oauth_state_hash', true)
-            AND consumed_at IS NULL AND expires_at > now()
+            AND expires_at > now()
         )
     """)
     op.execute("""
