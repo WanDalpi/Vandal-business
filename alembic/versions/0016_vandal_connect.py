@@ -188,8 +188,7 @@ def upgrade() -> None:
             state_hash = current_setting('app.integration_oauth_state_hash', true)
             AND consumed_at IS NULL AND expires_at > now()
         ) WITH CHECK (
-            state_hash = current_setting('app.integration_oauth_state_hash', true)
-            AND consumed_at IS NOT NULL
+            consumed_at IS NOT NULL
         )
     """)
 
