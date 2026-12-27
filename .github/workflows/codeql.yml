@@ -19,7 +19,7 @@ concurrency:
 
 jobs:
   analyze:
-    name: Analyze Python
+    name: Analyze Python and JavaScript
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -29,13 +29,12 @@ jobs:
       - name: Initialize CodeQL
         uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         with:
-          languages: python
+          languages: python, javascript-typescript
           queries: security-extended
 
       - name: Perform CodeQL analysis
         uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         with:
-          category: "/language:python"
           output: results
           upload: false
 
@@ -47,31 +46,41 @@ jobs:
           import json
           from pathlib import Path
 
-          report = Path("results/python.sarif")
-          if not report.exists():
-              print("CodeQL SARIF report not present after analysis.")
+          reports = sorted(Path("results").glob("*.sarif"))
+          if not reports:
+              print("CodeQL SARIF reports not present after analysis.")
               raise SystemExit(0)
-          data = json.loads(report.read_text(encoding="utf-8"))
-          count = 0
-          for run in data.get("runs", []):
-              rules = {
-                  rule.get("id"): rule.get("name", rule.get("id", "unknown"))
-                  for rule in run.get("tool", {}).get("driver", {}).get("rules", [])
-              }
-              for finding in run.get("results", []):
-                  count += 1
-                  location = (finding.get("locations") or [{}])[0].get("physicalLocation", {})
-                  artifact = location.get("artifactLocation", {}).get("uri", "unknown")
-                  line = location.get("region", {}).get("startLine", "?")
-                  rule_id = finding.get("ruleId", "unknown")
-                  level = finding.get("level", "unknown")
-                  message = finding.get("message", {}).get("text", "").splitlines()[0][:240]
-                  print(f"{level} | {rule_id} | {rules.get(rule_id, rule_id)} | {artifact}:{line} | {message}")
-          print(f"CodeQL findings in this SARIF: {count}")
+          total = 0
+          for report in reports:
+              data = json.loads(report.read_text(encoding="utf-8"))
+              count = 0
+              for run in data.get("runs", []):
+                  rules = {
+                      rule.get("id"): rule.get("name", rule.get("id", "unknown"))
+                      for rule in run.get("tool", {}).get("driver", {}).get("rules", [])
+                  }
+                  for finding in run.get("results", []):
+                      count += 1
+                      location = (finding.get("locations") or [{}])[0].get("physicalLocation", {})
+                      artifact = location.get("artifactLocation", {}).get("uri", "unknown")
+                      line = location.get("region", {}).get("startLine", "?")
+                      rule_id = finding.get("ruleId", "unknown")
+                      level = finding.get("level", "unknown")
+                      message = finding.get("message", {}).get("text", "").splitlines()[0][:240]
+                      print(f"{report.name} | {level} | {rule_id} | {rules.get(rule_id, rule_id)} | {artifact}:{line} | {message}")
+              total += count
+              print(f"{report.name}: {count} finding(s)")
+          print(f"CodeQL findings in all SARIF reports: {total}")
           PY
 
-      - name: Upload CodeQL results
+      - name: Upload Python CodeQL results
         uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         with:
           sarif_file: results/python.sarif
           category: "/language:python"
+
+      - name: Upload JavaScript CodeQL results
+        uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          sarif_file: results/javascript-typescript.sarif
+          category: "/language:javascript-typescript"
