@@ -134,7 +134,9 @@ def verify_migration_database(migration_database_url: str) -> None:
                 ).one()
                 if tls.ssl is not True or tls.version not in {"TLSv1.2", "TLSv1.3"}:
                     raise RuntimeError(
-                        "Migration PostgreSQL connection did not negotiate verified TLS 1.2+."
+                        "Migration PostgreSQL TLS verification failed: "
+                        f"ssl={tls.ssl!r}, negotiated_version={tls.version!r}; "
+                        "expected ssl=True and TLSv1.2 or TLSv1.3."
                     )
                 print(f"PostgreSQL migration TLS verified: {tls.version}; cipher={tls.cipher}")
         except OperationalError as exc:
@@ -215,7 +217,11 @@ def main() -> int:
                     text("SELECT ssl, version, cipher FROM pg_stat_ssl WHERE pid = pg_backend_pid()")
                 ).one()
                 if tls.ssl is not True or tls.version not in {"TLSv1.2", "TLSv1.3"}:
-                    raise RuntimeError("PostgreSQL connection did not negotiate verified TLS 1.2+.")
+                    raise RuntimeError(
+                        "Runtime PostgreSQL TLS verification failed: "
+                        f"ssl={tls.ssl!r}, negotiated_version={tls.version!r}; "
+                        "expected ssl=True and TLSv1.2 or TLSv1.3."
+                    )
                 print(f"PostgreSQL TLS verified: {tls.version}; cipher={tls.cipher}")
         except OperationalError as exc:
             print(f"PostgreSQL connection failed: {_safe_database_error(exc)}", file=sys.stderr)
