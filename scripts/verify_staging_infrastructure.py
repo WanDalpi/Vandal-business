@@ -70,6 +70,83 @@ def verify_database_runtime_role(connection) -> None:
     print("PostgreSQL runtime role is non-privileged and does not own application tables.")
 
 
+def verify_database_migration_role(connection) -> None:
+    """Require the dedicated, least-privilege Alembic identity and schema access."""
+    role = connection.execute(
+        text(
+            """
+            SELECT
+                current_user AS role_name,
+                r.rolsuper OR r.rolcreatedb OR r.rolcreaterole OR r.rolbypassrls
+                    AS has_privileged_attributes,
+                COALESCE((
+                    SELECT bool_or(
+                        member.rolsuper OR member.rolcreatedb
+                        OR member.rolcreaterole OR member.rolbypassrls
+                    )
+                    FROM pg_auth_members m
+                    JOIN pg_roles member ON member.oid = m.roleid
+                    JOIN pg_roles granted ON granted.oid = m.member
+                    WHERE granted.rolname = current_user
+                ), false) AS inherits_privileged_role,
+                has_schema_privilege(current_user, 'public', 'USAGE')
+                    AS has_schema_usage,
+                has_schema_privilege(current_user, 'public', 'CREATE')
+                    AS has_schema_create
+            FROM pg_roles r
+            WHERE r.rolname = current_user
+            """
+        )
+    ).one()
+    if role.role_name != "vandal_migrator":
+        raise RuntimeError(
+            "STAGING_MIGRATION_DATABASE_URL must authenticate as vandal_migrator."
+        )
+    if role.has_privileged_attributes or role.inherits_privileged_role:
+        raise RuntimeError(
+            "Staging migration role must not be superuser, CREATEDB, CREATEROLE, "
+            "BYPASSRLS, or inherit a privileged role."
+        )
+    if not role.has_schema_usage or not role.has_schema_create:
+        raise RuntimeError(
+            "Staging migration role requires USAGE and CREATE on the application schema."
+        )
+    print("PostgreSQL migration role is vandal_migrator with restricted privileges.")
+
+
+def verify_migration_database(migration_database_url: str) -> None:
+    """Verify the separate Alembic connection without running migrations."""
+    parsed = validate_database_transport(migration_database_url)
+    engine = create_engine(
+        parsed,
+        pool_pre_ping=True,
+        connect_args={
+            "connect_timeout": 5,
+            "sslrootcert": "/etc/ssl/certs/ca-certificates.crt",
+        },
+    )
+    try:
+        try:
+            with engine.connect() as connection:
+                verify_database_migration_role(connection)
+                tls = connection.execute(
+                    text("SELECT ssl, version, cipher FROM pg_stat_ssl WHERE pid = pg_backend_pid()")
+                ).one()
+                if tls.ssl is not True or tls.version not in {"TLSv1.2", "TLSv1.3"}:
+                    raise RuntimeError(
+                        "Migration PostgreSQL connection did not negotiate verified TLS 1.2+."
+                    )
+                print(f"PostgreSQL migration TLS verified: {tls.version}; cipher={tls.cipher}")
+        except OperationalError as exc:
+            print(
+                f"PostgreSQL migration connection failed: {_safe_database_error(exc)}",
+                file=sys.stderr,
+            )
+            raise
+    finally:
+        engine.dispose()
+
+
 def verify_upstash_redis(redis_url: str, durability_attested: str) -> None:
     """Verify live TLS connectivity and require provider-control attestation."""
     validate_redis_transport(redis_url)
@@ -109,9 +186,12 @@ def main() -> int:
 
     database_url = os.getenv("DATABASE_URL", "").strip()
     redis_url = os.getenv("REDIS_URL", "").strip()
+    migration_database_url = os.getenv("MIGRATION_DATABASE_URL", "").strip()
     durability_attested = os.getenv("STAGING_REDIS_DURABILITY_ATTESTED", "")
-    if not database_url or not redis_url:
-        raise ValueError("Staging database and Redis secrets are required.")
+    if not database_url or not migration_database_url or not redis_url:
+        raise ValueError(
+            "Staging runtime database, migration database, and Redis secrets are required."
+        )
 
     parsed = validate_database_transport(database_url)
     validate_redis_transport(redis_url)
@@ -143,6 +223,7 @@ def main() -> int:
     finally:
         engine.dispose()
 
+    verify_migration_database(migration_database_url)
     verify_upstash_redis(redis_url, durability_attested)
     return 0
 
