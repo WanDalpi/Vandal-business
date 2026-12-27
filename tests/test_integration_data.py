@@ -1,3 +1,5 @@
+import asyncio
+
 import httpx
 import pytest
 
@@ -36,8 +38,7 @@ class FakeAsyncClient:
         return self.responses.pop(0)
 
 
-@pytest.mark.asyncio
-async def test_google_mail_search_returns_only_bounded_message_metadata(monkeypatch):
+def test_google_mail_search_returns_only_bounded_message_metadata(monkeypatch):
     FakeAsyncClient.responses = [
         FakeResponse({"messages": [{"id": "message/one", "threadId": "thread-1"}]}),
         FakeResponse({
@@ -52,9 +53,9 @@ async def test_google_mail_search_returns_only_bounded_message_metadata(monkeypa
     ]
     monkeypatch.setattr(integration_data.httpx, "AsyncClient", FakeAsyncClient)
 
-    items = await integration_data.search_provider_data(
+    items = asyncio.run(integration_data.search_provider_data(
         provider="google", access_token="secret-token", kind="mail", query="Termin", limit=5
-    )
+    ))
 
     assert items == [{
         "id": "message/one",
@@ -68,8 +69,7 @@ async def test_google_mail_search_returns_only_bounded_message_metadata(monkeypa
     assert all(call[2]["Authorization"] == "Bearer secret-token" for call in FakeAsyncClient.calls)
 
 
-@pytest.mark.asyncio
-async def test_microsoft_file_search_uses_fixed_graph_origin_and_limits(monkeypatch):
+def test_microsoft_file_search_uses_fixed_graph_origin_and_limits(monkeypatch):
     FakeAsyncClient.responses = [FakeResponse({"value": [{
         "id": "file-1",
         "name": "Invoice.pdf",
@@ -79,9 +79,9 @@ async def test_microsoft_file_search_uses_fixed_graph_origin_and_limits(monkeypa
     }]})]
     monkeypatch.setattr(integration_data.httpx, "AsyncClient", FakeAsyncClient)
 
-    items = await integration_data.search_provider_data(
+    items = asyncio.run(integration_data.search_provider_data(
         provider="microsoft", access_token="secret-token", kind="files", query="Invoice", limit=7
-    )
+    ))
 
     assert items[0]["name"] == "Invoice.pdf"
     assert items[0]["mime_type"] == "application/pdf"
@@ -90,15 +90,14 @@ async def test_microsoft_file_search_uses_fixed_graph_origin_and_limits(monkeypa
     assert params["$top"] == 7
 
 
-@pytest.mark.asyncio
-async def test_provider_errors_are_sanitized(monkeypatch):
+def test_provider_errors_are_sanitized(monkeypatch):
     FakeAsyncClient.responses = [FakeResponse({"error": "secret provider detail"}, status_code=503)]
     monkeypatch.setattr(integration_data.httpx, "AsyncClient", FakeAsyncClient)
 
     with pytest.raises(integration_data.IntegrationProviderError) as error:
-        await integration_data.search_provider_data(
+        asyncio.run(integration_data.search_provider_data(
             provider="google", access_token="secret-token", kind="files", query="Invoice", limit=3
-        )
+        ))
 
     assert "secret provider detail" not in str(error.value)
     assert "secret-token" not in str(error.value)
@@ -106,7 +105,6 @@ async def test_provider_errors_are_sanitized(monkeypatch):
 
 def test_provider_adapter_rejects_unsupported_capabilities():
     with pytest.raises(integration_data.IntegrationProviderError):
-        import asyncio
         asyncio.run(integration_data.search_provider_data(
             provider="unknown", access_token="x", kind="mail", query="x", limit=1
         ))
