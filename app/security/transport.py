@@ -25,8 +25,13 @@ def application_environment() -> str:
 def validate_database_transport(database_url: str):
     """Parse the PostgreSQL URL and require hostname-verifying TLS in deployments."""
     url = make_url(database_url)
+    # Neon and other PostgreSQL providers commonly issue the standard
+    # postgresql:// URI. Pin SQLAlchemy to the installed psycopg 3 driver
+    # rather than requiring users to manually rewrite provider connection URLs.
+    if url.drivername == "postgresql":
+        url = url.set(drivername="postgresql+psycopg")
     if url.drivername != "postgresql+psycopg":
-        raise ValueError("DATABASE_URL must use postgresql+psycopg.")
+        raise ValueError("DATABASE_URL must use PostgreSQL with the psycopg 3 driver.")
     if application_environment() in _TLS_REQUIRED_ENVIRONMENTS:
         sslmode = url.query.get("sslmode")
         if sslmode != "verify-full":
