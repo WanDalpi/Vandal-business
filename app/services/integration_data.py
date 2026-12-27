@@ -135,22 +135,33 @@ async def search_provider_data(
                     for item in _items(response.json())[:limit]
                 ]
 
-            escaped_query = query.replace("'", "''")
+            # Keep the request path fixed: never place user search text in a URL path.
+            # The first release searches a bounded list of root-folder metadata.
             response = await client.get(
-                f"{MICROSOFT_GRAPH_API}/me/drive/root/search(q='{quote(escaped_query, safe='')}')",
-                params={"$top": limit, "$select": "id,name,file,folder,lastModifiedDateTime,webUrl"},
+                f"{MICROSOFT_GRAPH_API}/me/drive/root/children",
+                params={
+                    "$top": 100,
+                    "$select": "id,name,file,folder,lastModifiedDateTime,webUrl",
+                    "$orderby": "lastModifiedDateTime desc",
+                },
                 headers=headers,
             )
             response.raise_for_status()
-            return [
-                {
+            needle = query.casefold()
+            matches = []
+            for item in _items(response.json()):
+                name = item.get("name")
+                if not isinstance(name, str) or needle not in name.casefold():
+                    continue
+                matches.append({
                     "id": item.get("id"),
-                    "name": item.get("name", ""),
+                    "name": name[:500],
                     "mime_type": (item.get("file") or {}).get("mimeType", ""),
                     "modified_at": item.get("lastModifiedDateTime"),
-                    "web_url": item.get("webUrl"),
-                }
-                for item in _items(response.json())[:limit]
-            ]
+                    "web_url": item.get("webUrl")[:2048] if isinstance(item.get("webUrl"), str) else None,
+                })
+                if len(matches) >= limit:
+                    break
+            return matches
     except (httpx.HTTPError, ValueError, TypeError):
         raise IntegrationProviderError("The connected provider could not complete the read request.") from None
