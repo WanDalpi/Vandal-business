@@ -1976,6 +1976,9 @@ def test_vandal_connect_credentials_and_oauth_transactions_are_rls_protected(ten
                         .where(IntegrationOAuthTransaction.id == transaction_id)
                         .values(state_hash="e" * 64)
                     )
+            # Reassert the callback GUC after rolling back the deliberately
+            # denied column-level update inside the savepoint.
+            db.execute(select(func.set_config("app.integration_oauth_state_hash", state_hash, True)))
             transaction = db.scalar(
                 select(IntegrationOAuthTransaction).where(
                     IntegrationOAuthTransaction.id == transaction_id
