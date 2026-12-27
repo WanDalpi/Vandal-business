@@ -1,5 +1,6 @@
 import asyncio
 import os
+import uuid
 
 import pytest
 from fastapi import Request
@@ -110,17 +111,18 @@ def test_real_redis_lua_counter_is_atomic_and_repairs_missing_ttl(monkeypatch):
         client = Redis.from_url(redis_url, decode_responses=True, max_connections=100)
         monkeypatch.setattr(rate_limit, "_redis_client", client)
         monkeypatch.setenv("RATE_LIMIT_ENABLED", "true")
-        host = "203.0.113.77"
+        # A unique test host gives this run an isolated key. Never FLUSHDB a
+        # shared staging/provider database: other workers may own unrelated keys.
+        host = f"redis-integration-{uuid.uuid4()}"
         key_request = make_request(host=host)
         key = rate_limit._client_key(key_request, "draft_generation")
         try:
-            await client.flushdb()
             await client.set(key, 1)
             assert await client.pttl(key) == -1
             assert await rate_limit.enforce_rate_limit(key_request) is None
             assert await client.pttl(key) > 0
 
-            await client.flushdb()
+            await client.delete(key)
             responses = await asyncio.gather(*(
                 rate_limit.enforce_rate_limit(make_request(host=host))
                 for _ in range(50)
@@ -131,7 +133,7 @@ def test_real_redis_lua_counter_is_atomic_and_repairs_missing_ttl(monkeypatch):
             assert limited == 30
             assert await client.get(key) == "50"
         finally:
-            await client.flushdb()
+            await client.delete(key)
             await client.aclose()
             monkeypatch.setattr(rate_limit, "_redis_client", None)
 
