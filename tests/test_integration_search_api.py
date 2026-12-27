@@ -196,3 +196,17 @@ def test_expired_access_token_is_refreshed_and_encrypted(connected_app, monkeypa
         credential = db.get(IntegrationCredential, connection_id)
         assert decrypt_secret(credential.encrypted_access_token) == "new-access-token"
         assert decrypt_secret(credential.encrypted_refresh_token) == "rotated-refresh-token"
+
+
+def test_employee_cannot_search_company_connected_data(connected_app):
+    client, company_id, connection_id, factory = connected_app
+    with factory() as db:
+        membership = db.scalar(select(Membership).where(Membership.company_id == company_id))
+        membership.role = "employee"
+        db.commit()
+
+    response = client.get(
+        f"/api/companies/{company_id}/integrations/{connection_id}/search",
+        params={"kind": "mail", "q": "invoice"},
+    )
+    assert response.status_code == 403
