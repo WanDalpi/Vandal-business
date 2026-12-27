@@ -12,7 +12,7 @@ Supported query parameters:
 - `q`: required, 1–200 characters
 - `limit`: optional, defaults to 10 and is capped at 20
 
-The caller must be an active member of the requested company. The connection must belong to that same company and be in the connected state. The API checks the exact delegated read scope for the selected provider/capability before retrieving credentials.
+The caller must have the explicit company-admin capability `integration:data:read` (owner/admin in the initial release). The connection must belong to that same company and be in the connected state. The API checks the exact delegated read scope for the selected provider/capability before retrieving credentials.
 
 ## First read-only capabilities
 
