@@ -334,3 +334,36 @@ def test_company_tool_broker_withholds_ambiguous_provider_accounts(connected_app
         user = db.scalar(select(User))
         broker = create_company_tool_broker(db=db, current_user=user, company_id=company_id)
         assert broker.definitions == []
+
+
+def test_public_ui_config_exposes_only_public_oidc_values(connected_app, monkeypatch):
+    client, _company_id, _connection_id, _factory = connected_app
+    monkeypatch.setenv("OIDC_ISSUER", "https://login.example.test/")
+    monkeypatch.setenv("OIDC_AUDIENCE", "https://api.example.test")
+    monkeypatch.setenv("VANDAL_PUBLIC_CLIENT_ID", "public-spa-client")
+
+    response = client.get("/api/public-config")
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload == {
+        "issuer": "https://login.example.test",
+        "domain": "login.example.test",
+        "audience": "https://api.example.test",
+        "client_id": "public-spa-client",
+        "auth_configured": True,
+    }
+    assert "client_secret" not in payload
+
+
+def test_company_selector_returns_only_current_users_active_memberships(connected_app):
+    client, company_id, _connection_id, _factory = connected_app
+
+    response = client.get("/api/me/companies")
+
+    assert response.status_code == 200
+    assert response.json() == [{
+        "id": str(company_id),
+        "name": "Example GmbH",
+        "role": "owner",
+    }]
