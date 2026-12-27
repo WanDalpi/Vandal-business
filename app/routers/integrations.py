@@ -33,6 +33,7 @@ from app.db.models import (
 )
 from app.db.session import get_db
 from app.security.authorization import get_current_user, require_company_permission
+from app.services.integration_data import IntegrationProviderError, search_provider_data
 from app.security.integration_crypto import (
     IntegrationEncryptionUnavailable,
     decrypt_secret,
@@ -499,3 +500,122 @@ def disconnect_integration(
         db.rollback()
         raise HTTPException(status_code=503, detail="The app could not be disconnected safely.") from None
     return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.get("/api/companies/{company_id}/integrations/{connection_id}/search")
+async def search_connected_application_data(
+    company_id: UUID,
+    connection_id: UUID,
+    kind: Literal["mail", "files"],
+    q: str = Query(min_length=1, max_length=200),
+    limit: int = Query(default=10, ge=1, le=20),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Search bounded mail or file metadata from one authorized company connection."""
+    company, _membership = require_company_permission(
+        db=db, user=current_user, company_id=company_id, permission="integration:data:read"
+    )
+    _set_rls_context(db, user_id=current_user.id, company_id=company.id)
+    connection = db.scalar(
+        select(IntegrationConnection).where(
+            IntegrationConnection.id == connection_id,
+            IntegrationConnection.company_id == company.id,
+            IntegrationConnection.status == "connected",
+        )
+    )
+    if connection is None:
+        raise HTTPException(status_code=404, detail="Connected app not found.")
+    required_scope = {
+        ("google", "mail"): "https://www.googleapis.com/auth/gmail.readonly",
+        ("google", "files"): "https://www.googleapis.com/auth/drive.metadata.readonly",
+        ("microsoft", "mail"): "Mail.Read",
+        ("microsoft", "files"): "Files.Read",
+    }[(connection.provider, kind)]
+    if required_scope not in set(connection.granted_scopes or []):
+        raise HTTPException(status_code=403, detail="This connection has not granted the required read capability.")
+
+    credential = db.scalar(
+        select(IntegrationCredential)
+        .where(
+            IntegrationCredential.connection_id == connection.id,
+            IntegrationCredential.company_id == company.id,
+        )
+        .with_for_update()
+    )
+    if credential is None:
+        raise HTTPException(status_code=503, detail="The connected app credentials are unavailable.")
+    config = _provider_config(connection.provider)
+    now = datetime.now(timezone.utc)
+    expiry = credential.token_expires_at
+    if expiry.tzinfo is None:
+        expiry = expiry.replace(tzinfo=timezone.utc)
+
+    try:
+        access_token = decrypt_secret(credential.encrypted_access_token)
+        if expiry <= now + timedelta(seconds=60):
+            refresh_token = decrypt_secret(credential.encrypted_refresh_token)
+            async with httpx.AsyncClient(timeout=httpx.Timeout(12.0), follow_redirects=False) as client:
+                refreshed = await client.post(
+                    config.token_endpoint,
+                    data={
+                        "grant_type": "refresh_token",
+                        "client_id": config.client_id,
+                        "client_secret": config.client_secret,
+                        "refresh_token": refresh_token,
+                    },
+                    headers={"Accept": "application/json"},
+                )
+                refreshed.raise_for_status()
+                token_data = refreshed.json()
+            if not isinstance(token_data, dict):
+                raise ValueError("Invalid refresh response.")
+            new_access = token_data.get("access_token")
+            expires_in = token_data.get("expires_in")
+            new_refresh = token_data.get("refresh_token", refresh_token)
+            if (
+                not isinstance(new_access, str) or not new_access
+                or not isinstance(new_refresh, str) or not new_refresh
+                or not isinstance(expires_in, int) or isinstance(expires_in, bool) or expires_in <= 0
+            ):
+                raise ValueError("Incomplete refresh response.")
+            credential.encrypted_access_token = encrypt_secret(new_access)
+            credential.encrypted_refresh_token = encrypt_secret(new_refresh)
+            credential.token_expires_at = now + timedelta(seconds=expires_in)
+            credential.updated_at = now
+            db.commit()
+            _set_rls_context(db, user_id=current_user.id, company_id=company.id)
+            access_token = new_access
+
+        items = await search_provider_data(
+            provider=connection.provider,
+            access_token=access_token,
+            kind=kind,
+            query=q,
+            limit=limit,
+        )
+        connection.last_success_at = datetime.now(timezone.utc)
+        db.add(
+            AuditEvent(
+                company_id=company.id,
+                actor_user_id=current_user.id,
+                event_type="integration.data.read",
+                target_type="integration_connection",
+                target_id=str(connection.id),
+                details={"provider": connection.provider, "capability": kind, "result_count": len(items)},
+            )
+        )
+        db.commit()
+    except IntegrationEncryptionUnavailable:
+        db.rollback()
+        raise HTTPException(status_code=503, detail="The connected app credentials could not be decrypted securely.") from None
+    except (httpx.HTTPError, ValueError, TypeError):
+        db.rollback()
+        raise HTTPException(status_code=502, detail="The connected app could not complete the request. Reconnect it if the problem persists.") from None
+    except IntegrationProviderError:
+        db.rollback()
+        raise HTTPException(status_code=502, detail="The connected app could not complete the request.") from None
+    except SQLAlchemyError:
+        db.rollback()
+        raise HTTPException(status_code=503, detail="Connected app data is temporarily unavailable.") from None
+    return {"provider": connection.provider, "kind": kind, "items": items}
