@@ -136,6 +136,7 @@ def integration_app(monkeypatch):
     app.dependency_overrides[get_db] = override_db
     app.dependency_overrides[integrations.get_current_user] = lambda: current_user
     monkeypatch.setenv("APP_ENV", "test")
+    monkeypatch.delenv("VANDAL_PUBLIC_CLIENT_ID", raising=False)
     monkeypatch.setenv("INTEGRATION_TOKEN_ENCRYPTION_KEY", Fernet.generate_key().decode())
     monkeypatch.setenv("GOOGLE_OAUTH_CLIENT_ID", "google-client-id")
     monkeypatch.setenv("GOOGLE_OAUTH_CLIENT_SECRET", "google-client-secret")
