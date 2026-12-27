@@ -86,7 +86,8 @@ def test_microsoft_file_search_uses_fixed_graph_origin_and_limits(monkeypatch):
     assert items[0]["name"] == "Invoice.pdf"
     assert items[0]["mime_type"] == "application/pdf"
     url, params, _headers = FakeAsyncClient.calls[0]
-    assert url.startswith("https://graph.microsoft.com/v1.0/")
+    assert url == "https://graph.microsoft.com/v1.0/me/drive/root/children"
+    assert "Invoice" not in url
     assert params["$top"] == 100
 
 
