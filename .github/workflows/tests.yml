@@ -115,3 +115,29 @@ jobs:
         run: python -m pytest -q
       - name: Verify PostgreSQL backup and isolated restore
         run: bash tests/verify_postgres_backup_restore.sh
+
+  openai-live-contract:
+    if: ${{ vars.OPENAI_LIVE_CONTRACT_TESTS == 'true' && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository }}
+    runs-on: ubuntu-latest
+    env:
+      OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+      VANDAL_RUN_LIVE_OPENAI_TESTS: "1"
+      OPENAI_MODEL: gpt-4.1-mini
+      OPENAI_EMBEDDING_MODEL: text-embedding-3-small
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - name: Set up Python
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: "3.11"
+      - name: Install application and test dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements-dev.txt
+      - name: Run real OpenAI Responses and embeddings contract
+        run: |
+          test -n "$OPENAI_API_KEY"
+          python -m pytest -q tests/test_openai_live_contract.py
