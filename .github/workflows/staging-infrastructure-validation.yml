@@ -18,6 +18,7 @@ jobs:
     timeout-minutes: 10
     env:
       APP_ENV: staging
+      PYTHONPATH: ${{ github.workspace }}
       DATABASE_URL: ${{ secrets.STAGING_DATABASE_URL }}
       REDIS_URL: ${{ secrets.STAGING_REDIS_URL }}
       STAGING_REDIS_DURABILITY_ATTESTED: ${{ vars.STAGING_REDIS_DURABILITY_ATTESTED }}
