@@ -17,7 +17,7 @@ from uuid import UUID, uuid4
 
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session
@@ -87,6 +87,8 @@ PROVIDERS: dict[str, dict[str, object]] = {
 
 
 class IntegrationConnectionView(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
     id: UUID
     provider: str
     display_name: str
