@@ -121,6 +121,7 @@ jobs:
   openai-live-contract:
     if: ${{ vars.OPENAI_LIVE_CONTRACT_TESTS == 'true' && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository }}
     runs-on: ubuntu-latest
+    environment: staging
     env:
       OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
       VANDAL_RUN_LIVE_OPENAI_TESTS: "1"
