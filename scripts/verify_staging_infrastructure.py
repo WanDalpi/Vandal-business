@@ -85,7 +85,17 @@ def main() -> int:
     parsed = validate_database_transport(database_url)
     validate_redis_transport(redis_url)
 
-    engine = create_engine(parsed, pool_pre_ping=True, connect_args={"connect_timeout": 5})
+    # GitHub-hosted Ubuntu runners do not provision ~/.postgresql/root.crt.
+    # Use the OS CA bundle while retaining sslmode=verify-full, so libpq
+    # validates both the certificate chain and the Neon hostname.
+    engine = create_engine(
+        parsed,
+        pool_pre_ping=True,
+        connect_args={
+            "connect_timeout": 5,
+            "sslrootcert": "/etc/ssl/certs/ca-certificates.crt",
+        },
+    )
     try:
         try:
             with engine.connect() as connection:
