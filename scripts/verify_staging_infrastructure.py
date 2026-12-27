@@ -1,4 +1,4 @@
-""""Read-only live staging checks for PostgreSQL TLS and Upstash Redis TLS.
+"""Read-only live staging checks for PostgreSQL TLS and Upstash Redis TLS.
 
 Upstash persistence and eviction are provider-managed. They cannot be proven
 through Redis OSS AOF/RDB or CONFIG introspection. A protected GitHub Environment
