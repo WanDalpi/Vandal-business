@@ -19,7 +19,7 @@ The caller must have the explicit company-admin capability `integration:data:rea
 | Provider | Mail | Files |
 | --- | --- | --- |
 | Google Workspace | Gmail search with subject, sender, date and short snippet | Drive filename search and file metadata |
-| Microsoft 365 | Outlook message search with subject, sender, date and short preview | OneDrive file search and file metadata |
+| Microsoft 365 | Outlook message search with subject, sender, date and short preview | OneDrive root-folder metadata search (first 100 recent root items; subfolder traversal is not yet included) |
 
 The API does not send mail, change files, create calendar events, sync entire mailboxes or expose provider tokens. Provider URLs are fixed in the backend; callers cannot supply arbitrary URLs.
 
@@ -34,7 +34,7 @@ The API does not send mail, change files, create calendar events, sync entire ma
 
 Successful reads create an audit event with the company, actor, connection, provider, capability and result count. Search text, message content, file contents and tokens are not copied into audit details.
 
-Returned mail fields are limited to metadata and short snippets. Returned file fields are limited to identifiers, names, MIME types, modification times and provider web links.
+Returned mail fields are limited to metadata and short snippets. Returned file fields are limited to identifiers, names, MIME types, modification times and provider web links. The initial Microsoft 365 adapter searches the root folder's bounded metadata listing only; it does not yet traverse nested folders.
 
 ## Remaining work
 
