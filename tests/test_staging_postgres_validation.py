@@ -33,6 +33,13 @@ def test_staging_postgres_uses_system_ca_bundle_and_keeps_verify_full(monkeypatc
     captured = {"engines": []}
 
     class FakeConnection:
+        def __init__(self):
+            self.connection = SimpleNamespace(
+                driver_connection=SimpleNamespace(
+                    pgconn=SimpleNamespace(ssl_in_use=True)
+                )
+            )
+
         def __enter__(self):
             return self
 
@@ -54,7 +61,7 @@ def test_staging_postgres_uses_system_ca_bundle_and_keeps_verify_full(monkeypatc
                     has_schema_usage=True,
                     has_schema_create=True,
                 )
-            return SimpleNamespace(ssl=True, version="TLSv1.3", cipher="TLS_AES_256_GCM_SHA384")
+            return SimpleNamespace()
 
     class FakeEngine:
         def connect(self):
@@ -78,6 +85,10 @@ def test_staging_postgres_uses_system_ca_bundle_and_keeps_verify_full(monkeypatc
         for engine in captured["engines"]
     )
     assert all(engine["connect_args"]["connect_timeout"] == 5 for engine in captured["engines"])
+    assert all(
+        engine["connect_args"]["ssl_min_protocol_version"] == "TLSv1.2"
+        for engine in captured["engines"]
+    )
     assert all(engine["url"].query["sslmode"] == "verify-full" for engine in captured["engines"])
     assert captured["disposed_count"] == 2
 
@@ -114,3 +125,27 @@ def test_database_error_diagnostic_does_not_expose_plain_password_assignment():
 
     assert "super-secret-value" not in diagnostic
     assert "password: [REDACTED]" in diagnostic
+
+
+
+def test_client_postgres_tls_requires_an_encrypted_socket():
+    connection = SimpleNamespace(
+        connection=SimpleNamespace(
+            driver_connection=SimpleNamespace(
+                pgconn=SimpleNamespace(ssl_in_use=True)
+            )
+        )
+    )
+    assert validation.verify_client_postgres_tls(connection, "Test PostgreSQL") is None
+
+
+def test_client_postgres_tls_rejects_an_unencrypted_socket():
+    connection = SimpleNamespace(
+        connection=SimpleNamespace(
+            driver_connection=SimpleNamespace(
+                pgconn=SimpleNamespace(ssl_in_use=False)
+            )
+        )
+    )
+    with pytest.raises(RuntimeError, match="ssl_in_use=False"):
+        validation.verify_client_postgres_tls(connection, "Test PostgreSQL")
