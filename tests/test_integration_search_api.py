@@ -395,6 +395,6 @@ def test_vandal_web_app_shell_is_same_origin_and_has_csp(connected_app):
 
     assert response.status_code == 200
     assert "VANDAL BUSINESS" in response.text
-    assert "cdn.auth0.com" in response.headers["content-security-policy"]
+    assert response.headers["content-security-policy"].split(";")[1].strip() == "script-src 'self' https://cdn.auth0.com"
     assert response.headers["cache-control"] == "no-store"
     assert "VANDAL_PUBLIC_CLIENT_ID" not in response.text
