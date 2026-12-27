@@ -66,18 +66,25 @@ async def search_provider_data(
                     payload = detail.json()
                     if not isinstance(payload, dict):
                         continue
-                    payload_headers = payload.get("payload", {}).get("headers", [])
-                    header_map = {
-                        h.get("name", "").lower(): h.get("value", "")
-                        for h in payload_headers if isinstance(h, dict)
-                    } if isinstance(payload_headers, list) else {}
+                    message_payload = payload.get("payload")
+                    payload_headers = message_payload.get("headers", []) if isinstance(message_payload, dict) else []
+                    header_map = {}
+                    if isinstance(payload_headers, list):
+                        for header in payload_headers:
+                            if not isinstance(header, dict):
+                                continue
+                            header_name = header.get("name")
+                            header_value = header.get("value")
+                            if isinstance(header_name, str) and isinstance(header_value, str):
+                                header_map[header_name.lower()] = header_value[:500]
+                    snippet = payload.get("snippet")
                     results.append({
                         "id": message_id,
-                        "thread_id": item.get("threadId"),
+                        "thread_id": item.get("threadId") if isinstance(item.get("threadId"), str) else None,
                         "subject": header_map.get("subject", ""),
                         "from": header_map.get("from", ""),
                         "date": header_map.get("date", ""),
-                        "snippet": payload.get("snippet", ""),
+                        "snippet": snippet[:1000] if isinstance(snippet, str) else "",
                     })
                 return results
 
@@ -97,10 +104,10 @@ async def search_provider_data(
                 return [
                     {
                         "id": item.get("id"),
-                        "name": item.get("name", ""),
+                        "name": item.get("name", "")[:500] if isinstance(item.get("name"), str) else "",
                         "mime_type": item.get("mimeType", ""),
                         "modified_at": item.get("modifiedTime"),
-                        "web_url": item.get("webViewLink"),
+                        "web_url": item.get("webViewLink")[:2048] if isinstance(item.get("webViewLink"), str) else None,
                     }
                     for item in _items(response.json())[:limit]
                 ]
@@ -119,11 +126,11 @@ async def search_provider_data(
                 return [
                     {
                         "id": item.get("id"),
-                        "subject": item.get("subject", ""),
+                        "subject": item.get("subject", "")[:500] if isinstance(item.get("subject"), str) else "",
                         "from": ((item.get("from") or {}).get("emailAddress") or {}).get("address", ""),
                         "date": item.get("receivedDateTime"),
-                        "snippet": item.get("bodyPreview", ""),
-                        "web_url": item.get("webLink"),
+                        "snippet": item.get("bodyPreview", "")[:1000] if isinstance(item.get("bodyPreview"), str) else "",
+                        "web_url": item.get("webLink")[:2048] if isinstance(item.get("webLink"), str) else None,
                     }
                     for item in _items(response.json())[:limit]
                 ]
