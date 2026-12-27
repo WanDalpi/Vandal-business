@@ -218,7 +218,14 @@
         { method: "POST" }
       );
       if (!result.authorization_url) throw new Error("Der sichere Verbindungslink fehlt.");
-      window.location.assign(result.authorization_url);
+      const authorizationUrl = new URL(result.authorization_url);
+      const allowedHosts = provider === "google"
+        ? ["accounts.google.com"]
+        : ["login.microsoftonline.com"];
+      if (authorizationUrl.protocol !== "https:" || !allowedHosts.includes(authorizationUrl.hostname)) {
+        throw new Error("Der Verbindungslink stammt nicht vom erwarteten Anbieter.");
+      }
+      window.location.assign(authorizationUrl.href);
     } catch (error) {
       elements.integrationError.textContent = error.message || "Die Verbindung konnte nicht gestartet werden.";
     }
