@@ -498,6 +498,9 @@ class IntegrationOAuthTransaction(Base):
     __table_args__ = (
         UniqueConstraint("state_hash", name="uq_integration_oauth_transactions_state_hash"),
         CheckConstraint("provider IN ('google', 'microsoft')", name="ck_integration_oauth_transactions_provider"),
+        CheckConstraint("length(state_hash) = 64", name="ck_integration_oauth_transactions_state_hash"),
+        CheckConstraint("expires_at > created_at", name="ck_integration_oauth_transactions_expiry"),
+        CheckConstraint("consumed_at IS NULL OR consumed_at >= created_at", name="ck_integration_oauth_transactions_consumed"),
         Index("ix_integration_oauth_transactions_expiry", "expires_at"),
     )
 
