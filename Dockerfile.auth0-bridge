@@ -1,0 +1,25 @@
+# Dedicated Auth0 bridge image; does not include the VANDAL Business API.
+FROM python:3.12-slim@sha256:df5f432ededef71dda688441d1e57f631b2427541ac6cce5cf65da41745d3f76
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PIP_NO_CACHE_DIR=1 \
+    PIP_DISABLE_PIP_VERSION_CHECK=1
+
+WORKDIR /srv/bridge
+
+COPY requirements-auth0-bridge.txt ./requirements-auth0-bridge.txt
+RUN python -m pip install --no-cache-dir --upgrade pip \
+    && python -m pip install --no-cache-dir -r requirements-auth0-bridge.txt
+
+COPY auth0_bridge ./auth0_bridge
+
+# Run as an unprivileged user; no shell or build tool is needed at runtime.
+RUN addgroup --system --gid 10001 bridge \
+    && adduser --system --uid 10001 --ingroup bridge --home /nonexistent bridge \
+    && chown -R bridge:bridge /srv/bridge
+
+USER 10001:10001
+
+EXPOSE 8080
+CMD ["sh", "-c", "exec uvicorn auth0_bridge.server:app --host 0.0.0.0 --port ${PORT:-8080} --no-server-header"]
