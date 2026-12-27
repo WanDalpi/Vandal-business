@@ -145,7 +145,7 @@ def upgrade() -> None:
                 SELECT 1 FROM public.memberships m
                 WHERE m.company_id = integration_credentials.company_id
                   AND m.user_id = nullif(current_setting('app.user_id', true), '')::uuid
-                  AND m.is_active IS TRUE
+                  AND m.is_active IS TRUE AND m.role IN ('owner', 'admin')
             )
         ) WITH CHECK (
             company_id = nullif(current_setting('app.company_id', true), '')::uuid
@@ -153,7 +153,7 @@ def upgrade() -> None:
                 SELECT 1 FROM public.memberships m
                 WHERE m.company_id = integration_credentials.company_id
                   AND m.user_id = nullif(current_setting('app.user_id', true), '')::uuid
-                  AND m.is_active IS TRUE
+                  AND m.is_active IS TRUE AND m.role IN ('owner', 'admin')
             )
         )
     """)
