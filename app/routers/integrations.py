@@ -535,7 +535,14 @@ async def search_connected_application_data(
     if required_scope not in set(connection.granted_scopes or []):
         raise HTTPException(status_code=403, detail="This connection has not granted the required read capability.")
 
-    credential = db.get(IntegrationCredential, connection.id)
+    credential = db.scalar(
+        select(IntegrationCredential)
+        .where(
+            IntegrationCredential.connection_id == connection.id,
+            IntegrationCredential.company_id == company.id,
+        )
+        .with_for_update()
+    )
     if credential is None:
         raise HTTPException(status_code=503, detail="The connected app credentials are unavailable.")
     config = _provider_config(connection.provider)
