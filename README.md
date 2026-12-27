@@ -159,3 +159,11 @@ release gates.
 ## Company knowledge (first increment)
 
 The company knowledge foundation uses the existing PostgreSQL database with the pgvector extension. Authenticated owners/admins can ingest bounded plain-text knowledge; active company members can retrieve relevant chunks within their authorized company. Documents and chunks have forced PostgreSQL RLS, and every chunk is embedded with `text-embedding-3-small` (1536 dimensions). Retrieved chunks are now supplied to draft generation as untrusted reference material, and returned with source metadata for operator review. File upload, OCR, URL crawling, and general internet search remain out of scope. See [knowledge architecture](docs/KNOWLEDGE_BASE.md). A DBA must provision the `vector` extension before migration `0007_company_knowledge`.
+
+## VANDAL web app
+
+The same-origin dashboard is served at `/app`. It includes Auth0 SPA sign-in, a company selector, Google Workspace and Microsoft 365 connection cards, and a read-only “Ask VANDAL” panel for company owners/admins.
+
+Before using the browser UI, configure a dedicated Auth0 Single Page Application and set `VANDAL_PUBLIC_CLIENT_ID`. Add that public Client ID to `OIDC_ALLOWED_CLIENT_IDS`; never expose a client secret to the browser. See [VANDAL web app setup](docs/VANDAL_WEB_APP_SETUP.md).
+
+The web UI is in the repository but has not been deployed or validated against a live Auth0 SPA client or live Google/Microsoft provider credentials.
