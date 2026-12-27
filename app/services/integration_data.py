@@ -120,7 +120,7 @@ async def search_provider_data(
                     {
                         "id": item.get("id"),
                         "subject": item.get("subject", ""),
-                        "from": (item.get("from") or {}).get("emailAddress", {}).get("address", ""),
+                        "from": ((item.get("from") or {}).get("emailAddress") or {}).get("address", ""),
                         "date": item.get("receivedDateTime"),
                         "snippet": item.get("bodyPreview", ""),
                         "web_url": item.get("webLink"),
