@@ -22,6 +22,8 @@ jobs:
       DATABASE_URL: ${{ secrets.STAGING_DATABASE_URL }}
       MIGRATION_DATABASE_URL: ${{ secrets.STAGING_MIGRATION_DATABASE_URL }}
       REDIS_URL: ${{ secrets.STAGING_REDIS_URL }}
+      STAGING_DATABASE_HOST: ${{ vars.STAGING_DATABASE_HOST }}
+      STAGING_REDIS_HOST: ${{ vars.STAGING_REDIS_HOST }}
       STAGING_REDIS_DURABILITY_ATTESTED: ${{ vars.STAGING_REDIS_DURABILITY_ATTESTED }}
     steps:
       - name: Check out repository
@@ -40,7 +42,7 @@ jobs:
         run: |
           python - <<'PY'
           import os
-          missing = [key for key in ("DATABASE_URL", "MIGRATION_DATABASE_URL", "REDIS_URL") if not os.getenv(key, "").strip()]
+          missing = [key for key in ("DATABASE_URL", "MIGRATION_DATABASE_URL", "REDIS_URL", "STAGING_DATABASE_HOST", "STAGING_REDIS_HOST") if not os.getenv(key, "").strip()]
           if missing:
               raise SystemExit("GitHub Environment 'staging' is missing: " + ", ".join(missing))
           PY
