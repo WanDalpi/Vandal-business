@@ -61,6 +61,9 @@ Create a separate OpenAI API project for staging and issue a dedicated API key. 
 
 Enter the following values only through Render's protected environment-variable interface:
 - `APP_ENV=staging`;
+- `STAGING_DATABASE_HOST`: hostname-only pin for the dedicated staging Neon project; this must be independently reviewed against the staging project's provider console and must not be copied from an unverified connection secret;
+- `STAGING_REDIS_HOST`: hostname-only pin for the dedicated staging Upstash database; independently verify it in the provider console;
+- `STAGING_REDIS_DURABILITY_ATTESTED=true`: only after the owner has verified Durable Storage, disabled Eviction, and disabled Auto Upgrade in the staging Redis console.
 - `DATABASE_URL`: dedicated Neon staging runtime-role URL with `sslmode=verify-full`;
 - `REDIS_URL`: dedicated Upstash TLS URL;
 - `OIDC_ISSUER`, `OIDC_AUDIENCE`, `OIDC_JWKS_URL`, `OIDC_ALLOWED_CLIENT_IDS`: values from the non-production Auth0 tenant;
@@ -79,14 +82,15 @@ Account creation, email verification, and any provider-specific approvals must b
 
 After the infrastructure and credentials are deliberately provisioned, the acceptance gates are:
 
-1. Verify PostgreSQL TLS 1.2+ and the connected database/project identity.
-2. Verify Redis TLS, PING, Durable Storage and disabled Eviction; record that Free tier has no multi-zone redundancy/daily backup.
-3. Apply migrations with the migration-only role; verify RLS and tenant boundaries with synthetic tenants.
-4. Run the live Auth0 RFC 9068 validation with the dedicated non-production M2M client.
-5. Verify the staging OpenAI API key with a minimal, budget-limited request.
-6. Provision and run the least-privilege retention worker against synthetic expired data; verify counts-only audit evidence.
-7. Perform a backup and restore drill against a disposable isolated staging database. Never restore over the active staging database.
-8. Run the full user journey: login, choose company, receive customer message, generate AI decision, employee approval, audit record, retention.
+1. Independently verify the dedicated staging PostgreSQL project hostname and Redis hostname in their provider consoles. Set the protected `STAGING_DATABASE_HOST` and `STAGING_REDIS_HOST` environment variables to those exact hostnames. The read-only verifier refuses to connect unless runtime PostgreSQL, migration PostgreSQL, and Redis URLs match these pins. The pins are not proof by themselves: review them against provider-console project identities before running the verifier.
+2. Verify PostgreSQL TLS 1.2+ and the connected database/project identity.
+3. Verify Redis TLS, the ACL-compatible read-only EVAL probe, Durable Storage and disabled Eviction; record that Free tier has no multi-zone redundancy/daily backup.
+4. Apply migrations with the migration-only role; verify RLS and tenant boundaries with synthetic tenants.
+5. Run the live Auth0 RFC 9068 validation with the dedicated non-production M2M client.
+6. Verify the staging OpenAI API key with a minimal, budget-limited request.
+7. Provision and run the least-privilege retention worker against synthetic expired data; verify counts-only audit evidence.
+8. Perform a backup and restore drill against a disposable isolated staging database. Never restore over the active staging database.
+9. Run the full user journey: login, choose company, receive customer message, generate AI decision, employee approval, audit record, retention.
 
 A successful CI workflow or HTTP liveness response is not evidence that these live provider checks have passed. Record the workflow URL, timestamp, tested resource identity (never credentials), and result for each gate.
 
