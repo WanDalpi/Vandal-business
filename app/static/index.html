@@ -4,7 +4,8 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="dark">
-  <title>VANDAL BUSINESS</title>
+  <meta name="theme-color" content="#090d12">
+  <title>VANDAL BUSINESS · Workspace</title>
   <link rel="stylesheet" href="/static/app.css">
   <script defer src="https://cdn.auth0.com/js/auth0-spa-js/2.32/auth0-spa-js.production.js"></script>
   <script defer src="/static/app.js"></script>
@@ -13,11 +14,10 @@
   <div class="shell">
     <header class="topbar">
       <a class="brand" href="/app" aria-label="VANDAL BUSINESS Startseite">
-        <span class="brand-mark">V</span>
-        <span>VANDAL <small>BUSINESS</small></span>
+        <span class="brand-mark">V</span><span>VANDAL <small>BUSINESS</small></span>
       </a>
       <div id="account-controls" class="account-controls" hidden>
-        <span id="user-label" class="user-label"></span>
+        <span class="user-avatar">V</span><span id="user-label" class="user-label"></span>
         <button id="logout-button" class="button button-quiet" type="button">Abmelden</button>
       </div>
     </header>
@@ -25,78 +25,82 @@
     <main>
       <section id="login-view" class="login-view">
         <div class="eyebrow">YOUR DIGITAL BUSINESS EMPLOYEE</div>
-        <h1>Dein Unternehmen.<br><span>Ein intelligenter Arbeitsplatz.</span></h1>
-        <p class="lead">Verbinde deine Arbeits-Apps und frage VANDAL nach Informationen aus deinem Unternehmensalltag.</p>
+        <h1>Ein Arbeitsplatz.<br><span>Ein intelligenter Mitarbeiter.</span></h1>
+        <p class="lead">Wissen, Kundenkommunikation und verbundene Arbeits-Apps – zentral organisiert, mehrsprachig und unter deiner Kontrolle.</p>
         <button id="login-button" class="button button-primary button-large" type="button" disabled>Anmelden</button>
         <p id="setup-note" class="setup-note" hidden></p>
         <p id="login-error" class="error-text" role="alert"></p>
+        <div class="login-points"><span>● Tenant-isoliert</span><span>● Menschliche Freigabe</span><span>● Mehrsprachig</span></div>
       </section>
 
-      <section id="dashboard-view" hidden>
-        <div class="dashboard-heading">
-          <div>
-            <div class="eyebrow">VANDAL WORKSPACE</div>
-            <h1>Guten Tag.</h1>
-            <p class="muted">Deine verbundenen Arbeits-Apps an einem Ort.</p>
-          </div>
-          <label class="company-picker">
-            <span>Unternehmen</span>
-            <select id="company-select" aria-label="Unternehmen auswählen"></select>
-          </label>
-        </div>
+      <section id="dashboard-view" class="workspace" hidden>
+        <aside class="sidebar">
+          <div class="workspace-label">WORKSPACE</div>
+          <label class="company-picker"><span>Unternehmen</span><select id="company-select" aria-label="Unternehmen auswählen"></select></label>
+          <nav class="side-nav" aria-label="Hauptnavigation">
+            <button class="nav-item active" type="button" data-view="overview"><span>⌂</span> Übersicht</button>
+            <button class="nav-item" type="button" data-view="assistant"><span>✳</span> VANDAL Assistent</button>
+            <button class="nav-item" type="button" data-view="knowledge"><span>▤</span> Firmenwissen</button>
+            <button class="nav-item" type="button" data-view="history"><span>◷</span> Verlauf</button>
+            <button class="nav-item" type="button" data-view="integrations"><span>⌘</span> Integrationen</button>
+          </nav>
+          <div class="sidebar-foot"><span class="live-dot"></span> Geschützter Arbeitsbereich</div>
+        </aside>
 
-        <section class="panel">
-          <div class="panel-heading">
-            <div>
-              <div class="eyebrow">CONNECT</div>
-              <h2>Deine Apps</h2>
-              <p class="muted">Einmal verbinden. VANDAL kann anschließend freigegebene Informationen lesen.</p>
+        <div class="workspace-main">
+          <section class="view-panel active" data-panel="overview">
+            <div class="page-heading">
+              <div><div class="eyebrow">VANDAL WORKSPACE</div><h1>Guten Tag.</h1><p class="muted">Hier läuft dein Unternehmensalltag zusammen.</p></div>
+              <span class="secure-chip">● SICHERER BEREICH</span>
             </div>
-            <span id="connection-count" class="count-pill">0 verbunden</span>
-          </div>
-          <div id="integration-list" class="integration-grid">
-            <p class="muted">Verbindungen werden geladen …</p>
-          </div>
-          <p id="integration-error" class="error-text" role="alert"></p>
-        </section>
-
-        <section id="ask-panel" class="panel ask-panel">
-          <div class="panel-heading">
-            <div>
-              <div class="eyebrow">ASK VANDAL</div>
-              <h2>Was möchtest du wissen?</h2>
-              <p class="muted">VANDAL durchsucht nur verbundene Apps, für die du Leserechte hast.</p>
+            <div class="welcome-banner">
+              <div><div class="eyebrow">DEIN DIGITALER MITARBEITER</div><h2>Was steht heute an?</h2><p>Stelle Fragen, verwalte dein Firmenwissen und behalte verbundene Apps im Blick.</p><button class="button button-primary" type="button" data-go="assistant">VANDAL fragen <span>→</span></button></div>
+              <div class="banner-mark">V<span>.</span></div>
             </div>
-            <span class="read-only-pill">READ ONLY</span>
-          </div>
-          <form id="ask-form">
-            <label class="sr-only" for="question-input">Frage an VANDAL</label>
-            <textarea id="question-input" rows="3" maxlength="2000" placeholder="Zum Beispiel: Finde die letzte Rechnung von Example GmbH …" required></textarea>
-            <div class="ask-actions">
-              <span class="muted small">Keine E-Mails werden versendet und keine Dateien verändert.</span>
-              <button id="ask-button" class="button button-primary" type="submit">VANDAL fragen <span aria-hidden="true">→</span></button>
+            <div class="stat-grid">
+              <article class="stat-card"><span class="stat-icon">✳</span><span class="stat-label">ASSISTENT</span><strong>Bereit</strong><small>Antwortentwürfe mit Freigabe</small></article>
+              <article class="stat-card"><span class="stat-icon">▤</span><span class="stat-label">FIRMENWISSEN</span><strong id="knowledge-count">–</strong><small>Aktive Wissensdokumente</small></article>
+              <article class="stat-card"><span class="stat-icon">⌘</span><span class="stat-label">INTEGRATIONEN</span><strong id="overview-connections">–</strong><small>Verbundene Arbeitskonten</small></article>
+              <article class="stat-card"><span class="stat-icon">◷</span><span class="stat-label">VERLAUF</span><strong id="history-count">–</strong><small>Aktive Unterhaltungen</small></article>
             </div>
-          </form>
-          <p id="ask-error" class="error-text" role="alert"></p>
-          <section id="answer-panel" class="answer-panel" hidden aria-live="polite">
-            <h3>Antwort von VANDAL</h3>
-            <p id="answer-text" class="answer-text"></p>
-            <div id="source-list" class="source-list"></div>
-            <p class="review-note">Bitte wichtige Angaben anhand der Originalquelle prüfen.</p>
+            <div class="content-grid">
+              <article class="panel"><div class="panel-heading"><div><div class="eyebrow">QUICK ACCESS</div><h2>Direkt loslegen</h2></div></div><div class="quick-links"><button type="button" data-go="assistant"><b>✳</b><span><strong>VANDAL fragen</strong><small>Informationen finden und Entwürfe vorbereiten</small></span><i>→</i></button><button type="button" data-go="knowledge"><b>▤</b><span><strong>Firmenwissen pflegen</strong><small>Interne Informationen zentral ablegen</small></span><i>→</i></button><button type="button" data-go="integrations"><b>⌘</b><span><strong>Apps verbinden</strong><small>Google Workspace und Microsoft 365</small></span><i>→</i></button></div></article>
+              <article class="panel status-panel"><div class="eyebrow">KONTROLLE & SICHERHEIT</div><h2>Du behältst die Kontrolle.</h2><ul><li>Unternehmensdaten bleiben mandantengetrennt.</li><li>VANDAL erstellt Vorschläge – keine Nachricht wird automatisch versendet.</li><li>Verbundene Apps werden nur mit freigegebenen Leserechten durchsucht.</li></ul><span class="read-only-pill">MENSCHLICHE FREIGABE</span></article>
+            </div>
           </section>
-        </section>
 
-        <section id="employee-note" class="panel notice-panel" hidden>
-          <h2>Dein Teamzugang</h2>
-          <p>Du kannst den Verbindungsstatus sehen. Das Durchsuchen von Unternehmenspostfächern und Dateien ist zunächst auf Eigentümer und Administratoren beschränkt.</p>
-        </section>
+          <section class="view-panel" data-panel="assistant" id="assistant-view">
+            <div class="page-heading"><div><div class="eyebrow">AI WORKSPACE</div><h1>VANDAL Assistent</h1><p class="muted">Dein mehrsprachiger digitaler Mitarbeiter.</p></div><span class="read-only-pill">CONTROLLED AI</span></div>
+            <section id="ask-panel" class="panel ask-panel">
+              <div class="panel-heading"><div><div class="eyebrow">ASK VANDAL</div><h2>Was möchtest du erledigen?</h2><p class="muted">Frage zu deinem Firmenwissen oder zu verbundenen Arbeits-Apps.</p></div><span class="read-only-pill">READ ONLY</span></div>
+              <form id="ask-form"><label class="field-label" for="question-input">Deine Frage oder Kundenanfrage</label><textarea id="question-input" rows="5" maxlength="12000" placeholder="Zum Beispiel: Formuliere eine freundliche Antwort auf Deutsch und erkläre unserem Kunden den nächsten Schritt …" required></textarea><div class="ask-options"><label><span>Sprache der Antwort</span><select id="reply-language"><option value="de">Deutsch</option><option value="pl">Polski</option><option value="en">English</option><option value="tr">Türkçe</option><option value="ar">العربية</option><option value="uk">Українська</option></select></label><span class="muted small">Jeder Entwurf benötigt deine Freigabe.</span></div><div class="ask-actions"><span class="muted small">Keine E-Mails werden versendet und keine Dateien verändert.</span><button id="ask-button" class="button button-primary" type="submit">VANDAL fragen →</button></div></form>
+              <p id="ask-error" class="error-text" role="alert"></p>
+              <section id="answer-panel" class="answer-panel" hidden aria-live="polite"><div class="answer-head"><h3>Antwort von VANDAL</h3><span class="read-only-pill">ENTWURF · NICHT VERSENDET</span></div><p id="answer-text" class="answer-text"></p><div id="source-list" class="source-list"></div><p class="review-note">Bitte wichtige Angaben anhand der Originalquelle prüfen.</p></section>
+            </section>
+            <div id="employee-note" class="panel notice-panel" hidden><h2>Dein Teamzugang</h2><p>Du kannst den Verbindungsstatus sehen. Das Durchsuchen von Unternehmenspostfächern und Dateien ist zunächst auf Eigentümer und Administratoren beschränkt.</p></div>
+          </section>
+
+          <section class="view-panel" data-panel="knowledge">
+            <div class="page-heading"><div><div class="eyebrow">COMPANY MEMORY</div><h1>Firmenwissen</h1><p class="muted">Wichtige Informationen und Dokumente für VANDAL.</p></div><span class="secure-chip">TENANT ISOLATED</span></div>
+            <div class="content-grid knowledge-layout">
+              <section class="panel"><div class="panel-heading"><div><div class="eyebrow">WISSENSBASIS</div><h2>Dokumente</h2><p class="muted">Nur Informationen deines Unternehmens.</p></div><button id="refresh-knowledge" class="button button-quiet" type="button">Aktualisieren</button></div><div id="knowledge-list" class="document-list"><p class="muted">Wissen wird geladen …</p></div><p id="knowledge-error" class="error-text" role="alert"></p></section>
+              <section class="panel" id="knowledge-create-panel"><div class="eyebrow">NEUES WISSEN</div><h2>Information hinzufügen</h2><p class="muted">Lege geprüfte Firmeninformationen als durchsuchbares Wissen ab.</p><form id="knowledge-form"><label class="field-label" for="knowledge-title">Titel</label><input id="knowledge-title" type="text" maxlength="200" placeholder="z. B. Öffnungszeiten und Kontakt" required><label class="field-label" for="knowledge-language">Sprache</label><select id="knowledge-language"><option value="de">Deutsch</option><option value="pl">Polski</option><option value="en">English</option><option value="tr">Türkçe</option><option value="ar">العربية</option><option value="uk">Українська</option></select><label class="field-label" for="knowledge-content">Inhalt</label><textarea id="knowledge-content" rows="8" maxlength="100000" placeholder="Beschreibe Abläufe, Leistungen, Richtlinien oder häufige Kundenfragen …" required></textarea><button id="knowledge-save" class="button button-primary" type="submit">Wissen speichern →</button><p id="knowledge-form-error" class="error-text" role="alert"></p><p class="review-note">Das Speichern kann eine konfigurierte KI-Embedding-Verbindung erfordern.</p></form></section>
+            </div>
+          </section>
+
+          <section class="view-panel" data-panel="history">
+            <div class="page-heading"><div><div class="eyebrow">ACTIVITY</div><h1>Verlauf</h1><p class="muted">Deine zuletzt geführten VANDAL-Unterhaltungen.</p></div><button id="refresh-history" class="button button-quiet" type="button">Aktualisieren</button></div>
+            <section class="panel"><div id="conversation-list" class="document-list"><p class="muted">Verlauf wird geladen …</p></div><p id="history-error" class="error-text" role="alert"></p></section>
+          </section>
+
+          <section class="view-panel" data-panel="integrations">
+            <div class="page-heading"><div><div class="eyebrow">CONNECTED WORKSPACE</div><h1>Integrationen</h1><p class="muted">Verbinde deine Arbeitskonten mit deinem Unternehmensbereich.</p></div><span id="connection-count" class="count-pill">0 verbunden</span></div>
+            <section class="panel"><div class="panel-heading"><div><div class="eyebrow">CONNECT</div><h2>Deine Apps</h2><p class="muted">Freigegebene Informationen lesen – keine Änderungen an externen Daten.</p></div><button id="refresh-integrations" class="button button-quiet" type="button">Aktualisieren</button></div><div id="integration-list" class="integration-grid"><p class="muted">Verbindungen werden geladen …</p></div><p id="integration-error" class="error-text" role="alert"></p></section>
+          </section>
+        </div>
       </section>
     </main>
-
-    <footer>
-      <span>VANDAL BUSINESS</span>
-      <span>Mehrsprachig. Unternehmensbezogen. Kontrolliert.</span>
-    </footer>
+    <footer><span>VANDAL BUSINESS</span><span>Mehrsprachig. Unternehmensbezogen. Kontrolliert.</span></footer>
   </div>
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 </body>
