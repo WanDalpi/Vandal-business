@@ -51,6 +51,9 @@ def test_client_keys_hash_ip_and_separate_scopes():
 
 def test_distributed_counter_allows_limit_then_returns_429(monkeypatch):
     fake = FakeRedis()
+    test_url = "redis://localhost:6379/0"
+    monkeypatch.setenv("REDIS_URL", test_url)
+    monkeypatch.setattr(rate_limit, "_redis_client_url", test_url)
     monkeypatch.setattr(rate_limit, "_redis_client", fake)
     monkeypatch.setenv("RATE_LIMIT_ENABLED", "true")
     request = make_request()
@@ -66,6 +69,9 @@ def test_distributed_counter_allows_limit_then_returns_429(monkeypatch):
 
 def test_sensitive_invitation_acceptance_is_limited_to_ten(monkeypatch):
     fake = FakeRedis()
+    test_url = "redis://localhost:6379/0"
+    monkeypatch.setenv("REDIS_URL", test_url)
+    monkeypatch.setattr(rate_limit, "_redis_client_url", test_url)
     monkeypatch.setattr(rate_limit, "_redis_client", fake)
     monkeypatch.setenv("RATE_LIMIT_ENABLED", "true")
     request = make_request(path="/api/invitations/accept")
@@ -102,6 +108,7 @@ def test_real_redis_lua_counter_is_atomic_and_repairs_missing_ttl(monkeypatch):
 
     async def run():
         client = Redis.from_url(redis_url, decode_responses=True, max_connections=100)
+        monkeypatch.setattr(rate_limit, "_redis_client_url", redis_url)
         monkeypatch.setattr(rate_limit, "_redis_client", client)
         monkeypatch.setenv("RATE_LIMIT_ENABLED", "true")
         # A unique test host gives this run an isolated key. Never FLUSHDB a
