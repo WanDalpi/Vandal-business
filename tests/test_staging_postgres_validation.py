@@ -149,3 +149,26 @@ def test_client_postgres_tls_rejects_an_unencrypted_socket():
     )
     with pytest.raises(RuntimeError, match="ssl_in_use=False"):
         validation.verify_client_postgres_tls(connection, "Test PostgreSQL")
+
+def test_database_migration_role_rejects_nested_privileged_membership():
+    class FakeConnection:
+        statement = ""
+
+        def execute(self, statement):
+            self.statement = str(statement)
+            return self
+
+        def one(self):
+            assert "pg_has_role(current_user, member.oid, 'MEMBER')" in self.statement
+            assert "pg_auth_members" not in self.statement
+            return SimpleNamespace(
+                role_name="vandal_migrator",
+                has_privileged_attributes=False,
+                inherits_privileged_role=True,
+                has_schema_usage=True,
+                has_schema_create=True,
+            )
+
+    with pytest.raises(RuntimeError, match="inherit a privileged role"):
+        validation.verify_database_migration_role(FakeConnection())
+
