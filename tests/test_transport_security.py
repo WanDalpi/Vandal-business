@@ -8,6 +8,26 @@ from app.security.transport import (
 )
 
 
+
+
+@pytest.mark.parametrize("environment", ["staging", "production"])
+def test_standard_provider_postgres_uri_is_pinned_to_psycopg3(monkeypatch, environment):
+    monkeypatch.setenv("APP_ENV", environment)
+    parsed = validate_database_transport(
+        "postgresql://vandal:secret@db.example.test/vandal?sslmode=verify-full"
+    )
+    assert parsed.drivername == "postgresql+psycopg"
+    assert parsed.query["sslmode"] == "verify-full"
+
+
+def test_unsupported_database_driver_is_rejected(monkeypatch):
+    monkeypatch.setenv("APP_ENV", "staging")
+    with pytest.raises(ValueError, match="psycopg 3"):
+        validate_database_transport(
+            "mysql+pymysql://vandal:secret@db.example.test/vandal?sslmode=verify-full"
+        )
+
+
 @pytest.mark.parametrize("environment", ["staging", "production"])
 def test_deployment_database_requires_hostname_verifying_tls(monkeypatch, environment):
     monkeypatch.setenv("APP_ENV", environment)
