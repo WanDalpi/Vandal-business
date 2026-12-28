@@ -86,7 +86,7 @@ Important limitations: the connected-app broker is read-only; provider-side sess
 - A staging web service exists in Frankfurt on the Free plan.
 - Automatic deployment is disabled.
 - The latest observed live deploy is `fba97d125bed5d084edbbbe564027c4cb7b083e8`, matching the current main commit and including the merged workspace UI (#107) and input-limit fix (#108).
-- The root endpoint returned HTTP 200 in the previous check, but this is a liveness response only; it does not establish database, Redis, authentication or tenant-isolation readiness.
+- During the latest external audit, `/`, `/app` and `/docs` returned HTTP 503 through the page-fetch check. Render application logs showed internal health-check `GET /` requests returning 200 and no error-level application logs in the inspected window. External dashboard availability is therefore not confirmed; investigate the restart/cold-start or routing path before accepting staging. The root endpoint remains a liveness check only.
 - This is evidence of the deployed commit only. Staging acceptance is still not claimed.
 
 ### Neon PostgreSQL
