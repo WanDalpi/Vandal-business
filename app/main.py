@@ -123,9 +123,9 @@ class DraftReplyRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     customer_message: str = Field(min_length=1, max_length=12000)
-    customer_language: str = Field(default="auto", max_length=20)
-    reply_language: str = Field(default="de", max_length=20)
-    operator_language: str = Field(default="pl", max_length=20)
+    customer_language: str = Field(default="auto", max_length=20, pattern=r"^(?:auto|[A-Za-z]{2,3}(?:-[A-Za-z0-9]{2,8})*)$")
+    reply_language: str = Field(default="de", max_length=20, pattern=r"^[A-Za-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$")
+    operator_language: str = Field(default="pl", max_length=20, pattern=r"^[A-Za-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$")
     company_id: UUID | None = None
     conversation_id: UUID | None = None
 
