@@ -375,6 +375,8 @@
     ]);
     const active = connections.filter((connection) => connection.status === "connected");
     elements.connectionCount.textContent = `${active.length} verbunden`;
+    const overviewConnections = $("#overview-connections");
+    if (overviewConnections) overviewConnections.textContent = String(active.length);
 
     if (!Array.isArray(catalog) || catalog.length === 0) {
       const note = document.createElement("p");
