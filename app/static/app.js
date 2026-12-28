@@ -36,6 +36,185 @@
     toast: $("#toast"),
   };
 
+
+  const knowledgeList = $("#knowledge-list");
+  const knowledgeCount = $("#knowledge-count");
+  const knowledgeError = $("#knowledge-error");
+  const knowledgeForm = $("#knowledge-form");
+  const knowledgeFormError = $("#knowledge-form-error");
+  const conversationList = $("#conversation-list");
+  const historyCount = $("#history-count");
+  const historyError = $("#history-error");
+
+  function switchView(name) {
+    document.querySelectorAll("[data-panel]").forEach((panel) => {
+      panel.classList.toggle("active", panel.dataset.panel === name);
+    });
+    document.querySelectorAll(".nav-item[data-view]").forEach((button) => {
+      button.classList.toggle("active", button.dataset.view === name);
+    });
+    if (name === "knowledge") loadKnowledge();
+    if (name === "history") loadHistory();
+    if (name === "integrations") loadIntegrations().catch((error) => {
+      elements.integrationError.textContent = error.message || "Verbindungen konnten nicht geladen werden.";
+    });
+  }
+
+  function renderKnowledgeDocuments(documents) {
+    knowledgeList.replaceChildren();
+    knowledgeCount.textContent = String(documents.length);
+    if (!documents.length) {
+      const empty = document.createElement("p");
+      empty.className = "muted";
+      empty.textContent = "Noch keine aktiven Wissensdokumente. Füge rechts die ersten Firmeninformationen hinzu.";
+      knowledgeList.append(empty);
+      return;
+    }
+    for (const documentItem of documents) {
+      const row = document.createElement("article");
+      row.className = "document-row";
+      const main = document.createElement("div");
+      main.className = "document-main";
+      const title = document.createElement("div");
+      title.className = "document-title";
+      title.textContent = documentItem.title;
+      const meta = document.createElement("div");
+      meta.className = "document-meta";
+      meta.textContent = `${documentItem.source_type} · ${documentItem.chunk_count} Abschnitte · Version ${documentItem.current_version_number}`;
+      main.append(title, meta);
+      row.append(main);
+      if (["owner", "admin"].includes(state.companyRole)) {
+        const actions = document.createElement("div");
+        actions.className = "document-actions";
+        actions.append(makeButton("Archivieren", "button button-quiet", async () => {
+          if (!window.confirm(`„${documentItem.title}“ archivieren?`)) return;
+          try {
+            await api(`/api/companies/${state.companyId}/knowledge/documents/${documentItem.document_id}/archive`, { method: "POST" });
+            showToast("Dokument archiviert.");
+            await loadKnowledge();
+          } catch (error) {
+            knowledgeError.textContent = error.message || "Dokument konnte nicht archiviert werden.";
+          }
+        }));
+        row.append(actions);
+      }
+      knowledgeList.append(row);
+    }
+  }
+
+  async function loadKnowledge() {
+    if (!knowledgeList || !state.companyId) return;
+    knowledgeError.textContent = "";
+    knowledgeList.replaceChildren();
+    const loading = document.createElement("p");
+    loading.className = "muted";
+    loading.textContent = "Firmenwissen wird geladen …";
+    knowledgeList.append(loading);
+    try {
+      const documents = await api(`/api/companies/${state.companyId}/knowledge/documents?status=active&limit=100`);
+      renderKnowledgeDocuments(Array.isArray(documents) ? documents : []);
+    } catch (error) {
+      knowledgeList.replaceChildren();
+      knowledgeError.textContent = error.message || "Firmenwissen konnte nicht geladen werden.";
+      knowledgeCount.textContent = "–";
+    }
+  }
+
+  async function createKnowledgeDocument(event) {
+    event.preventDefault();
+    knowledgeFormError.textContent = "";
+    const title = $("#knowledge-title").value.trim();
+    const content = $("#knowledge-content").value.trim();
+    const language = $("#knowledge-language").value;
+    if (!title || !content) return;
+    const saveButton = $("#knowledge-save");
+    saveButton.disabled = true;
+    saveButton.textContent = "Wird gespeichert …";
+    try {
+      await api(`/api/companies/${state.companyId}/knowledge/documents`, {
+        method: "POST",
+        body: JSON.stringify({ title, content, language }),
+      });
+      knowledgeForm.reset();
+      showToast("Firmenwissen wurde gespeichert.");
+      await loadKnowledge();
+    } catch (error) {
+      knowledgeFormError.textContent = error.message || "Wissen konnte nicht gespeichert werden.";
+    } finally {
+      saveButton.disabled = false;
+      saveButton.textContent = "Wissen speichern →";
+    }
+  }
+
+  async function loadHistory() {
+    if (!conversationList || !state.companyId) return;
+    historyError.textContent = "";
+    conversationList.replaceChildren();
+    const loading = document.createElement("p");
+    loading.className = "muted";
+    loading.textContent = "Unterhaltungen werden geladen …";
+    conversationList.append(loading);
+    try {
+      const conversations = await api(`/api/companies/${state.companyId}/conversations?limit=50`);
+      historyCount.textContent = String(conversations.length);
+      conversationList.replaceChildren();
+      if (!conversations.length) {
+        const empty = document.createElement("p");
+        empty.className = "muted";
+        empty.textContent = "Noch keine gespeicherten Unterhaltungen.";
+        conversationList.append(empty);
+        return;
+      }
+      for (const item of conversations) {
+        const row = document.createElement("article");
+        row.className = "document-row";
+        const main = document.createElement("div");
+        main.className = "document-main";
+        const title = document.createElement("div");
+        title.className = "document-title";
+        title.textContent = item.title || "VANDAL-Unterhaltung";
+        const meta = document.createElement("div");
+        meta.className = "document-meta";
+        meta.textContent = `${item.message_count} Nachrichten · ${new Date(item.last_message_at || item.created_at).toLocaleString()}`;
+        main.append(title, meta);
+        const actions = document.createElement("div");
+        actions.className = "document-actions";
+        actions.append(makeButton("Ansehen", "button button-quiet", async () => {
+          try {
+            const detail = await api(`/api/companies/${state.companyId}/conversations/${item.conversation_id}`);
+            const transcript = document.createElement("div");
+            transcript.className = "transcript";
+            const heading = document.createElement("h3");
+            heading.textContent = detail.title || "Unterhaltung";
+            transcript.append(heading);
+            for (const message of detail.messages || []) {
+              const bubble = document.createElement("div");
+              bubble.className = "transcript-message";
+              const label = document.createElement("strong");
+              label.textContent = message.sender_type === "assistant" ? "VANDAL" : "DU";
+              const body = document.createElement("p");
+              body.textContent = message.content;
+              bubble.append(label, body);
+              transcript.append(bubble);
+            }
+            const existing = conversationList.querySelector(".transcript");
+            if (existing) existing.remove();
+            conversationList.append(transcript);
+            transcript.scrollIntoView({ behavior: "smooth", block: "nearest" });
+          } catch (error) {
+            historyError.textContent = error.message || "Unterhaltung konnte nicht geladen werden.";
+          }
+        }));
+        row.append(main, actions);
+        conversationList.append(row);
+      }
+    } catch (error) {
+      conversationList.replaceChildren();
+      historyCount.textContent = "–";
+      historyError.textContent = error.message || "Verlauf konnte nicht geladen werden.";
+    }
+  }
+
   function showToast(message) {
     elements.toast.textContent = message;
     elements.toast.classList.add("visible");
@@ -123,6 +302,8 @@
     const canReadConnectedData = ["owner", "admin"].includes(state.companyRole);
     elements.askPanel.hidden = !canReadConnectedData;
     elements.employeeNote.hidden = canReadConnectedData;
+    const knowledgeCreatePanel = $("#knowledge-create-panel");
+    if (knowledgeCreatePanel) knowledgeCreatePanel.hidden = !["owner", "admin"].includes(state.companyRole);
   }
 
   function renderConnectionCard(catalogItem, connections) {
@@ -194,6 +375,8 @@
     ]);
     const active = connections.filter((connection) => connection.status === "connected");
     elements.connectionCount.textContent = `${active.length} verbunden`;
+    const overviewConnections = $("#overview-connections");
+    if (overviewConnections) overviewConnections.textContent = String(active.length);
 
     if (!Array.isArray(catalog) || catalog.length === 0) {
       const note = document.createElement("p");
@@ -291,8 +474,11 @@
 
   async function askVandal(event) {
     event.preventDefault();
-    const question = elements.questionInput.value.trim();
-    if (!question) return;
+    const rawQuestion = elements.questionInput.value.trim();
+    if (!rawQuestion) return;
+    const replyLanguage = $("#reply-language")?.value || "de";
+    const languageNames = { de: "German", pl: "Polish", en: "English", tr: "Turkish", ar: "Arabic", uk: "Ukrainian" };
+    const question = `${rawQuestion}\n\nPrepare the response in ${languageNames[replyLanguage] || "German"}.`;
     elements.askError.textContent = "";
     elements.askButton.disabled = true;
     elements.askButton.textContent = "VANDAL sucht …";
@@ -320,11 +506,13 @@
   async function loadDashboard() {
     await loadCompanies();
     showDashboard();
+    switchView("overview");
     try {
       await loadIntegrations();
     } catch (error) {
       elements.integrationError.textContent = error.message || "Verbindungen konnten nicht geladen werden.";
     }
+    await Promise.all([loadKnowledge(), loadHistory()]);
     const params = new URLSearchParams(window.location.search);
     const connected = params.get("connected");
     if (connected) {
@@ -407,15 +595,23 @@
     const canRead = ["owner", "admin"].includes(state.companyRole);
     elements.askPanel.hidden = !canRead;
     elements.employeeNote.hidden = canRead;
+    const knowledgeCreatePanel = $("#knowledge-create-panel");
+    if (knowledgeCreatePanel) knowledgeCreatePanel.hidden = !canRead;
     elements.answerPanel.hidden = true;
     try {
       await loadIntegrations();
+      await Promise.all([loadKnowledge(), loadHistory()]);
     } catch (error) {
       elements.integrationError.textContent = error.message || "Unternehmensdaten konnten nicht geladen werden.";
     }
   });
 
   elements.askForm.addEventListener("submit", askVandal);
+  knowledgeForm?.addEventListener("submit", createKnowledgeDocument);
+  $("#refresh-knowledge")?.addEventListener("click", loadKnowledge);
+  $("#refresh-history")?.addEventListener("click", loadHistory);
+  $("#refresh-integrations")?.addEventListener("click", () => loadIntegrations().catch((error) => { elements.integrationError.textContent = error.message || "Verbindungen konnten nicht geladen werden."; }));
+  document.querySelectorAll(".nav-item[data-view], [data-go]").forEach((button) => button.addEventListener("click", () => switchView(button.dataset.view || button.dataset.go)));
 
   window.addEventListener("load", initialize);
   window.addEventListener("message", (event) => {
