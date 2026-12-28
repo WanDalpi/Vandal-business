@@ -8,6 +8,7 @@ provider API check.
 import os
 import re
 import sys
+from urllib.parse import urlsplit
 
 from redis import Redis
 from sqlalchemy import create_engine, text
@@ -18,6 +19,39 @@ from app.security.transport import (
     validate_database_transport,
     validate_redis_transport,
 )
+
+
+
+def _normalized_hostname(host: str) -> str:
+    """Normalize a hostname without accepting a URL, port, or path."""
+    value = host.strip().rstrip(".").lower()
+    if not value or any(char in value for char in "/:@?#"):
+        raise ValueError("Staging resource host pins must contain hostnames only.")
+    return value
+
+
+def verify_staging_resource_identity(
+    database_url: str,
+    migration_database_url: str,
+    redis_url: str,
+    expected_database_host: str,
+    expected_redis_host: str,
+) -> None:
+    """Pin staging connection secrets to independently configured resource hosts."""
+    expected_db = _normalized_hostname(expected_database_host)
+    expected_cache = _normalized_hostname(expected_redis_host)
+    runtime_db = validate_database_transport(database_url)
+    migration_db = validate_database_transport(migration_database_url)
+    redis_host = urlsplit(redis_url).hostname
+
+    if not runtime_db.host or runtime_db.host.lower().rstrip(".") != expected_db:
+        raise ValueError("DATABASE_URL host does not match STAGING_DATABASE_HOST.")
+    if not migration_db.host or migration_db.host.lower().rstrip(".") != expected_db:
+        raise ValueError("MIGRATION_DATABASE_URL host does not match STAGING_DATABASE_HOST.")
+    if not redis_host or redis_host.lower().rstrip(".") != expected_cache:
+        raise ValueError("REDIS_URL host does not match STAGING_REDIS_HOST.")
+
+    print("Staging PostgreSQL and Redis hosts match the independently pinned staging resource identities.")
 
 
 def _safe_database_error(exc: OperationalError) -> str:
@@ -195,11 +229,24 @@ def main() -> int:
     redis_url = os.getenv("REDIS_URL", "").strip()
     migration_database_url = os.getenv("MIGRATION_DATABASE_URL", "").strip()
     durability_attested = os.getenv("STAGING_REDIS_DURABILITY_ATTESTED", "")
+    expected_database_host = os.getenv("STAGING_DATABASE_HOST", "").strip()
+    expected_redis_host = os.getenv("STAGING_REDIS_HOST", "").strip()
     if not database_url or not migration_database_url or not redis_url:
         raise ValueError(
             "Staging runtime database, migration database, and Redis secrets are required."
         )
 
+    if not expected_database_host or not expected_redis_host:
+        raise ValueError(
+            "STAGING_DATABASE_HOST and STAGING_REDIS_HOST must pin the dedicated staging resources."
+        )
+    verify_staging_resource_identity(
+        database_url,
+        migration_database_url,
+        redis_url,
+        expected_database_host,
+        expected_redis_host,
+    )
     parsed = validate_database_transport(database_url)
     validate_redis_transport(redis_url)
 
