@@ -67,7 +67,7 @@ Enter the following values only through Render's protected environment-variable 
 - `OPENAI_API_KEY`: a dedicated staging-only secret, required for draft generation and knowledge embeddings. Never reuse a production key;
 - `CONVERSATION_RETENTION_DAYS=30` (declared explicitly by the Blueprint).
 
-The `/` health check is liveness only. In the latest external audit, `/`, `/app` and `/docs` returned HTTP 503, while Render logs showed internal health-check `GET /` requests returning 200 and no error-level application logs in the inspected window. External dashboard availability is not confirmed; investigate the restart/cold-start or routing path before accepting staging. A root 200 alone does not prove database connectivity, Redis readiness, authentication, or tenant isolation.
+The `/` health check is liveness only. The first external fetch of `/`, `/app` and `/docs` returned HTTP 503 during an instance restart. After Render logs confirmed startup completed, a fresh fetch successfully returned the `/app` workspace page and `/` returned JSON `status: running`, `version: 0.4.0`; `/docs` returned an empty-content extraction, not a confirmed HTTP failure. The transient 503 recovered. This verifies only the public page shell and liveness endpoint, not authenticated UI flows, database connectivity, Redis readiness, authentication, or tenant isolation.
 
 ## 4. Auth0 non-production
 
