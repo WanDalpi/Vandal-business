@@ -28,10 +28,18 @@ def test_staging_postgres_uses_system_ca_bundle_and_keeps_verify_full(monkeypatc
         "DATABASE_URL",
         "postgresql+psycopg://user:secret@db.example.test/app?sslmode=verify-full",
     )
+    monkeypatch.setenv("MIGRATION_DATABASE_URL", "postgresql+psycopg://migrator:secret@db.example.test/app?sslmode=verify-full")
     monkeypatch.setenv("REDIS_URL", "rediss://cache.example.test:6379/0")
-    captured = {}
+    captured = {"engines": []}
 
     class FakeConnection:
+        def __init__(self):
+            self.connection = SimpleNamespace(
+                driver_connection=SimpleNamespace(
+                    pgconn=SimpleNamespace(ssl_in_use=True)
+                )
+            )
+
         def __enter__(self):
             return self
 
@@ -45,18 +53,25 @@ def test_staging_postgres_uses_system_ca_bundle_and_keeps_verify_full(monkeypatc
         def one(self):
             if "FROM pg_roles AS r" in self.statement:
                 return SimpleNamespace(has_privileged_role=False, owns_application_tables=False)
-            return SimpleNamespace(ssl=True, version="TLSv1.3", cipher="TLS_AES_256_GCM_SHA384")
+            if "FROM pg_roles r" in self.statement:
+                return SimpleNamespace(
+                    role_name="vandal_migrator",
+                    has_privileged_attributes=False,
+                    inherits_privileged_role=False,
+                    has_schema_usage=True,
+                    has_schema_create=True,
+                )
+            return SimpleNamespace()
 
     class FakeEngine:
         def connect(self):
             return FakeConnection()
 
         def dispose(self):
-            captured["disposed"] = True
+            captured["disposed_count"] = captured.get("disposed_count", 0) + 1
 
     def fake_create_engine(url, **kwargs):
-        captured["url"] = url
-        captured.update(kwargs)
+        captured["engines"].append({"url": url, **kwargs})
         return FakeEngine()
 
     monkeypatch.setattr(validation, "create_engine", fake_create_engine)
@@ -64,10 +79,18 @@ def test_staging_postgres_uses_system_ca_bundle_and_keeps_verify_full(monkeypatc
 
     assert validation.main() == 0
 
-    assert captured["connect_args"]["sslrootcert"] == "/etc/ssl/certs/ca-certificates.crt"
-    assert captured["connect_args"]["connect_timeout"] == 5
-    assert captured["url"].query["sslmode"] == "verify-full"
-    assert captured["disposed"] is True
+    assert len(captured["engines"]) == 2
+    assert all(
+        engine["connect_args"]["sslrootcert"] == "/etc/ssl/certs/ca-certificates.crt"
+        for engine in captured["engines"]
+    )
+    assert all(engine["connect_args"]["connect_timeout"] == 5 for engine in captured["engines"])
+    assert all(
+        engine["connect_args"]["ssl_min_protocol_version"] == "TLSv1.2"
+        for engine in captured["engines"]
+    )
+    assert all(engine["url"].query["sslmode"] == "verify-full" for engine in captured["engines"])
+    assert captured["disposed_count"] == 2
 
 
 def test_database_runtime_role_rejects_bypassrls_or_privileged_membership():
@@ -102,3 +125,50 @@ def test_database_error_diagnostic_does_not_expose_plain_password_assignment():
 
     assert "super-secret-value" not in diagnostic
     assert "password: [REDACTED]" in diagnostic
+
+
+
+def test_client_postgres_tls_requires_an_encrypted_socket():
+    connection = SimpleNamespace(
+        connection=SimpleNamespace(
+            driver_connection=SimpleNamespace(
+                pgconn=SimpleNamespace(ssl_in_use=True)
+            )
+        )
+    )
+    assert validation.verify_client_postgres_tls(connection, "Test PostgreSQL") is None
+
+
+def test_client_postgres_tls_rejects_an_unencrypted_socket():
+    connection = SimpleNamespace(
+        connection=SimpleNamespace(
+            driver_connection=SimpleNamespace(
+                pgconn=SimpleNamespace(ssl_in_use=False)
+            )
+        )
+    )
+    with pytest.raises(RuntimeError, match="ssl_in_use=False"):
+        validation.verify_client_postgres_tls(connection, "Test PostgreSQL")
+
+def test_database_migration_role_rejects_nested_privileged_membership():
+    class FakeConnection:
+        statement = ""
+
+        def execute(self, statement):
+            self.statement = str(statement)
+            return self
+
+        def one(self):
+            assert "pg_has_role(current_user, member.oid, 'MEMBER')" in self.statement
+            assert "pg_auth_members" not in self.statement
+            return SimpleNamespace(
+                role_name="vandal_migrator",
+                has_privileged_attributes=False,
+                inherits_privileged_role=True,
+                has_schema_usage=True,
+                has_schema_create=True,
+            )
+
+    with pytest.raises(RuntimeError, match="inherit a privileged role"):
+        validation.verify_database_migration_role(FakeConnection())
+
