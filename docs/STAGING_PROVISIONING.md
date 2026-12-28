@@ -1,6 +1,6 @@
 # Isolated staging provisioning runbook — Frankfurt
 
-Status as of 2026-12-28: the operator workspace UI is merged to `main` (PR #107) and the assistant input limit fix is merged (PR #108). A Render staging service and a Neon staging branch exist, but the service still runs an older commit and no staging acceptance or deployment of the new panel has been completed.
+Status as of 2026-12-28: the operator workspace UI is merged to `main` (PR #107) and the assistant input limit fix is merged (PR #108). The latest observed Render staging deploy is commit `fba97d125bed5d084edbbbe564027c4cb7b083e8`, matching current `main` and including the workspace UI. The public `/app` shell and `/` liveness endpoint responded after a transient instance restart; this does not establish staging acceptance, authenticated-flow readiness, provider connectivity, database/cache security, or tenant isolation.
 
 ## Target architecture
 
