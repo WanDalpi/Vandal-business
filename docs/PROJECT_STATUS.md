@@ -11,7 +11,7 @@ This document separates implemented repository capabilities, CI evidence, provis
 
 VANDAL BUSINESS has a substantial secured backend and an initial same-origin web dashboard. Implemented foundations include OIDC authentication, server-managed company membership, PostgreSQL tenant isolation, company knowledge, multilingual draft generation, conversation/decision records, Google Workspace and Microsoft 365 connection flows, and a read-only connected-app agent.
 
-The project is **not staging-accepted and not production-ready**. The Render staging service is behind the current `main`; hosted provider flows and live database/cache security checks remain to be evidenced. Retention and recovery drills are not yet operationally verified.
+The project is **not staging-accepted and not production-ready**. The latest observed Render deploy matches current `main`, and the public `/app` shell and `/` liveness endpoint responded after a transient restart. Authenticated flows, provider connectivity, live database/cache security checks, retention and recovery drills remain to be evidenced.
 
 ## Repository and merge state
 
@@ -26,7 +26,7 @@ Recent merged work on `main`:
 | #107 | Operator workspace UI, company knowledge and conversation views | Merged |
 | #108 | Assistant question input limit fix | Merged |
 
-The current main commit is `e65c247e7fc58ca227f232c3578a6a25b61066a6`.
+The current main commit is `fba97d125bed5d084edbbbe564027c4cb7b083e8`.
 
 ### CI on current main
 
@@ -40,7 +40,7 @@ These results validate the repository commit and CI environment only. They do no
 
 ### Open dependency PRs
 
-The following Dependabot branches have passing checks on their current heads, but their base is the preceding main commit (`e65c247e`) and they must be refreshed against the current main before merge:
+The following Dependabot branches have passing checks on their current heads, but their base is the preceding main commit (`e65c247e`) and they must be refreshed against the current main (`fba97d1`) before merge:
 
 | PR | Dependency | Latest observed checks |
 |---|---|---|
@@ -91,8 +91,9 @@ Important limitations: the connected-app broker is read-only; provider-side sess
 
 ### Neon PostgreSQL
 
-- A dedicated staging branch named `vandal-staging` and database `neondb` exist.
-- A dedicated migration role `vandal_migrator` is part of the staging setup.
+- A staging branch named `vandal-staging` and database `neondb` exist in the same Neon project as the branch named `production`; `vandal-staging` is a child of `production` (`init_source=parent-data`). This is not the target architecture of a separate staging project and must remain a release blocker until the isolation design is corrected or explicitly reviewed.
+- Read-only catalog inspection found only the `neon_auth` schema (nine Neon Auth tables), no application tables and no applied Alembic revision. Estimated live row counts in the nine `neon_auth` tables were zero at the audit; no row contents were read. The application schema is therefore not provisioned yet.
+- A dedicated migration role `vandal_migrator` is described by the staging setup, but its live privileges and TLS configuration still require verification.
 - The intended transport policy is `sslmode=verify-full`.
 - A recent live check observed TLS in use but did not reliably report the negotiated protocol/cipher. The latest role/TLS validation has not been rerun and evidenced against the current repository revision.
 - Do not use `pg_stat_ssl.ssl=false` alone to conclude TLS is absent when the provider terminates TLS at its proxy; verify the client-side psycopg connection state and hostname/certificate validation.
@@ -138,7 +139,7 @@ Not yet evidenced as complete: isolated backup/restore drill, migration recovery
 4. Re-run staging PostgreSQL TLS, database identity and role-membership checks on the latest code.
 5. Verify Redis TLS, ACLs, persistence/durability and eviction behavior from provider evidence.
 6. Run non-production Auth0/OIDC validation: token profile, JWKS rotation, login, logout, refresh and tenant membership.
-7. Deploy a reviewed current commit to staging deliberately; verify the deployed SHA. Keep automatic deployment disabled.
+7. Resolve the Neon staging-project isolation gap and provision the application schema only after reviewing the complete Alembic chain and role grants; then deploy a reviewed current commit to staging deliberately and verify the deployed SHA. Keep automatic deployment disabled.
 8. Run two-tenant end-to-end journeys with synthetic data, including knowledge retrieval, connected-app read-only retrieval, draft approval boundary and audit records.
 9. Exercise database/Redis outages, concurrency, migration recovery, backup restore, monitoring and alerts.
 10. Complete privacy/legal documentation and operational runbooks; only then conduct a formal production-readiness review.
