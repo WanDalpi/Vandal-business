@@ -26,7 +26,7 @@ The Render Blueprint in `render.yaml` defines only the application service. It d
 
 ## 1. Neon PostgreSQL
 
-Target a dedicated staging project in AWS Frankfurt (`aws-eu-central-1`); do not branch from or restore a production database. Current inventory has one Neon project with a default branch named `production` and a child branch named `vandal-staging`. The staging branch was created from its parent (`init_source=parent-data`). A read-only aggregate check found zero rows in `neon_auth.user`, `neon_auth.organization`, `neon_auth.member`, and `neon_auth.session`; the database currently has only the Neon Auth schema and no application tables. This is not sufficient proof of production-data isolation: confirm the branch's provenance and keep it out of service until the owner confirms it is synthetic-only or a separate clean staging project is approved.
+Target a dedicated staging project in AWS Frankfurt (`aws-eu-central-1`); do not branch from or restore a production database. Current inventory has one Neon project with a default branch named `production` and a child branch named `vandal-staging`. The staging branch was created from its parent (`init_source=parent-data`). Both the parent branch named `production` and the `vandal-staging` branch were inspected without reading row contents: each currently has only the Neon Auth schema, no application tables, and zero rows in `neon_auth.user`, `neon_auth.organization`, `neon_auth.member`, and `neon_auth.session`. No production application records were found in either branch at this audit. Keep staging synthetic-only and repeat this check before introducing any non-test data.
 
 Use separate least-privilege roles:
 - runtime role for the API, with RLS enforced and no superuser or `BYPASSRLS`;
