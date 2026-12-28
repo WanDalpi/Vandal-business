@@ -59,11 +59,13 @@ The Blueprint defines `vandal-business-staging` in Frankfurt on Render's Free pl
 
 Create a separate OpenAI API project for staging and issue a dedicated API key. Set usage limits/budget alerts before enabling requests; ChatGPT subscriptions do not include API usage. Do not enable paid usage until the owner has reviewed and approved pricing and spending limits.
 
-Enter the following values only through Render's protected environment-variable interface:
+Configure the verifier's non-secret pins and attestation in the protected GitHub Environment named `staging`:
+- `vars.STAGING_DATABASE_HOST`: hostname-only pin for the dedicated staging Neon project, independently checked against the provider console;
+- `vars.STAGING_REDIS_HOST`: hostname-only pin for the dedicated staging Upstash database, independently checked against the provider console;
+- `vars.STAGING_REDIS_DURABILITY_ATTESTED=true`: only after the owner verifies Durable Storage, disabled Eviction, and disabled Auto Upgrade in the staging Redis console.
+
+Configure application runtime values only through Render's protected environment-variable interface:
 - `APP_ENV=staging`;
-- `STAGING_DATABASE_HOST`: hostname-only pin for the dedicated staging Neon project; this must be independently reviewed against the staging project's provider console and must not be copied from an unverified connection secret;
-- `STAGING_REDIS_HOST`: hostname-only pin for the dedicated staging Upstash database; independently verify it in the provider console;
-- `STAGING_REDIS_DURABILITY_ATTESTED=true`: only after the owner has verified Durable Storage, disabled Eviction, and disabled Auto Upgrade in the staging Redis console.
 - `DATABASE_URL`: dedicated Neon staging runtime-role URL with `sslmode=verify-full`;
 - `REDIS_URL`: dedicated Upstash TLS URL;
 - `OIDC_ISSUER`, `OIDC_AUDIENCE`, `OIDC_JWKS_URL`, `OIDC_ALLOWED_CLIENT_IDS`: values from the non-production Auth0 tenant;
