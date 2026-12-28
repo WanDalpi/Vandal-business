@@ -31,6 +31,15 @@ from app.security.integration_crypto import (
 )
 
 
+def test_oauth_requests_only_currently_used_read_scopes():
+    google_scopes = set(integrations.PROVIDERS["google"]["scopes"])
+    microsoft_scopes = set(integrations.PROVIDERS["microsoft"]["scopes"])
+    assert "https://www.googleapis.com/auth/calendar.readonly" not in google_scopes
+    assert "Calendars.Read" not in microsoft_scopes
+    assert "https://www.googleapis.com/auth/gmail.readonly" in google_scopes
+    assert "Mail.Read" in microsoft_scopes
+
+
 def test_integration_tokens_are_authenticated_encrypted_and_never_plaintext(monkeypatch):
     monkeypatch.setenv("INTEGRATION_TOKEN_ENCRYPTION_KEY", Fernet.generate_key().decode())
     secret = "provider-access-token-do-not-log"

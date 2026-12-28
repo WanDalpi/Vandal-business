@@ -72,7 +72,6 @@ PROVIDERS: dict[str, dict[str, object]] = {
             "profile",
             "https://www.googleapis.com/auth/gmail.readonly",
             "https://www.googleapis.com/auth/drive.metadata.readonly",
-            "https://www.googleapis.com/auth/calendar.readonly",
         ),
     },
     "microsoft": {
@@ -82,7 +81,7 @@ PROVIDERS: dict[str, dict[str, object]] = {
         "authorization_endpoint": "https://login.microsoftonline.com/organizations/oauth2/v2.0/authorize",
         "token_endpoint": "https://login.microsoftonline.com/organizations/oauth2/v2.0/token",
         "profile_endpoint": "https://graph.microsoft.com/v1.0/me?$select=id,displayName,mail,userPrincipalName",
-        "scopes": ("openid", "profile", "email", "offline_access", "User.Read", "Mail.Read", "Files.Read", "Calendars.Read"),
+        "scopes": ("openid", "profile", "email", "offline_access", "User.Read", "Mail.Read", "Files.Read"),
     },
 }
 

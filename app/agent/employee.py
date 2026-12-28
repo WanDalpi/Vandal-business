@@ -1,14 +1,12 @@
 import json
 import os
 
-from dotenv import load_dotenv
 from openai import OpenAI
 from pydantic import ValidationError
 
 from app.schemas.company import CompanyContext
 from app.schemas.employee import EmployeeDraft
 
-load_dotenv()
 
 
 class MissingAPIKeyError(Exception):
@@ -109,6 +107,7 @@ def create_employee_draft(
             model=model,
             instructions=instructions,
             input=prompt,
+            store=False,
             text={
                 "format": {
                     "type": "json_schema",

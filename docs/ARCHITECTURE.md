@@ -50,7 +50,7 @@ The permission mapping is centralized in `app/security/authorization.py`:
 
 ## Tenant boundary and limitations
 
-Company access is checked in the application layer on every current company-scoped endpoint. The draft endpoint accepts no caller-supplied company facts; it uses the profile of the authorized company. There is no persistent customer record, conversation store, or background-job tenant data yet.
+Company access is checked in the application layer on every current company-scoped endpoint. Draft generation uses the authorized company profile and tenant-scoped knowledge. PostgreSQL also stores tenant-scoped conversation threads/messages/summaries, approved business-memory records, decision runs and knowledge documents/files/versions. These records are protected by the corresponding RLS policies and application permission checks; each newly added table still requires explicit grant, RLS and integration-test review.
 
 PostgreSQL RLS is enabled and forced on `users`, `companies`, `memberships`, `audit_events`, and `invitations`. User reads are restricted to the exact verified OIDC identity, the current user, or a single target account lookup after owner/admin authorization. User inserts require the verified OIDC identity and invitation-email context; updates are limited to the current user's verified email change. A database trigger prevents runtime changes to identity keys, display name, account status, and token-validity cutoff, and no runtime delete policy exists. The API sets transaction-local `app.oidc_issuer` and `app.oidc_subject` before identity lookup, `app.user_id` after resolving the verified internal user, `app.company_id` after resolving active membership, and `app.target_user_id` only after owner/admin authorization. Audit-event reads are limited to the selected company; inserts must match both selected company and authenticated actor; no runtime update/delete policies exist. Invitation lookup during acceptance is limited to the verified email placed in transaction-local `app.invited_email`; invitation writes remain company-scoped, deletes are denied, and a database trigger protects immutable token/identity fields. The runtime database role must be a non-superuser, non-owner role with `NOBYPASSRLS`. RLS supplements rather than replaces application-level authorization. These transaction settings are application-controlled context and do not make a compromised application process or arbitrary SQL execution safe.
 
@@ -63,17 +63,18 @@ The PostgreSQL 16 integration workflow passed on 2026-12-22 for the RLS foundati
 - The model cannot send messages, make bookings, quote unprovided prices, make promises, change records, or claim an external action occurred.
 - Every draft requires human approval; the API returns `sent: false`.
 
-## Remaining security work before Staging
+## Remaining validation and security work before Production
 
-1. Integrate or operationally automate identity-provider browser-session and refresh-token revocation. Current API logout revokes the exact access token; provider sessions remain a separate action.
-2. Add account- and tenant-aware abuse controls beyond the current per-IP Redis rate limits, plus monitoring, alerting, secret rotation, retention/deletion, and backup/restore drills.
-3. Validate the selected provider's live RFC 9068 configuration, JWKS rotation, verified-email mapping, and refresh-token behavior using synthetic accounts.
-4. Complete invitation delivery UX and audit-log retention/export controls.
-5. Obtain explicit approval before provisioning hosted Staging infrastructure or deploying any environment.
+1. Validate the deployed staging environment end to end, including real PostgreSQL and Redis TLS, least-privilege roles, provider configuration and two-tenant isolation.
+2. Configure and execute the scheduled retention worker with a dedicated least-privilege credential; verify retention and deletion behavior on synthetic data.
+3. Complete backup restoration drills, outage/concurrency tests, monitoring, alerting, secret rotation and operational runbooks.
+4. Validate live IdP JWKS rotation, verified-email mapping, browser-session and refresh-token behavior using synthetic accounts. API logout revokes the presented access token; provider sessions remain a separate action.
+5. Complete invitation delivery UX and audit-log retention/export controls.
+6. Review privacy, data-processing and subprocessor disclosures before onboarding customers.
 
 ## Audited membership administration
 
-Owners can add an already-provisioned active account to their company and assign any supported role. Admins can add employees and activate/deactivate employee memberships, but cannot grant privileged roles or manage owners/admins. Only owners can change privileged roles. The API prevents removal or demotion of the last active owner. Membership mutation and its audit event are committed atomically; failed mutations do not leave a success event. Audit metadata contains only role and active-state transitions, not email addresses, tokens, customer messages, or credentials. Invitation and external identity provisioning flows are not implemented yet.
+Owners can add an already-provisioned active account to their company and assign any supported role. Admins can add employees and activate/deactivate employee memberships, but cannot grant privileged roles or manage owners/admins. Only owners can change privileged roles. The API prevents removal or demotion of the last active owner. Membership mutation and its audit event are committed atomically; failed mutations do not leave a success event. Audit metadata contains only role and active-state transitions, not email addresses, tokens, customer messages, or credentials. The invitation lifecycle is implemented separately; invitations are manually delivered and do not create or manage identities at the external identity provider.
 
 
 ## Secure invitation lifecycle

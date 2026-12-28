@@ -143,7 +143,7 @@ CI does not prove a real identity-provider tenant, hosted TLS handshake, provide
 - Exercise Redis/PostgreSQL outages, concurrent access, backup restore and migration recovery.
 - Confirm retention/deletion policy, monitoring, alerting, secret rotation and operational runbooks.
 
-VANDAL is not currently post-quantum secure. See [PQC readiness](docs/POST_QUANTUM_READINESS.md). No provider is approved and no Staging or Production environment is provisioned by this repository documentation.
+VANDAL is not currently post-quantum secure. See [PQC readiness](docs/POST_QUANTUM_READINESS.md). A staging stack has been provisioned outside the repository, but its latest live PostgreSQL/Redis validation and full application deployment are still release gates. Production readiness is not claimed.
 
 ## Review and deployment boundary
 
@@ -158,7 +158,7 @@ release gates.
 
 ## Company knowledge (first increment)
 
-The company knowledge foundation uses the existing PostgreSQL database with the pgvector extension. Authenticated owners/admins can ingest bounded plain-text knowledge; active company members can retrieve relevant chunks within their authorized company. Documents and chunks have forced PostgreSQL RLS, and every chunk is embedded with `text-embedding-3-small` (1536 dimensions). Retrieved chunks are now supplied to draft generation as untrusted reference material, and returned with source metadata for operator review. File upload, OCR, URL crawling, and general internet search remain out of scope. See [knowledge architecture](docs/KNOWLEDGE_BASE.md). A DBA must provision the `vector` extension before migration `0007_company_knowledge`.
+The company knowledge foundation uses PostgreSQL with pgvector. Authenticated owners/admins can manage company knowledge documents and versions, including supported text/PDF/DOCX uploads; active company members can retrieve relevant chunks within their authorized company. Documents, files and chunks are tenant-scoped with forced PostgreSQL RLS. Retrieved chunks are supplied to draft generation as untrusted reference material and returned with source metadata for operator review. OCR, URL crawling and general internet search remain out of scope. See [knowledge architecture](docs/KNOWLEDGE_BASE.md).
 
 ## VANDAL web app
 
@@ -166,4 +166,4 @@ The same-origin dashboard is served at `/app`. It includes Auth0 SPA sign-in, a 
 
 Before using the browser UI, configure a dedicated Auth0 Single Page Application and set `VANDAL_PUBLIC_CLIENT_ID`. Add that public Client ID to `OIDC_ALLOWED_CLIENT_IDS`; never expose a client secret to the browser. See [VANDAL web app setup](docs/VANDAL_WEB_APP_SETUP.md).
 
-The web UI is in the repository but has not been deployed or validated against a live Auth0 SPA client or live Google/Microsoft provider credentials.
+The web UI is in the repository and a staging Render service exists, but the service may lag behind the current main branch. Live Auth0 SPA and Google/Microsoft provider credentials still require end-to-end staging validation.
