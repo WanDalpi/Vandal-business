@@ -142,7 +142,7 @@ The same-origin dashboard is served at `/app`. It includes Auth0 SPA sign-in, a 
 
 Before using the browser UI, configure a dedicated Auth0 Single Page Application and set `VANDAL_PUBLIC_CLIENT_ID`. Add that public Client ID to `OIDC_ALLOWED_CLIENT_IDS`; never expose a client secret to the browser. See [VANDAL web app setup](docs/VANDAL_WEB_APP_SETUP.md), [tool broker safety](docs/VANDAL_TOOL_BROKER.md) and [Responses orchestration](docs/VANDAL_RESPONSES_ORCHESTRATION.md).
 
-The web UI and staging service configuration exist in the repository/provider accounts, but the currently deployed Render revision is behind `main`. Live Auth0 SPA and Google/Microsoft provider credentials still require end-to-end staging validation.
+The latest observed Render deploy matches current `main` (`fba97d125bed5d084edbbbe564027c4cb7b083e8`), and the public `/app` shell and `/` liveness endpoint responded after a transient instance restart. This does not establish staging acceptance. Live Auth0 SPA and Google/Microsoft provider credentials still require end-to-end staging validation.
 
 ## Current project and release status
 
