@@ -1,6 +1,6 @@
 # Isolated staging provisioning runbook — Frankfurt
 
-Status: blueprint prepared; no resources provisioned and no deployment performed.
+Status as of 2026-12-28: the operator workspace UI is merged to `main` (PR #107) and the assistant input limit fix is merged (PR #108). A Render staging service and a Neon staging branch exist, but the service still runs an older commit and no staging acceptance or deployment of the new panel has been completed.
 
 ## Target architecture
 
@@ -11,7 +11,7 @@ Status: blueprint prepared; no resources provisioned and no deployment performed
 - AI: a dedicated OpenAI API project/key for staging, with usage limits and budget alerts where available.
 - CI secrets: separate GitHub Environments named `staging` and `auth0-nonprod`.
 
-The Render Blueprint in `render.yaml` defines only the application service. It does not create Neon or Upstash resources and does not contain credentials.
+The Render Blueprint in `render.yaml` defines only the application service. It does not create Neon or Upstash resources and does not contain credentials. Existing staging resources must be audited against this target architecture before use.
 
 ## Safety gates
 
@@ -26,7 +26,7 @@ The Render Blueprint in `render.yaml` defines only the application service. It d
 
 ## 1. Neon PostgreSQL
 
-Create a new staging project in AWS Frankfurt (`aws-eu-central-1`). Do not branch from or restore a production database.
+Target a dedicated staging project in AWS Frankfurt (`aws-eu-central-1`); do not branch from or restore a production database. Current inventory has one Neon project with a default branch named `production` and a child branch named `vandal-staging`. The staging branch was created from its parent (`init_source=parent-data`). A read-only aggregate check found zero rows in `neon_auth.user`, `neon_auth.organization`, `neon_auth.member`, and `neon_auth.session`; the database currently has only the Neon Auth schema and no application tables. This is not sufficient proof of production-data isolation: confirm the branch's provenance and keep it out of service until the owner confirms it is synthetic-only or a separate clean staging project is approved.
 
 Use separate least-privilege roles:
 - runtime role for the API, with RLS enforced and no superuser or `BYPASSRLS`;
@@ -55,7 +55,7 @@ The application uses Redis for shared token revocation and rate limiting and int
 
 ## 3. Render application service
 
-The Blueprint defines `vandal-business-staging` in Frankfurt on Render's Free plan with automatic deploy disabled. This avoids committing to a paid Render instance. Free services are for testing only: they spin down after 15 minutes without inbound traffic, take about a minute to wake, have ephemeral local storage, and may be suspended if they initiate unusually high outbound traffic. They are not suitable for production. See [Render's free-instance limits](https://render.com/docs/free). This repository change does not create or deploy the service.
+The Blueprint defines `vandal-business-staging` in Frankfurt on Render's Free plan with automatic deploy disabled. The existing service is present, but its latest live deploy is still commit `81c7616`; it has not yet deployed the workspace UI from `main`. Free services are for testing only: they spin down after 15 minutes without inbound traffic, take about a minute to wake, have ephemeral local storage, and may be suspended if they initiate unusually high outbound traffic. They are not suitable for production. See [Render's free-instance limits](https://render.com/docs/free). Do not trigger a deploy until database provenance, runtime credentials, Auth0, Redis, and the staging acceptance gates are verified.
 
 Create a separate OpenAI API project for staging and issue a dedicated API key. Set usage limits/budget alerts before enabling requests; ChatGPT subscriptions do not include API usage. Do not enable paid usage until the owner has reviewed and approved pricing and spending limits.
 
