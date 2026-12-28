@@ -387,6 +387,14 @@
 
   elements.logoutButton.addEventListener("click", async () => {
     if (!state.auth) return;
+    try {
+      // Revoke the current API access token before ending the IdP browser session.
+      await api("/api/auth/logout", { method: "POST" });
+    } catch (error) {
+      // Fail closed: keep the session available so the operator can retry revocation.
+      showToast(error.message || "Die Sitzung konnte serverseitig nicht widerrufen werden.");
+      return;
+    }
     await state.auth.logout({
       logoutParams: { returnTo: `${window.location.origin}/app` },
     });
