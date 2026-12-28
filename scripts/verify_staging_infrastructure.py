@@ -95,10 +95,8 @@ def verify_database_migration_role(connection) -> None:
                         member.rolsuper OR member.rolcreatedb
                         OR member.rolcreaterole OR member.rolbypassrls
                     )
-                    FROM pg_auth_members m
-                    JOIN pg_roles member ON member.oid = m.roleid
-                    JOIN pg_roles granted ON granted.oid = m.member
-                    WHERE granted.rolname = current_user
+                    FROM pg_roles member
+                    WHERE pg_has_role(current_user, member.oid, 'MEMBER')
                 ), false) AS inherits_privileged_role,
                 has_schema_privilege(current_user, 'public', 'USAGE')
                     AS has_schema_usage,
