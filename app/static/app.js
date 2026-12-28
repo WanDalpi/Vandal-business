@@ -302,6 +302,8 @@
     const canReadConnectedData = ["owner", "admin"].includes(state.companyRole);
     elements.askPanel.hidden = !canReadConnectedData;
     elements.employeeNote.hidden = canReadConnectedData;
+    const knowledgeCreatePanel = $("#knowledge-create-panel");
+    if (knowledgeCreatePanel) knowledgeCreatePanel.hidden = !["owner", "admin"].includes(state.companyRole);
   }
 
   function renderConnectionCard(catalogItem, connections) {
@@ -470,8 +472,11 @@
 
   async function askVandal(event) {
     event.preventDefault();
-    const question = elements.questionInput.value.trim();
-    if (!question) return;
+    const rawQuestion = elements.questionInput.value.trim();
+    if (!rawQuestion) return;
+    const replyLanguage = $("#reply-language")?.value || "de";
+    const languageNames = { de: "German", pl: "Polish", en: "English", tr: "Turkish", ar: "Arabic", uk: "Ukrainian" };
+    const question = `${rawQuestion}\n\nPrepare the response in ${languageNames[replyLanguage] || "German"}.`;
     elements.askError.textContent = "";
     elements.askButton.disabled = true;
     elements.askButton.textContent = "VANDAL sucht …";
@@ -588,6 +593,8 @@
     const canRead = ["owner", "admin"].includes(state.companyRole);
     elements.askPanel.hidden = !canRead;
     elements.employeeNote.hidden = canRead;
+    const knowledgeCreatePanel = $("#knowledge-create-panel");
+    if (knowledgeCreatePanel) knowledgeCreatePanel.hidden = !canRead;
     elements.answerPanel.hidden = true;
     try {
       await loadIntegrations();
