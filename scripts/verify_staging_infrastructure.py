@@ -214,6 +214,7 @@ def main() -> int:
         connect_args={
             "connect_timeout": 5,
             "sslrootcert": "/etc/ssl/certs/ca-certificates.crt",
+            "ssl_min_protocol_version": "TLSv1.2",
         },
     )
     try:
