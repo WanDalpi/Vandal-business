@@ -1,6 +1,7 @@
 """Public UI configuration and authenticated company selector."""
 from __future__ import annotations
 
+import logging
 import os
 from urllib.parse import urlparse
 
@@ -13,6 +14,8 @@ from app.db.models import Company, Membership, User
 from app.db.session import get_db
 from app.security.authorization import get_current_user
 
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(tags=["profile"])
 
@@ -49,7 +52,14 @@ def list_my_companies(
             )
             .order_by(Company.company_name, Company.id)
         ).all()
-    except SQLAlchemyError:
+    except SQLAlchemyError as exc:
+        original = getattr(exc, "orig", None)
+        sqlstate = getattr(original, "sqlstate", None) or getattr(original, "pgcode", None)
+        logger.error(
+            "Company list query failed; error_type=%s sqlstate=%s",
+            type(exc).__name__,
+            sqlstate or "unknown",
+        )
         raise HTTPException(status_code=503, detail="Company list is temporarily unavailable.") from None
     return [
         {
