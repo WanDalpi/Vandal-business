@@ -112,7 +112,7 @@ assert_sql() {
 }
 
 # Keep the restore check aligned with the latest additive migration.
-assert_sql "0018_pi_identity_links" "SELECT version_num FROM alembic_version"
+assert_sql "0019_pi_identity_link_audit" "SELECT version_num FROM alembic_version"
 assert_sql "1" "SELECT count(*) FROM users WHERE id = '00000000-0000-4000-8000-000000000001'"
 assert_sql "1" "SELECT count(*) FROM companies WHERE id = '00000000-0000-4000-8000-000000000002'"
 assert_sql "1" "SELECT count(*) FROM memberships WHERE id = '00000000-0000-4000-8000-000000000003'"
@@ -120,7 +120,7 @@ assert_sql "1" "SELECT count(*) FROM audit_events WHERE id = '00000000-0000-4000
 assert_sql "1" "SELECT count(*) FROM pg_extension WHERE extname = 'vector'"
 
 # Verify forced RLS survives restore on every tenant-scoped table.
-assert_sql "18" "
+assert_sql "19" "
 SELECT count(*)
 FROM pg_class c
 JOIN pg_namespace n ON n.oid = c.relnamespace
@@ -131,7 +131,7 @@ WHERE n.nspname = 'public'
     'conversation_threads', 'conversation_messages', 'conversation_summaries',
     'business_memory_facts', 'decision_runs',
     'integration_connections', 'integration_credentials', 'integration_oauth_transactions',
-    'pi_identity_links'
+    'pi_identity_links', 'pi_identity_link_audit_events'
   ])
   AND c.relrowsecurity IS TRUE
   AND c.relforcerowsecurity IS TRUE
