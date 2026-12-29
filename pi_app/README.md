@@ -2,6 +2,8 @@
 
 This is an isolated Pi Network entry point for the VANDAL Business hackathon workstream.
 
+**Current state:** Pi token verification and authenticated VANDAL-to-Pi account-linking backend endpoints are implemented on the isolated hackathon branch. The full OIDC/Pi UI flow and AI demo are not complete. This is not a production release.
+
 ## Run locally
 
 From the repository root, install the normal project dependencies and configure the existing VANDAL test/development environment. Then run:
@@ -16,7 +18,9 @@ The Pi SDK is initialized in Sandbox mode. Pi authentication must be completed i
 
 `GET https://api.minepi.com/v2/me`
 
-The verification endpoint is:
+## Backend endpoints
+
+### Verify a Pi identity
 
 `POST /api/pi/auth/verify`
 
@@ -26,12 +30,23 @@ Request body:
 {"accessToken":"<short-lived Pi SDK access token>"}
 ```
 
-The token is sent only to the backend for verification. It is not written to local storage, logged, or persisted. The response confirms only the Pi identity.
+The token is sent only to the backend for verification. It is not written to local storage, logged, or persisted. The response confirms only the Pi identity; it does not create a VANDAL session or grant workspace access.
+
+### Link Pi to an existing VANDAL account
+
+The MVP exposes:
+
+- `POST /api/pi/auth/link-intent` — requires the existing authenticated VANDAL user and creates a short-lived, single-use intent.
+- `POST /api/pi/auth/link` — requires the same authenticated VANDAL user, the intent, a fresh Pi access token, and explicit `confirm=true`.
+
+The backend derives the Pi UID only from its verified Pi Platform response. The intent is stored hashed and consumed once. The endpoint does not create a VANDAL user, application session, company, membership, or role. A successful response explicitly reports `workspace_access=false`.
 
 ## Explicit current limitations
 
-- A verified Pi identity does **not** create a VANDAL account, app session, company, or membership.
+- The full Auth0 OIDC login and Pi account-linking experience is **not yet wired into the Pi UI**.
+- A verified or linked Pi identity does **not** create a VANDAL account, app session, company, membership, role, or workspace permission.
 - No company data is accessible from the Pi prototype.
+- A formal append-only audit event for the Pi link operation is still pending.
 - The AI draft form is a non-functional preview; it does not call OpenAI or send messages.
 - No Pi payment flow is implemented and no real payment can be made.
 - The Pi developer-console app registration, Sandbox URL, and Mainnet setup must be completed by the account owner.
@@ -42,8 +57,13 @@ The token is sent only to the backend for verification. It is not written to loc
 - The Platform API URL is a fixed constant; user input cannot choose the verification host.
 - The Pi access token is sent as a Bearer token over HTTPS to Pi's `/me` endpoint.
 - Invalid tokens are rejected. Pi API timeouts and upstream failures fail closed.
-- The endpoint does not trust client-supplied UID/username and returns no company authorization.
+- The endpoints do not trust client-supplied UID/username or authorization fields.
+- Account linking requires an existing VANDAL-authenticated user and explicit confirmation.
+- The Pi identity table uses forced row-level security and uniqueness constraints.
 - The Pi UI is mounted separately at `/pi-app`; existing Auth0 routes and OIDC configuration are unchanged.
+- All work remains on `hackathon/pi-next-vandal-business`; no merge, staging deploy, or production deploy is authorized.
+
+See [the account-linking security design](../docs/PI_ACCOUNT_LINKING_SECURITY_DESIGN.md) for implemented controls, pending gates, and the jury-readiness checklist.
 
 Official references:
 - https://developers.minepi.com/docs/authenticate-user/Authentication
