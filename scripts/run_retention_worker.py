@@ -25,8 +25,8 @@ def _bounded_int(name: str, default: int, minimum: int, maximum: int) -> int:
 
 def main() -> int:
     environment = application_environment()
-    if environment not in {"staging", "production"}:
-        raise ValueError("Scheduled retention is allowed only in staging or production.")
+    if environment != "test":
+        raise ValueError("Retention execution is locked to APP_ENV=test until synthetic-only validation is approved.")
 
     database_url = os.getenv("RETENTION_DATABASE_URL", "").strip()
     if not database_url:
@@ -45,6 +45,9 @@ def main() -> int:
             login_role = connection.execute(text("SELECT session_user")).scalar_one()
             if login_role != "vandal_retention_worker":
                 raise RuntimeError("RETENTION_DATABASE_URL must authenticate as vandal_retention_worker.")
+            database_name = connection.execute(text("SELECT current_database()")).scalar_one()
+            if "test" not in database_name.lower() and "synthetic" not in database_name.lower():
+                raise RuntimeError("Retention is restricted to a database named test/synthetic.")
 
             acquired = connection.execute(
                 text("SELECT pg_try_advisory_lock(7611, 14)")
@@ -70,6 +73,7 @@ def main() -> int:
                         for key in (
                             "companies_processed",
                             "companies_without_active_owner_or_admin",
+                            "companies_skipped_dependency_guard",
                             "threads_deleted",
                             "messages_deleted",
                             "summaries_deleted",

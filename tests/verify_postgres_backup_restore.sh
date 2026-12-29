@@ -111,7 +111,7 @@ assert_sql() {
   fi
 }
 
-assert_sql "0016_vandal_connect" "SELECT version_num FROM alembic_version"
+assert_sql "0017_retention_guard" "SELECT version_num FROM alembic_version"
 assert_sql "1" "SELECT count(*) FROM users WHERE id = '00000000-0000-4000-8000-000000000001'"
 assert_sql "1" "SELECT count(*) FROM companies WHERE id = '00000000-0000-4000-8000-000000000002'"
 assert_sql "1" "SELECT count(*) FROM memberships WHERE id = '00000000-0000-4000-8000-000000000003'"

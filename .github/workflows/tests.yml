@@ -47,6 +47,7 @@ jobs:
           --health-retries 10
     env:
       APP_ENV: test
+      ALLOW_SYNTHETIC_RETENTION_TESTS: "true"
       DATABASE_URL: postgresql+psycopg://postgres:postgres@localhost:5432/vandal_test
       MIGRATION_DATABASE_URL: postgresql+psycopg://vandal_migrator:migrator_test_password@localhost:5432/vandal_test
       PG_ADMIN_URL: postgresql://postgres:postgres@localhost:5432/vandal_test
