@@ -1,3 +1,4 @@
+import logging
 import os
 from functools import lru_cache
 from collections.abc import Generator
@@ -8,6 +9,8 @@ from sqlalchemy.exc import ArgumentError
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.security.transport import validate_database_transport
+
+logger = logging.getLogger(__name__)
 
 
 @lru_cache(maxsize=2)
@@ -33,7 +36,12 @@ def get_db() -> Generator[Session, None, None]:
         # Revalidate on every request even when the session factory is cached.
         validate_database_transport(database_url)
         factory = _session_factory(database_url)
-    except (ArgumentError, ValueError, TypeError):
+    except (ArgumentError, ValueError, TypeError) as exc:
+        # Log only a fixed reason code and exception class, never the URL.
+        logger.error(
+            "Database transport validation failed; reason=database_transport_validation_failed exception_type=%s",
+            type(exc).__name__,
+        )
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="Account authorization is not configured.",
