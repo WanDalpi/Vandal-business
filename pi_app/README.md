@@ -2,7 +2,7 @@
 
 This is an isolated Pi Network entry point for the VANDAL Business hackathon workstream.
 
-**Current state:** Pi token verification and authenticated VANDAL-to-Pi account-linking backend endpoints are implemented on the isolated hackathon branch. The full OIDC/Pi UI flow and AI demo are not complete. This is not a production release.
+**Current state:** Pi token verification and authenticated VANDAL-to-Pi account-linking backend endpoints are implemented on the isolated hackathon branch. The first OIDC/Pi UI flow is implemented, but the Auth0 callback URL and live Pi Sandbox flow still need owner-side configuration and verification. The AI demo is not complete. This is not a production release.
 
 ## Run locally
 
@@ -43,13 +43,13 @@ The backend derives the Pi UID only from its verified Pi Platform response. The 
 
 ## Explicit current limitations
 
-- The full Auth0 OIDC login and Pi account-linking experience is **not yet wired into the Pi UI**.
+- The first Auth0 OIDC login and explicit Pi-link confirmation flow is wired into the Pi UI. Live use still requires adding the deployed `/pi-app/` URL to Auth0 Allowed Callback URLs and verifying the flow in Pi Sandbox.
 - A verified or linked Pi identity does **not** create a VANDAL account, app session, company, membership, role, or workspace permission.
 - No company data is accessible from the Pi prototype.
 - A formal append-only audit event for the Pi link operation is still pending.
 - The AI draft form is a non-functional preview; it does not call OpenAI or send messages.
 - No Pi payment flow is implemented and no real payment can be made.
-- The Pi developer-console app registration, Sandbox URL, and Mainnet setup must be completed by the account owner.
+- The Pi developer-console app registration and Sandbox URL must be configured by the account owner. Mainnet setup is not part of this prototype.
 - Do not use production customer data or production credentials in this prototype.
 
 ## Security notes
