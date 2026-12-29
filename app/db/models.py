@@ -562,7 +562,6 @@ class PiIdentityLink(Base):
     )
     token_hash: Mapped[str] = mapped_column(String(64), nullable=False)
     pi_uid: Mapped[str | None] = mapped_column(String(255), nullable=True)
-    pi_username: Mapped[str | None] = mapped_column(String(100), nullable=True)
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     consumed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     linked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
