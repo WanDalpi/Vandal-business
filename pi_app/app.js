@@ -77,7 +77,9 @@
         409: "A Pi identity is already linked or a link attempt is pending. Sign out and contact the operator if this looks incorrect.",
         503: "The secure linking service is temporarily unavailable. Please retry later.",
       };
-      throw new Error(messages[response.status] || safeDetail || "The secure request could not be completed.");
+      const error = new Error(messages[response.status] || safeDetail || "The secure request could not be completed.");
+      error.status = response.status;
+      throw error;
     }
     return payload;
   }
@@ -212,8 +214,15 @@
       showWorkspace(user);
       setStatus("Pi identity linked. Continue using your authenticated VANDAL account.");
     } catch (error) {
-      clearPendingLink();
-      setStatus(error?.message || "The Pi identity could not be linked.");
+      // If the intent was created but the API is temporarily unavailable, keep
+      // the short-lived intent and token in memory so the user can safely retry.
+      if (state.linkIntent && (!error?.status || error.status >= 500)) {
+        confirmLink.disabled = false;
+        setStatus("The link service is temporarily unavailable. Your confirmation is still pending in memory; retry now or cancel.");
+      } else {
+        clearPendingLink();
+        setStatus(error?.message || "The Pi identity could not be linked.");
+      }
     }
   });
 
