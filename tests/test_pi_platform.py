@@ -179,6 +179,7 @@ def _pi_link_test_client(monkeypatch):
 
 
 def test_pi_identity_link_is_bound_to_authenticated_vandal_user_and_single_use(monkeypatch):
+    from app.db.models import PiIdentityLinkAuditEvent
     from app.services.pi_platform import PiVerifiedUser
 
     async def verified(_token):
