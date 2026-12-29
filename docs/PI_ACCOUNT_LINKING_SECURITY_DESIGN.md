@@ -1,6 +1,6 @@
 # Pi account linking and session exchange — security design
 
-**Status:** isolated MVP backend account-linking API implemented; OIDC UI integration, formal audit event, Pi-first session exchange, and AI demo remain pending.
+**Status:** isolated MVP backend account-linking API and first OIDC/Pi linking UI implemented; live callback/runtime verification, formal audit event, Pi-first session exchange, and AI demo remain pending.
 **Scope:** `hackathon/pi-next-vandal-business` only.
 **Isolation:** this document and all related code must not be copied into, merged into, or deployed with `main` without separate owner approval.
 
@@ -28,7 +28,7 @@ The account-linking MVP additionally requires an authenticated VANDAL user, a sh
 - No Pi-first login or session-exchange protocol exists.
 - No Pi identity can create a VANDAL account, company, membership, role, or workspace permission.
 - No unlink endpoint or re-authentication flow exists.
-- No OIDC login/linking UI has been completed in `/pi-app/`.
+- The first OIDC login and Pi-link confirmation UI is now implemented in `/pi-app/`; it still requires the Pi app's Auth0 callback URL to be allowlisted and a live Pi Sandbox runtime test.
 - No real AI request, OpenAI call, payment flow, Mainnet integration, or production deployment is enabled.
 
 ## Security decision
@@ -102,7 +102,7 @@ Any later Pi-first sign-in must use a separate, deliberately designed session-ex
 ## Jury/demo readiness gates
 
 - Green CI, including migration upgrade/downgrade and isolated PostgreSQL backup/restore.
-- Working VANDAL OIDC sign-in and Pi account-linking UI in the supported Pi Sandbox.
+- Auth0 callback URL allowlisted for `/pi-app/`, plus working VANDAL OIDC sign-in and Pi account-linking UI verified in the supported Pi Sandbox.
 - Formal audit event for link success/failure, with tests.
 - A safe, deterministic AI demo using synthetic data and mocked or explicitly authorized AI access.
 - Clear screenshots, setup instructions, architecture/security summary, and a short demo script.
