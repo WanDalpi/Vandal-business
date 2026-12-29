@@ -7,7 +7,8 @@
   <meta name="theme-color" content="#0b1018">
   <title>VANDAL Business Workspace</title>
   <link rel="stylesheet" href="./app.css">
-  <script src="https://sdk.minepi.com/pi-sdk.js"></script>
+  <script defer src="https://cdn.auth0.com/js/auth0-spa-js/2.32/auth0-spa-js.production.js"></script>
+  <script defer src="https://sdk.minepi.com/pi-sdk.js"></script>
   <script defer src="./app.js"></script>
 </head>
 <body>
@@ -16,21 +17,36 @@
       <a class="brand" href="./" aria-label="VANDAL Business Workspace home">
         <span class="brand-mark">V</span><span>VANDAL <small>BUSINESS WORKSPACE</small></span>
       </a>
-      <div class="top-meta"><span class="status-dot"></span><span id="runtime-label">PI SANDBOX PREVIEW</span></div>
+      <div class="top-meta"><span class="status-dot"></span><span id="runtime-label">SECURE SIGN-IN REQUIRED</span></div>
+      <button id="logout-button" class="button secondary" type="button" hidden>Sign out</button>
     </header>
     <main>
       <section id="welcome" class="welcome">
         <div class="eyebrow">YOUR MULTILINGUAL AI BUSINESS EMPLOYEE</div>
         <h1>Less admin.<br><span>More business.</span></h1>
         <p class="lead">One workspace for customer requests, company knowledge and human-approved AI work — built for the Pi ecosystem.</p>
-        <button id="pi-login" class="button primary" type="button" disabled>Continue with Pi</button>
-        <p id="auth-status" class="status-note" role="status">Sign in with Pi Browser. Sandbox authentication is used during development.</p>
+        <div class="auth-steps">
+          <div class="auth-step"><span>01</span><div><strong>Verify your VANDAL account</strong><small>Use your existing secure business sign-in.</small></div></div>
+          <button id="vandal-login" class="button primary" type="button" disabled>Sign in with VANDAL</button>
+          <div class="auth-step"><span>02</span><div><strong>Connect your Pi identity</strong><small>Pi identity is linked only after your confirmation.</small></div></div>
+          <button id="pi-login" class="button secondary" type="button" disabled>Continue with Pi</button>
+        </div>
+        <section id="link-confirmation" class="confirmation-card" hidden aria-live="polite">
+          <div class="eyebrow">CONFIRM ACCOUNT LINK</div>
+          <h2>Link this Pi account?</h2>
+          <p>VANDAL verified <strong id="confirmed-pi-username">your Pi account</strong>. This links it to the VANDAL account you are currently signed into. It does not grant company or workspace access.</p>
+          <div class="confirm-actions">
+            <button id="confirm-link" class="button primary" type="button">Confirm and link</button>
+            <button id="cancel-link" class="button secondary" type="button">Cancel</button>
+          </div>
+        </section>
+        <p id="auth-status" class="status-note" role="status">Sign in with VANDAL first. Then verify and explicitly link your Pi identity.</p>
         <div class="trust-row"><span>Tenant-aware</span><span>Human approval</span><span>Multilingual</span></div>
       </section>
       <section id="workspace" class="workspace" hidden>
         <aside class="sidebar">
-          <div class="workspace-tag">WORKSPACE</div>
-          <div class="user-card"><div class="avatar">V</div><div><strong id="pi-username">Pi Pioneer</strong><small>Pi identity received · unverified</small></div></div>
+          <div class="workspace-tag">WORKSPACE PREVIEW</div>
+          <div class="user-card"><div class="avatar">V</div><div><strong id="pi-username">Pi Pioneer</strong><small>Pi identity linked · no workspace access</small></div></div>
           <nav aria-label="Workspace navigation">
             <button class="nav active" data-panel="overview" type="button">Overview</button>
             <button class="nav" data-panel="assistant" type="button">AI employee</button>
@@ -40,14 +56,14 @@
           <div class="sidebar-foot">Your data. Your decisions.</div>
         </aside>
         <div class="content">
-          <div id="verification-banner" class="verification-banner" role="status">Preview only: the Pi access token has not been verified by the VANDAL server. No company data is available.</div>
+          <div id="verification-banner" class="verification-banner" role="status">Preview only: no company workspace is connected.</div>
           <section class="panel-view active" data-view="overview">
             <div class="page-head"><div><div class="eyebrow">BUSINESS OVERVIEW</div><h2>Good to see you.</h2><p>Your AI employee workspace preview.</p></div><span class="pill">PREVIEW</span></div>
             <div class="hero-card"><div><div class="eyebrow">VANDAL AI EMPLOYEE</div><h3>What needs your attention?</h3><p>Turn customer messages into clear, multilingual drafts — with you in control.</p><button class="button primary" data-open="assistant" type="button">Create a draft <span aria-hidden="true">→</span></button></div><div class="hero-symbol">V<span>.</span></div></div>
             <div class="stats">
               <article><small>AI EMPLOYEE</small><strong>Preview only</strong><span>Backend not connected</span></article>
               <article><small>LANGUAGES</small><strong>6+</strong><span>DE · PL · EN · TR · AR · UK</span></article>
-              <article><small>PI CONNECTION</small><strong id="pi-state">Sandbox</strong><span>Identity handshake</span></article>
+              <article><small>PI CONNECTION</small><strong id="pi-state">Identity linked</strong><span>Identity handshake only</span></article>
             </div>
             <div class="lower-grid">
               <article class="card"><div class="eyebrow">QUICK START</div><h3>Start with a customer request</h3><p>Paste a message, choose the reply language and let VANDAL prepare a draft.</p><button class="text-button" data-open="assistant" type="button">Open AI employee →</button></article>
@@ -65,7 +81,7 @@
                   <label>Reply language<select id="reply-language"><option value="de">German</option><option value="pl">Polish</option><option value="en">English</option><option value="tr">Turkish</option><option value="ar">Arabic</option><option value="uk">Ukrainian</option></select></label>
                 </div>
                 <div class="form-actions"><span>Preview only · AI backend connection is not enabled yet.</span><button class="button primary" id="draft-submit" type="submit" disabled>Generate draft</button></div>
-                <p id="draft-status" class="status-note" role="status">The live draft workflow will be connected after Pi identity verification and tenant-session exchange are implemented.</p>
+                <p id="draft-status" class="status-note" role="status">The live draft workflow will be connected after tenant authorization and AI safety gates are complete.</p>
               </form>
             </article>
           </section>
