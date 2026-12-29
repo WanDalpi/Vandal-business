@@ -103,16 +103,49 @@ def test_worker_only_processes_expired_data_for_company_with_active_admin_identi
 
         with worker_engine.connect() as db:
             assert db.execute(text("SELECT session_user")).scalar_one() == "vandal_retention_worker"
+            secdef, function_owner = db.execute(text(
+                "SELECT p.prosecdef, r.rolname FROM pg_proc p "
+                "JOIN pg_roles r ON r.oid = p.proowner "
+                "WHERE p.oid = 'public.run_scheduled_conversation_retention(integer)'::regprocedure"
+            )).one()
+            assert secdef is True
+            assert function_owner == "vandal_migrator"
+            role_flags = db.execute(text(
+                "SELECT rolsuper, rolcreatedb, rolcreaterole, rolbypassrls "
+                "FROM pg_roles WHERE rolname = session_user"
+            )).one()
+            assert tuple(role_flags) == (False, False, False, False)
+            assert db.execute(text(
+                "SELECT count(*) FROM pg_auth_members "
+                "WHERE member = (SELECT oid FROM pg_roles WHERE rolname = session_user)"
+            )).scalar_one() == 0
             assert db.execute(text(
                 "SELECT has_function_privilege(session_user, "
                 "'public.run_scheduled_conversation_retention(integer)', 'EXECUTE')"
             )).scalar_one() is True
+            for helper in (
+                "public.delete_conversation(uuid, uuid)",
+                "public.purge_expired_conversations(uuid, integer)",
+            ):
+                assert db.execute(
+                    text("SELECT has_function_privilege(session_user, :function_name, 'EXECUTE')"),
+                    {"function_name": helper},
+                ).scalar_one() is False
             for table, privilege in (
                 ("public.memberships", "SELECT"),
+                ("public.memberships", "INSERT"),
+                ("public.memberships", "UPDATE"),
+                ("public.memberships", "DELETE"),
                 ("public.conversation_threads", "SELECT"),
+                ("public.conversation_threads", "INSERT"),
+                ("public.conversation_threads", "UPDATE"),
                 ("public.conversation_threads", "DELETE"),
+                ("public.conversation_messages", "SELECT"),
+                ("public.conversation_messages", "INSERT"),
+                ("public.conversation_messages", "UPDATE"),
                 ("public.conversation_messages", "DELETE"),
                 ("public.retention_worker_audit", "SELECT"),
+                ("public.retention_worker_audit", "INSERT"),
             ):
                 assert db.execute(
                     text("SELECT has_table_privilege(session_user, :table_name, :privilege)"),
@@ -151,6 +184,10 @@ def test_worker_only_processes_expired_data_for_company_with_active_admin_identi
                 text("SELECT count(*) FROM conversation_messages WHERE thread_id = :id"),
                 {"id": guarded_thread_id},
             ).scalar_one() == 1
+            assert db.execute(
+                text("SELECT count(*) FROM business_memory_facts WHERE id IN (:parent, :child)"),
+                {"parent": expired_fact_id, "child": live_child_fact_id},
+            ).scalar_one() == 2
     finally:
         with admin_engine.begin() as db:
             db.execute(text("DELETE FROM conversation_messages WHERE thread_id IN (:expired, :live, :guarded)"),
