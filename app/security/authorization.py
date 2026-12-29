@@ -1,4 +1,5 @@
 from datetime import timezone
+import logging
 from uuid import UUID
 
 from fastapi import Depends, HTTPException, status
@@ -10,6 +11,9 @@ from app.db.models import Company, Membership, User
 from app.db.session import get_db
 from app.schemas.company import CompanyContext
 from app.security.oidc import require_authenticated_operator
+
+
+logger = logging.getLogger(__name__)
 
 
 ROLE_PERMISSIONS: dict[str, frozenset[str]] = {
@@ -98,7 +102,14 @@ def get_current_user(
                     headers={"WWW-Authenticate": "Bearer"},
                 )
         _set_rls_context(db, setting="app.user_id", value=str(user.id))
-    except SQLAlchemyError:
+    except SQLAlchemyError as exc:
+        original = getattr(exc, "orig", None)
+        sqlstate = getattr(original, "sqlstate", None) or getattr(original, "pgcode", None)
+        logger.error(
+            "Authenticated user lookup failed; error_type=%s sqlstate=%s",
+            type(exc).__name__,
+            sqlstate or "unknown",
+        )
         raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="Account authorization is temporarily unavailable.") from None
     return user
 
