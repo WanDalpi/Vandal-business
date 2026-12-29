@@ -198,7 +198,7 @@ def test_pi_identity_link_is_bound_to_authenticated_vandal_user_and_single_use(m
             "linked": True,
             "provider": "pi_network",
             "workspace_access": False,
-            "next_step": "sign_in_with_existing_vandal_account",
+            "next_step": "continue_with_authenticated_vandal_session",
         }
 
         replay = client.post(
