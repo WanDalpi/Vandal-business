@@ -154,11 +154,6 @@
     piLogin.disabled = true;
     clearPendingLink();
     try {
-      setStatus("Preparing a secure, short-lived account-link request…");
-      const vandalToken = await getVandalAccessToken();
-      const intent = await vandalApi("/api/pi/auth/link-intent", vandalToken, { method: "POST" });
-      state.linkIntent = intent.intent;
-
       setStatus("Waiting for Pi Browser authentication…");
       const auth = await window.Pi.authenticate(["username"], onIncompletePaymentFound);
       if (!auth || typeof auth.accessToken !== "string" || !auth.accessToken) {
@@ -195,8 +190,11 @@
     if (!state.pendingPiAccessToken || !state.linkIntent || !state.auth) return;
     confirmLink.disabled = true;
     try {
-      setStatus("Saving the confirmed account link…");
+      setStatus("Preparing a short-lived link request…");
       const vandalToken = await getVandalAccessToken();
+      const intent = await vandalApi("/api/pi/auth/link-intent", vandalToken, { method: "POST" });
+      state.linkIntent = intent.intent;
+      setStatus("Saving the confirmed account link…");
       const result = await vandalApi("/api/pi/auth/link", vandalToken, {
         method: "POST",
         body: JSON.stringify({
