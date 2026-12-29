@@ -92,6 +92,45 @@ STATIC_DIR = Path(__file__).resolve().parent / "static"
 app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
 
 
+@app.get("/api/public-config", include_in_schema=False)
+def public_auth_config():
+    """Expose only the public Auth0 SPA settings required by the browser."""
+    issuer = os.getenv("OIDC_ISSUER", "").strip()
+    audience = os.getenv("OIDC_AUDIENCE", "").strip()
+    jwks_url = os.getenv("OIDC_JWKS_URL", "").strip()
+    client_id = os.getenv("VANDAL_PUBLIC_CLIENT_ID", "").strip()
+    allowed_client_ids = {
+        item.strip()
+        for item in os.getenv("OIDC_ALLOWED_CLIENT_IDS", "").split(",")
+        if item.strip()
+    }
+
+    issuer_parts = urlparse(issuer)
+    jwks_parts = urlparse(jwks_url)
+    valid_https_url = lambda parts: (
+        parts.scheme == "https"
+        and bool(parts.hostname)
+        and not parts.username
+        and not parts.password
+        and not parts.query
+        and not parts.fragment
+    )
+    auth_configured = bool(
+        audience
+        and client_id
+        and client_id in allowed_client_ids
+        and audience not in allowed_client_ids
+        and valid_https_url(issuer_parts)
+        and valid_https_url(jwks_parts)
+    )
+    return {
+        "auth_configured": auth_configured,
+        "domain": issuer_parts.hostname if auth_configured else "",
+        "client_id": client_id if auth_configured else "",
+        "audience": audience if auth_configured else "",
+    }
+
+
 @app.get("/app", include_in_schema=False)
 def serve_vandal_app():
     issuer = os.getenv("OIDC_ISSUER", "").strip()
