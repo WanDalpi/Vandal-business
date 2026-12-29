@@ -90,7 +90,7 @@ def test_maps_timeout_to_retryable_unavailable():
     FakeAsyncClient.error = httpx.TimeoutException("private timeout detail")
 
     with pytest.raises(HTTPException) as exc:
-        await verify_pi_access_token("opaque-access-token")
+        asyncio.run(verify_pi_access_token("opaque-access-token"))
 
     assert exc.value.status_code == 503
     assert "private timeout detail" not in exc.value.detail
