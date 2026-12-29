@@ -7,25 +7,25 @@
   const loginButton = $("#pi-login");
   const authStatus = $("#auth-status");
   const runtimeLabel = $("#runtime-label");
-  let piUser = null;
 
   function setStatus(message) {
     authStatus.textContent = message;
   }
 
   function showWorkspace(user) {
-    piUser = user;
     $("#pi-username").textContent = user?.username ? `@${user.username}` : "Pi Pioneer";
-    $("#pi-state").textContent = "Identity received";
+    $("#pi-state").textContent = "Identity verified";
+    $("#verification-banner").textContent =
+      "Pi identity verified by the VANDAL server. Company workspace access is not yet provisioned; no company data has been accessed.";
     welcome.hidden = true;
     workspace.hidden = false;
   }
 
   function onIncompletePaymentFound(payment) {
-    // Recovery is deliberately not implemented until the server-side
-    // payment lifecycle exists. Never mark an incomplete payment as paid.
+    // Recovery is deliberately disabled until the server-side payment
+    // lifecycle is implemented. Never mark an incomplete payment as paid.
     console.warn("Incomplete Pi payment requires server reconciliation:", payment?.identifier);
-    setStatus("An incomplete payment was detected. Server-side reconciliation is not enabled in this prototype.");
+    setStatus("An incomplete Pi payment was detected. Payment recovery is not enabled in this prototype.");
   }
 
   async function initialize() {
@@ -36,11 +36,12 @@
       return;
     }
     try {
-      // Sandbox mode is mandatory for this isolated development prototype.
-      window.Pi.init({ version: "2.0", sandbox: true });
+      // Pi.init is awaited before any other SDK method, as required by Pi docs.
+      await window.Pi.init({ version: "2.0", sandbox: true });
       runtimeLabel.textContent = "PI SANDBOX";
       loginButton.disabled = false;
-    } catch (error) {
+      setStatus("Pi Sandbox is ready. Sign in to verify your identity with the VANDAL server.");
+    } catch (_error) {
       loginButton.disabled = true;
       setStatus("Pi SDK initialization failed. No session was created.");
     }
@@ -55,11 +56,31 @@
       if (!auth || typeof auth.accessToken !== "string" || !auth.accessToken) {
         throw new Error("Pi did not return an access token.");
       }
-      // IMPORTANT: the access token has not yet been verified by our backend.
-      // Do not call this an authenticated application session or authorize
-      // any company data until the server-side /me verification is shipped.
-      setStatus("Pi returned an access token. Server verification is the next implementation milestone; no company data has been accessed.");
-      showWorkspace(auth.user || null);
+
+      setStatus("Verifying Pi identity with the VANDAL server…");
+      const response = await fetch("/api/pi/auth/verify", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "Accept": "application/json" },
+        cache: "no-store",
+        credentials: "same-origin",
+        body: JSON.stringify({ accessToken: auth.accessToken })
+      });
+
+      // Do not retain the Pi access token in browser storage or app state.
+      if (!response.ok) {
+        const safeErrors = {
+          401: "Pi rejected this access token. Please sign in again.",
+          502: "Pi returned an invalid identity response. Please retry later.",
+          503: "Pi identity verification is temporarily unavailable. Please retry."
+        };
+        throw new Error(safeErrors[response.status] || "Pi identity verification failed.");
+      }
+      const verified = await response.json();
+      if (verified?.verified !== true || typeof verified.uid !== "string" || !verified.uid) {
+        throw new Error("The VANDAL server did not confirm this Pi identity.");
+      }
+      showWorkspace(verified);
+      openPanel("overview");
     } catch (error) {
       setStatus(error?.message || "Pi authentication was cancelled or failed.");
     } finally {
