@@ -76,6 +76,8 @@ jobs:
           python -m pip install pip-audit
           pip-audit -r requirements-dev.txt
           pip-audit -r requirements-auth0-bridge.txt
+      - name: Attest CI database as synthetic-only
+        run: psql "$PG_ADMIN_URL" -v ON_ERROR_STOP=1 -c "COMMENT ON DATABASE vandal_test IS 'VANDAL_SYNTHETIC_RETENTION_TEST_V1'"
       - name: Create restricted migration role
         run: |
           psql "$PG_ADMIN_URL" -v ON_ERROR_STOP=1 -c "CREATE ROLE vandal_migrator LOGIN PASSWORD 'migrator_test_password' NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOBYPASSRLS; GRANT CONNECT ON DATABASE vandal_test TO vandal_migrator; GRANT USAGE, CREATE ON SCHEMA public TO vandal_migrator"

@@ -32,6 +32,8 @@ def main() -> int:
     if not database_url:
         raise ValueError("RETENTION_DATABASE_URL is required.")
     url = validate_database_transport(database_url)
+    if (url.host or "").lower() not in {"localhost", "127.0.0.1", "::1"}:
+        raise ValueError("Retention worker is restricted to a local ephemeral PostgreSQL instance.")
     batch_size = _bounded_int("RETENTION_BATCH_SIZE", 100, 1, 500)
     max_batches = _bounded_int("RETENTION_MAX_BATCHES", 20, 1, 50)
 
@@ -48,6 +50,12 @@ def main() -> int:
             database_name = connection.execute(text("SELECT current_database()")).scalar_one()
             if "test" not in database_name.lower() and "synthetic" not in database_name.lower():
                 raise RuntimeError("Retention is restricted to a database named test/synthetic.")
+            synthetic_attestation = connection.execute(text(
+                "SELECT shobj_description(oid, 'pg_database') "
+                "FROM pg_database WHERE datname = current_database()"
+            )).scalar_one_or_none()
+            if synthetic_attestation != "VANDAL_SYNTHETIC_RETENTION_TEST_V1":
+                raise RuntimeError("Retention requires an explicit synthetic-only database attestation.")
 
             acquired = connection.execute(
                 text("SELECT pg_try_advisory_lock(7611, 14)")
