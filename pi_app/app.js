@@ -108,6 +108,7 @@
       await state.auth.handleRedirectCallback();
       window.history.replaceState({}, document.title, "/pi-app/");
     }
+    vandalLogin.disabled = false;
     if (await state.auth.isAuthenticated()) {
       vandalLogin.hidden = true;
       logoutButton.hidden = false;
@@ -258,8 +259,15 @@
   });
 
   async function initialize() {
+    // Pi SDK failure must not block the independent VANDAL OIDC sign-in.
     try {
       await initializePi();
+    } catch (_error) {
+      state.piReady = false;
+      runtimeLabel.textContent = "PI SDK UNAVAILABLE";
+      setStatus("Pi authentication is unavailable in this browser. You can still sign in to VANDAL.");
+    }
+    try {
       await initializeVandalAuth();
       if (!state.piReady) piLogin.disabled = true;
     } catch (_error) {
