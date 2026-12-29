@@ -204,7 +204,6 @@ def upgrade() -> None:
             IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'vandal_retention_worker') THEN
                 REVOKE ALL PRIVILEGES ON ALL TABLES IN SCHEMA public FROM vandal_retention_worker;
                 REVOKE ALL PRIVILEGES ON ALL SEQUENCES IN SCHEMA public FROM vandal_retention_worker;
-                REVOKE ALL PRIVILEGES ON ALL FUNCTIONS IN SCHEMA public FROM vandal_retention_worker;
                 GRANT EXECUTE ON FUNCTION public.run_scheduled_conversation_retention(integer)
                     TO vandal_retention_worker;
             END IF;
