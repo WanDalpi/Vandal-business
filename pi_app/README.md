@@ -18,6 +18,16 @@ The Pi SDK is initialized in Sandbox mode. Pi authentication must be completed i
 
 `GET https://api.minepi.com/v2/me`
 
+## Auth0 configuration for the Pi UI
+
+Before testing the browser flow on a deployed staging origin, add these exact origin-based entries to the existing Auth0 Single Page Application:
+
+- **Allowed Callback URLs:** `https://<staging-host>/pi-app/`
+- **Allowed Logout URLs:** `https://<staging-host>/pi-app/`
+- **Allowed Web Origins:** `https://<staging-host>`
+
+The application uses the existing public client ID and API audience returned by `/api/public-config`. The SPA SDK uses in-memory token caching; never add a client secret to the browser or repository. These dashboard settings are owner-managed and are not changed by this branch.
+
 ## Backend endpoints
 
 ### Verify a Pi identity
