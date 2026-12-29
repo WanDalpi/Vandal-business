@@ -48,6 +48,12 @@ def main() -> int:
             database_name = connection.execute(text("SELECT current_database()")).scalar_one()
             if "test" not in database_name.lower() and "synthetic" not in database_name.lower():
                 raise RuntimeError("Retention is restricted to a database named test/synthetic.")
+            synthetic_attestation = connection.execute(text(
+                "SELECT shobj_description(oid, 'pg_database') "
+                "FROM pg_database WHERE datname = current_database()"
+            )).scalar_one_or_none()
+            if synthetic_attestation != "VANDAL_SYNTHETIC_RETENTION_TEST_V1":
+                raise RuntimeError("Retention requires an explicit synthetic-only database attestation.")
 
             acquired = connection.execute(
                 text("SELECT pg_try_advisory_lock(7611, 14)")
