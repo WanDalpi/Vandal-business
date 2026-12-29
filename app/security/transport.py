@@ -7,36 +7,59 @@ import os
 from urllib.parse import urlsplit
 
 from sqlalchemy.engine import make_url
+from sqlalchemy.exc import ArgumentError
 
 _ALLOWED_ENVIRONMENTS = {"development", "test", "staging", "production"}
 _TLS_REQUIRED_ENVIRONMENTS = {"staging", "production"}
 
 
+class TransportConfigurationError(ValueError):
+    """Safe, machine-readable configuration failure; never contains secret values."""
+
+    def __init__(self, reason_code: str, safe_message: str):
+        self.reason_code = reason_code
+        super().__init__(safe_message)
+
+
 def application_environment() -> str:
     configured = os.getenv("APP_ENV", "").strip()
     if not configured:
-        raise ValueError("APP_ENV must be explicitly set to development, test, staging, or production.")
+        raise TransportConfigurationError(
+            "app_env_missing",
+            "APP_ENV must be explicitly set to development, test, staging, or production.",
+        )
     environment = configured.lower()
     if environment not in _ALLOWED_ENVIRONMENTS:
-        raise ValueError("APP_ENV must be development, test, staging, or production.")
+        raise TransportConfigurationError(
+            "app_env_invalid",
+            "APP_ENV must be development, test, staging, or production.",
+        )
     return environment
 
 
 def validate_database_transport(database_url: str):
-    """Parse the PostgreSQL URL and require hostname-verifying TLS in deployments."""
-    url = make_url(database_url)
-    # Neon and other PostgreSQL providers commonly issue the standard
-    # postgresql:// URI. Pin SQLAlchemy to the installed psycopg 3 driver
-    # rather than requiring users to manually rewrite provider connection URLs.
+    """Parse PostgreSQL URL and require hostname-verifying TLS in deployments."""
+    try:
+        url = make_url(database_url)
+    except (ArgumentError, TypeError, ValueError):
+        raise TransportConfigurationError(
+            "database_url_parse_failed", "DATABASE_URL must be a valid PostgreSQL URL."
+        ) from None
+
+    # Provider-standard postgresql:// URLs are pinned to psycopg 3.
     if url.drivername == "postgresql":
         url = url.set(drivername="postgresql+psycopg")
     if url.drivername != "postgresql+psycopg":
-        raise ValueError("DATABASE_URL must use PostgreSQL with the psycopg 3 driver.")
+        raise TransportConfigurationError(
+            "database_driver_unsupported",
+            "DATABASE_URL must use PostgreSQL with the psycopg 3 driver.",
+        )
+
     if application_environment() in _TLS_REQUIRED_ENVIRONMENTS:
-        sslmode = url.query.get("sslmode")
-        if sslmode != "verify-full":
-            raise ValueError(
-                "DATABASE_URL must set sslmode=verify-full in staging and production."
+        if url.query.get("sslmode") != "verify-full":
+            raise TransportConfigurationError(
+                "database_sslmode_not_verify_full",
+                "DATABASE_URL must set sslmode=verify-full in staging and production.",
             )
     return url
 

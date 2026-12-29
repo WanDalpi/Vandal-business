@@ -8,7 +8,7 @@ from sqlalchemy import create_engine
 from sqlalchemy.exc import ArgumentError
 from sqlalchemy.orm import Session, sessionmaker
 
-from app.security.transport import validate_database_transport
+from app.security.transport import TransportConfigurationError, validate_database_transport
 
 logger = logging.getLogger(__name__)
 
@@ -37,9 +37,15 @@ def get_db() -> Generator[Session, None, None]:
         validate_database_transport(database_url)
         factory = _session_factory(database_url)
     except (ArgumentError, ValueError, TypeError) as exc:
-        # Log only a fixed reason code and exception class, never the URL.
+        # Emit only a fixed reason code and exception class, never the URL.
+        reason = (
+            exc.reason_code
+            if isinstance(exc, TransportConfigurationError)
+            else "database_url_validation_failed"
+        )
         logger.error(
-            "Database transport validation failed; reason=database_transport_validation_failed exception_type=%s",
+            "Database transport validation failed; reason=%s exception_type=%s",
+            reason,
             type(exc).__name__,
         )
         raise HTTPException(
