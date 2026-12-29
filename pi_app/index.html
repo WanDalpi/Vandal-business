@@ -18,21 +18,19 @@
       </a>
       <div class="top-meta"><span class="status-dot"></span><span id="runtime-label">PI SANDBOX PREVIEW</span></div>
     </header>
-
     <main>
       <section id="welcome" class="welcome">
         <div class="eyebrow">YOUR MULTILINGUAL AI BUSINESS EMPLOYEE</div>
         <h1>Less admin.<br><span>More business.</span></h1>
         <p class="lead">One workspace for customer requests, company knowledge and human-approved AI work — built for the Pi ecosystem.</p>
-        <button id="pi-login" class="button primary" type="button">Continue with Pi</button>
+        <button id="pi-login" class="button primary" type="button" disabled>Continue with Pi</button>
         <p id="auth-status" class="status-note" role="status">Sign in with Pi Browser. Sandbox authentication is used during development.</p>
         <div class="trust-row"><span>Tenant-aware</span><span>Human approval</span><span>Multilingual</span></div>
       </section>
-
       <section id="workspace" class="workspace" hidden>
         <aside class="sidebar">
           <div class="workspace-tag">WORKSPACE</div>
-          <div class="user-card"><div class="avatar">V</div><div><strong id="pi-username">Pi Pioneer</strong><small>Pi identity received</small></div></div>
+          <div class="user-card"><div class="avatar">V</div><div><strong id="pi-username">Pi Pioneer</strong><small>Pi identity received · unverified</small></div></div>
           <nav aria-label="Workspace navigation">
             <button class="nav active" data-panel="overview" type="button">Overview</button>
             <button class="nav" data-panel="assistant" type="button">AI employee</button>
@@ -41,13 +39,13 @@
           </nav>
           <div class="sidebar-foot">Your data. Your decisions.</div>
         </aside>
-
         <div class="content">
+          <div id="verification-banner" class="verification-banner" role="status">Preview only: the Pi access token has not been verified by the VANDAL server. No company data is available.</div>
           <section class="panel-view active" data-view="overview">
-            <div class="page-head"><div><div class="eyebrow">BUSINESS OVERVIEW</div><h2>Good to see you.</h2><p>Your AI employee is ready for supervised work.</p></div><span class="pill">PREVIEW</span></div>
+            <div class="page-head"><div><div class="eyebrow">BUSINESS OVERVIEW</div><h2>Good to see you.</h2><p>Your AI employee workspace preview.</p></div><span class="pill">PREVIEW</span></div>
             <div class="hero-card"><div><div class="eyebrow">VANDAL AI EMPLOYEE</div><h3>What needs your attention?</h3><p>Turn customer messages into clear, multilingual drafts — with you in control.</p><button class="button primary" data-open="assistant" type="button">Create a draft <span aria-hidden="true">→</span></button></div><div class="hero-symbol">V<span>.</span></div></div>
             <div class="stats">
-              <article><small>AI EMPLOYEE</small><strong>Ready for review</strong><span>Human approval required</span></article>
+              <article><small>AI EMPLOYEE</small><strong>Preview only</strong><span>Backend not connected</span></article>
               <article><small>LANGUAGES</small><strong>6+</strong><span>DE · PL · EN · TR · AR · UK</span></article>
               <article><small>PI CONNECTION</small><strong id="pi-state">Sandbox</strong><span>Identity handshake</span></article>
             </div>
@@ -56,7 +54,6 @@
               <article class="card"><div class="eyebrow">CONTROL & TRUST</div><h3>You stay in charge.</h3><ul><li>No automatic messages sent.</li><li>Company data stays separated.</li><li>Important actions need approval.</li></ul></article>
             </div>
           </section>
-
           <section class="panel-view" data-view="assistant">
             <div class="page-head"><div><div class="eyebrow">AI WORKSPACE</div><h2>Ask VANDAL</h2><p>Prepare a customer reply in the language you choose.</p></div><span class="pill">HUMAN REVIEW</span></div>
             <article class="card">
@@ -72,12 +69,10 @@
               </form>
             </article>
           </section>
-
           <section class="panel-view" data-view="knowledge">
             <div class="page-head"><div><div class="eyebrow">COMPANY MEMORY</div><h2>Company knowledge</h2><p>Approved facts and documents for grounded answers.</p></div><span class="pill">TENANT-SCOPED</span></div>
             <article class="card"><h3>Knowledge sources</h3><p>Company policies, service details and approved document extracts will appear here with source references.</p><div class="empty-state">No company workspace is connected in this prototype.</div></article>
           </section>
-
           <section class="panel-view" data-view="activity">
             <div class="page-head"><div><div class="eyebrow">CONTROL CENTER</div><h2>Activity & approvals</h2><p>Review proposed work before anything leaves your workspace.</p></div><span class="pill">AUDIT TRAIL</span></div>
             <article class="card"><h3>Nothing awaiting approval</h3><p>When VANDAL prepares a draft, it will appear here with its sources, risk flags and approval controls.</p><div class="empty-state">No live actions are enabled in preview mode.</div></article>
