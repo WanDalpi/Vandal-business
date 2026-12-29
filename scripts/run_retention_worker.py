@@ -32,6 +32,8 @@ def main() -> int:
     if not database_url:
         raise ValueError("RETENTION_DATABASE_URL is required.")
     url = validate_database_transport(database_url)
+    if (url.host or "").lower() not in {"localhost", "127.0.0.1", "::1"}:
+        raise ValueError("Retention worker is restricted to a local ephemeral PostgreSQL instance.")
     batch_size = _bounded_int("RETENTION_BATCH_SIZE", 100, 1, 500)
     max_batches = _bounded_int("RETENTION_MAX_BATCHES", 20, 1, 50)
 
