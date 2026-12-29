@@ -39,6 +39,12 @@ class PiLinkIntentResponse(BaseModel):
     expires_at: str
 
 
+class PiLinkStatusResponse(BaseModel):
+    linked: bool
+    workspace_access: bool = False
+    next_step: str
+
+
 class PiLinkRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     intent: SecretStr = Field(min_length=32, max_length=128)
@@ -58,6 +64,28 @@ async def verify_pi_identity(payload: PiVerifyRequest) -> PiVerifyResponse:
     """Verify Pi identity only; this endpoint never creates a VANDAL session."""
     user = await verify_pi_access_token(payload.accessToken.get_secret_value())
     return PiVerifyResponse(uid=user.uid, username=user.username)
+
+
+@router.get("/link-status", response_model=PiLinkStatusResponse)
+def get_pi_link_status(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> PiLinkStatusResponse:
+    """Return only the current authenticated user's Pi-link state."""
+    try:
+        linked_id = db.scalar(
+            select(PiIdentityLink.id).where(
+                PiIdentityLink.user_id == current_user.id,
+                PiIdentityLink.pi_uid.is_not(None),
+            )
+        )
+    except SQLAlchemyError:
+        raise HTTPException(status_code=503, detail="Pi account status is temporarily unavailable.") from None
+    linked = linked_id is not None
+    return PiLinkStatusResponse(
+        linked=linked,
+        next_step="continue_with_authenticated_vandal_session" if linked else "link_pi_identity",
+    )
 
 
 @router.post("/link-intent", response_model=PiLinkIntentResponse)
