@@ -4,6 +4,7 @@ The Redis Lua script makes increment + expiry atomic across workers and instance
 No in-process fallback is provided: when enabled, missing/unavailable Redis fails closed.
 """
 import hashlib
+import logging
 import os
 
 from fastapi import Request
@@ -11,6 +12,8 @@ from fastapi.responses import JSONResponse
 from redis.asyncio import Redis
 
 from app.security.transport import application_environment, validate_redis_transport
+
+logger = logging.getLogger(__name__)
 
 _WINDOW_MS = 60_000
 _LIMITS = {
@@ -114,7 +117,10 @@ async def enforce_rate_limit(request: Request):
             _WINDOW_MS,
         )
         count, ttl_ms = int(result[0]), max(int(result[1]), 1)
-    except Exception:
+    except Exception as exc:
+        # Record only the exception class. Redis URLs, credentials, keys, and
+        # customer/request data must never enter application logs.
+        logger.warning("Redis rate-limit operation failed (%s)", type(exc).__name__)
         # Never silently fall back to per-process counters: that would give a
         # false security guarantee in multi-worker or multi-instance deployments.
         return JSONResponse(
