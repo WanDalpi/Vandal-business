@@ -179,3 +179,23 @@ def test_missing_app_environment_fails_closed(monkeypatch):
     response = asyncio.run(rate_limit.enforce_rate_limit(make_request()))
     assert response.status_code == 503
     assert response.headers["Retry-After"] == "5"
+
+
+def test_redis_failure_logs_exception_type_without_sensitive_details(monkeypatch, caplog):
+    class BrokenRedis:
+        async def eval(self, *_args):
+            raise ConnectionError("connection failed for redis://user:secret@example.invalid")
+
+    monkeypatch.setenv("APP_ENV", "staging")
+    monkeypatch.setenv("RATE_LIMIT_ENABLED", "true")
+    monkeypatch.setenv("REDIS_URL", "rediss://user:secret@example.invalid:6379")
+    monkeypatch.setattr(rate_limit, "_redis_client", BrokenRedis())
+    monkeypatch.setattr(rate_limit, "_redis_client_url", "rediss://user:secret@example.invalid:6379")
+
+    with caplog.at_level("WARNING", logger=rate_limit.__name__):
+        response = asyncio.run(rate_limit.enforce_rate_limit(make_request()))
+
+    assert response.status_code == 503
+    assert "ConnectionError" in caplog.text
+    assert "secret" not in caplog.text
+    assert "example.invalid" not in caplog.text
