@@ -135,15 +135,17 @@ def test_pi_link_requires_authenticated_vandal_identity(monkeypatch):
 
 
 def test_pi_link_request_rejects_client_supplied_identity_and_authorization_fields(monkeypatch):
-    from app.main import app
-    monkeypatch.setenv("RATE_LIMIT_ENABLED", "false")
-    response = TestClient(app).post(
-        "/api/pi/auth/link",
-        json={"intent": "x" * 40, "accessToken": "opaque", "confirm": True, "uid": "spoofed", "role": "owner"},
-    )
-    assert response.status_code == 422
-
-
+    client, app, engine, _factory, get_db, get_current_user = _pi_link_test_client(monkeypatch)
+    try:
+        response = client.post(
+            "/api/pi/auth/link",
+            json={"intent": "x" * 40, "accessToken": "opaque", "confirm": True, "uid": "spoofed", "role": "owner"},
+        )
+        assert response.status_code == 422
+    finally:
+        app.dependency_overrides.pop(get_db, None)
+        app.dependency_overrides.pop(get_current_user, None)
+        engine.dispose()
 def _pi_link_test_client(monkeypatch):
     from app.main import app
     from app.db.models import Base, PiIdentityLink, User
