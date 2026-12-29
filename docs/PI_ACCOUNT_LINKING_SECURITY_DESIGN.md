@@ -17,6 +17,7 @@ The account-linking MVP additionally requires an authenticated VANDAL user, a sh
 - Partial unique indexes prevent more than one pending link per VANDAL user, more than one linked Pi identity per VANDAL user, and reuse of a Pi UID across users.
 - Check constraints enforce hash length and consistent pending/linked states.
 - Migration `0018_pi_identity_links` enables and forces RLS, with a user-scoped policy using `app.user_id`; it revokes PUBLIC and conditionally grants the runtime `vandal_app` role the required table privileges.
+- `GET /api/pi/auth/link-status` reports only whether the currently authenticated VANDAL user has a linked Pi identity; it never grants workspace access.
 - `POST /api/pi/auth/link-intent` requires the existing authenticated VANDAL user and stores only a hash of a random, short-lived intent.
 - `POST /api/pi/auth/link` requires the authenticated VANDAL user, an intent, a valid Pi token, and `confirm=true`; the Pi UID is derived only from the verified Pi Platform response.
 - Request models reject extra client-supplied identity/authorization fields. Link conflicts return a generic conflict response.
