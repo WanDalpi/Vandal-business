@@ -142,3 +142,98 @@ def test_pi_link_request_rejects_client_supplied_identity_and_authorization_fiel
         json={"intent": "x" * 40, "accessToken": "opaque", "confirm": True, "uid": "spoofed", "role": "owner"},
     )
     assert response.status_code == 422
+
+
+def _pi_link_test_client(monkeypatch):
+    from app.main import app
+    from app.db.models import Base, PiIdentityLink, User
+    from app.db.session import get_db
+    from app.security.authorization import get_current_user
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import sessionmaker
+    from sqlalchemy.pool import StaticPool
+
+    engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
+    Base.metadata.create_all(engine, tables=[User.__table__, PiIdentityLink.__table__])
+    factory = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
+    with factory() as seed:
+        user = User(issuer="https://issuer.example/", subject="auth0|test-admin", status="active")
+        seed.add(user)
+        seed.commit()
+        user_id = user.id
+
+    def db_override():
+        with factory() as session:
+            yield session
+
+    def user_override():
+        with factory() as session:
+            return session.get(User, user_id)
+
+    app.dependency_overrides[get_db] = db_override
+    app.dependency_overrides[get_current_user] = user_override
+    monkeypatch.setenv("RATE_LIMIT_ENABLED", "false")
+    return TestClient(app), app, engine, factory, get_db, get_current_user
+
+
+def test_pi_identity_link_is_bound_to_authenticated_vandal_user_and_single_use(monkeypatch):
+    from app.services.pi_platform import PiVerifiedUser
+
+    async def verified(_token):
+        return PiVerifiedUser(uid="pi-uid-linked", username="pioneer")
+
+    monkeypatch.setattr("app.routers.pi_auth.verify_pi_access_token", verified)
+    client, app, engine, factory, get_db, get_current_user = _pi_link_test_client(monkeypatch)
+    try:
+        intent_response = client.post("/api/pi/auth/link-intent")
+        assert intent_response.status_code == 200
+        intent = intent_response.json()["intent"]
+
+        linked = client.post(
+            "/api/pi/auth/link",
+            json={"intent": intent, "accessToken": "opaque-pi-token", "confirm": True},
+        )
+        assert linked.status_code == 200
+        assert linked.json() == {
+            "linked": True,
+            "provider": "pi_network",
+            "workspace_access": False,
+            "next_step": "sign_in_with_existing_vandal_account",
+        }
+
+        replay = client.post(
+            "/api/pi/auth/link",
+            json={"intent": intent, "accessToken": "opaque-pi-token", "confirm": True},
+        )
+        assert replay.status_code == 409
+        with factory() as session:
+            rows = session.query(__import__("app.db.models", fromlist=["PiIdentityLink"]).PiIdentityLink).all()
+            assert len(rows) == 1
+            assert rows[0].pi_uid == "pi-uid-linked"
+            assert rows[0].token_hash != intent
+    finally:
+        app.dependency_overrides.pop(get_db, None)
+        app.dependency_overrides.pop(get_current_user, None)
+        engine.dispose()
+
+
+def test_pi_link_requires_explicit_confirmation(monkeypatch):
+    from app.services.pi_platform import PiVerifiedUser
+
+    async def verified(_token):
+        return PiVerifiedUser(uid="pi-uid-confirm", username="pioneer")
+
+    monkeypatch.setattr("app.routers.pi_auth.verify_pi_access_token", verified)
+    client, app, engine, _factory, get_db, get_current_user = _pi_link_test_client(monkeypatch)
+    try:
+        intent_response = client.post("/api/pi/auth/link-intent")
+        assert intent_response.status_code == 200
+        response = client.post(
+            "/api/pi/auth/link",
+            json={"intent": intent_response.json()["intent"], "accessToken": "opaque-pi-token", "confirm": False},
+        )
+        assert response.status_code == 400
+    finally:
+        app.dependency_overrides.pop(get_db, None)
+        app.dependency_overrides.pop(get_current_user, None)
+        engine.dispose()
