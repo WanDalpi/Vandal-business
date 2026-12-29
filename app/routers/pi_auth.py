@@ -148,7 +148,6 @@ async def link_pi_identity(
             raise HTTPException(status_code=409, detail="This Pi identity cannot be linked to this account.")
 
         intent.pi_uid = verified_pi_user.uid
-        intent.pi_username = verified_pi_user.username
         intent.consumed_at = now
         intent.linked_at = now
         db.commit()
