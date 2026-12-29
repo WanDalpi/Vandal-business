@@ -230,7 +230,7 @@ def test_pi_identity_link_is_bound_to_authenticated_vandal_user_and_single_use(m
             assert rows[0].token_hash != intent
             audit_rows = session.query(PiIdentityLinkAuditEvent).all()
             assert len(audit_rows) == 1
-            assert audit_rows[0].user_id == user_id
+            assert audit_rows[0].user_id == rows[0].user_id
             assert audit_rows[0].event_type == "pi.identity.linked"
             assert audit_rows[0].outcome == "success"
             assert audit_rows[0].details == {"provider": "pi_network"}
