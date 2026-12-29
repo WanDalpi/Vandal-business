@@ -1,6 +1,6 @@
 # Pi account linking and session exchange — security design
 
-**Status:** isolated MVP backend account-linking API and first OIDC/Pi linking UI implemented; live callback/runtime verification, formal audit event, Pi-first session exchange, and AI demo remain pending.
+**Status:** isolated MVP backend account-linking API and first OIDC/Pi linking UI implemented; live callback/runtime verification, failure-outcome audit records, Pi-first session exchange, and AI demo remain pending.
 **Scope:** `hackathon/pi-next-vandal-business` only.
 **Isolation:** this document and all related code must not be copied into, merged into, or deployed with `main` without separate owner approval.
 
@@ -24,7 +24,7 @@ The account-linking MVP additionally requires an authenticated VANDAL user, a sh
 
 ## Explicitly not implemented
 
-- No formal append-only audit event is written for the Pi link operation yet. `linked_at` is a timestamp on the identity row, not a substitute for an audit event.
+- Successful Pi linking now writes an append-only `pi_identity_link_audit_events` row in the same transaction as the identity association. The record contains the VANDAL user ID, event type, outcome, provider, and timestamp; it deliberately excludes raw Pi UID, access token, and intent. Failed-attempt audit records remain pending.
 - No Pi-first login or session-exchange protocol exists.
 - No Pi identity can create a VANDAL account, company, membership, role, or workspace permission.
 - No unlink endpoint or re-authentication flow exists.
@@ -94,7 +94,7 @@ Any later Pi-first sign-in must use a separate, deliberately designed session-ex
 - Concurrent attempts cannot consume one intent twice or create duplicate identity rows.
 - Linking never creates a VANDAL user, company, or membership and never changes roles.
 - Existing tenant isolation and RLS tests continue to pass.
-- Audit failure rolls back the identity link once formal audit persistence is added.
+- Audit persistence failure rolls back the identity link because both writes share one transaction.
 - Tokens and intent secrets do not appear in logs, responses, or persisted records.
 - Unlinking revokes only the external identity association and does not alter company membership, once implemented.
 - A Pi identity alone never creates an application session.
