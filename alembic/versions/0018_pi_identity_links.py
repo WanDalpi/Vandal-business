@@ -61,6 +61,16 @@ def upgrade() -> None:
         WITH CHECK (user_id = nullif(current_setting('app.user_id', true), '')::uuid)
     """)
 
+    op.execute("""
+        DO $grant$
+        BEGIN
+            IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'vandal_app') THEN
+                GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.pi_identity_links TO vandal_app;
+            END IF;
+        END
+        $grant$
+    """)
+
 
 def downgrade() -> None:
     op.execute("DROP POLICY IF EXISTS pi_identity_links_self ON public.pi_identity_links")
