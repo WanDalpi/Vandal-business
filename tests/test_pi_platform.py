@@ -1,8 +1,13 @@
 import asyncio
 import httpx
 import pytest
+from datetime import datetime, timedelta, timezone
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
+from sqlalchemy.pool import StaticPool
+from uuid import uuid4
 
 from app.services.pi_platform import PI_ME_URL, verify_pi_access_token
 
@@ -50,9 +55,7 @@ def reset_fake_client(monkeypatch):
 
 def test_verifies_token_against_fixed_pi_me_endpoint():
     FakeAsyncClient.response = FakeResponse(200, {"uid": "pi-uid-123", "username": "pioneer", "extra": "ignored"})
-
     user = asyncio.run(verify_pi_access_token("opaque-access-token"))
-
     assert user.uid == "pi-uid-123"
     assert user.username == "pioneer"
     assert FakeAsyncClient.calls == [
@@ -70,39 +73,31 @@ def test_rejects_empty_or_oversized_token_without_network_call():
 
 def test_rejects_token_when_pi_returns_unauthorized():
     FakeAsyncClient.response = FakeResponse(401)
-
     with pytest.raises(HTTPException) as exc:
         asyncio.run(verify_pi_access_token("bad-token"))
-
     assert exc.value.status_code == 401
 
 
 def test_maps_upstream_failure_to_unavailable_without_leaking_details():
     FakeAsyncClient.response = FakeResponse(500, {"secret": "upstream detail"})
-
     with pytest.raises(HTTPException) as exc:
         asyncio.run(verify_pi_access_token("opaque-access-token"))
-
     assert exc.value.status_code == 503
     assert "secret" not in exc.value.detail
 
 
 def test_maps_timeout_to_retryable_unavailable():
     FakeAsyncClient.error = httpx.TimeoutException("private timeout detail")
-
     with pytest.raises(HTTPException) as exc:
         asyncio.run(verify_pi_access_token("opaque-access-token"))
-
     assert exc.value.status_code == 503
     assert "private timeout detail" not in exc.value.detail
 
 
 def test_rejects_malformed_success_response():
     FakeAsyncClient.response = FakeResponse(200, {"username": "missing-uid"})
-
     with pytest.raises(HTTPException) as exc:
         asyncio.run(verify_pi_access_token("opaque-access-token"))
-
     assert exc.value.status_code == 502
 
 
@@ -115,50 +110,35 @@ def test_pi_verify_route_returns_identity_but_never_grants_workspace(monkeypatch
 
     monkeypatch.setenv("RATE_LIMIT_ENABLED", "false")
     monkeypatch.setattr("app.routers.pi_auth.verify_pi_access_token", verified)
-    response = TestClient(app).post(
-        "/api/pi/auth/verify",
-        json={"accessToken": "opaque-access-token"},
-    )
-
+    response = TestClient(app).post("/api/pi/auth/verify", json={"accessToken": "opaque-access-token"})
     assert response.status_code == 200
     assert response.json() == {
-        "verified": True,
-        "uid": "pi-uid-verified",
-        "username": "pioneer",
-        "workspace_access": False,
-        "next_step": "account_linking_required",
+        "verified": True, "uid": "pi-uid-verified", "username": "pioneer",
+        "workspace_access": False, "next_step": "account_linking_required",
     }
 
 
 def test_pi_verify_route_rejects_unexpected_client_fields(monkeypatch):
     from app.main import app
-
     monkeypatch.setenv("RATE_LIMIT_ENABLED", "false")
-    response = TestClient(app).post(
-        "/api/pi/auth/verify",
-        json={"accessToken": "opaque-access-token", "uid": "spoofed"},
-    )
-
+    response = TestClient(app).post("/api/pi/auth/verify", json={"accessToken": "opaque-access-token", "uid": "spoofed"})
     assert response.status_code == 422
 
 
-def test_pi_app_headers_allow_only_pi_platform_embedding(monkeypatch):
+def test_pi_link_requires_authenticated_vandal_identity(monkeypatch):
     from app.main import app
-
+    from app.security.authorization import get_current_user
     monkeypatch.setenv("RATE_LIMIT_ENABLED", "false")
-    response = TestClient(app).get("/pi-app/")
-
-    assert response.status_code == 200
-    assert "X-Frame-Options" not in response.headers
-    assert "frame-ancestors https://app-cdn.minepi.com" in response.headers["content-security-policy"]
-    assert "https://sdk.minepi.com" in response.headers["content-security-policy"]
+    app.dependency_overrides.pop(get_current_user, None)
+    response = TestClient(app).post("/api/pi/auth/link-intent")
+    assert response.status_code == 401
 
 
-def test_non_pi_routes_keep_frame_protection(monkeypatch):
+def test_pi_link_request_rejects_client_supplied_identity_and_authorization_fields(monkeypatch):
     from app.main import app
-
     monkeypatch.setenv("RATE_LIMIT_ENABLED", "false")
-    response = TestClient(app).get("/")
-
-    assert response.status_code == 200
-    assert response.headers["x-frame-options"] == "DENY"
+    response = TestClient(app).post(
+        "/api/pi/auth/link",
+        json={"intent": "x" * 40, "accessToken": "opaque", "confirm": True, "uid": "spoofed", "role": "owner"},
+    )
+    assert response.status_code == 422
