@@ -46,6 +46,8 @@ The token is sent only to the backend for verification. It is not written to loc
 
 The MVP exposes:
 
+- `GET /api/pi/auth/link-status` — lets the signed-in user restore the linked/unlinked UI state without exposing another user's identity.
+
 - `POST /api/pi/auth/link-intent` — requires the existing authenticated VANDAL user and creates a short-lived, single-use intent.
 - `POST /api/pi/auth/link` — requires the same authenticated VANDAL user, the intent, a fresh Pi access token, and explicit `confirm=true`.
 
