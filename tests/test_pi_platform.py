@@ -267,3 +267,33 @@ def test_pi_app_has_memory_only_vandal_oidc_and_explicit_link_confirmation():
     assert "localStorage" not in app_js
     assert "https://cdn.auth0.com" in main_py
     assert "frame-ancestors https://app-cdn.minepi.com" in main_py
+
+
+def test_pi_link_rolls_back_when_audit_persistence_fails(monkeypatch):
+    from app.db.models import PiIdentityLinkAuditEvent
+    from app.services.pi_platform import PiVerifiedUser
+
+    async def verified(_token):
+        return PiVerifiedUser(uid="pi-uid-audit-failure", username="pioneer")
+
+    monkeypatch.setattr("app.routers.pi_auth.verify_pi_access_token", verified)
+    client, app, engine, factory, get_db, get_current_user = _pi_link_test_client(monkeypatch)
+    try:
+        intent_response = client.post("/api/pi/auth/link-intent")
+        assert intent_response.status_code == 200
+        intent = intent_response.json()["intent"]
+        PiIdentityLinkAuditEvent.__table__.drop(engine)
+
+        response = client.post(
+            "/api/pi/auth/link",
+            json={"intent": intent, "accessToken": "opaque-pi-token", "confirm": True},
+        )
+        assert response.status_code == 503
+        with factory() as session:
+            row = session.query(__import__("app.db.models", fromlist=["PiIdentityLink"]).PiIdentityLink).one()
+            assert row.pi_uid is None
+            assert row.linked_at is None
+    finally:
+        app.dependency_overrides.pop(get_db, None)
+        app.dependency_overrides.pop(get_current_user, None)
+        engine.dispose()
