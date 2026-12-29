@@ -518,3 +518,52 @@ class IntegrationOAuthTransaction(Base):
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     consumed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utc_now)
+
+
+
+class PiIdentityLink(Base):
+    """Single-use Pi identity link intent, bound to one authenticated VANDAL user."""
+
+    __tablename__ = "pi_identity_links"
+    __table_args__ = (
+        UniqueConstraint("token_hash", name="uq_pi_identity_links_token_hash"),
+        CheckConstraint("length(token_hash) = 64", name="ck_pi_identity_links_token_hash"),
+        CheckConstraint("pi_uid IS NULL OR length(pi_uid) BETWEEN 1 AND 255", name="ck_pi_identity_links_pi_uid"),
+        CheckConstraint(
+            "(pi_uid IS NULL AND linked_at IS NULL) OR (pi_uid IS NOT NULL AND linked_at IS NOT NULL AND consumed_at IS NOT NULL)",
+            name="ck_pi_identity_links_link_state",
+        ),
+        Index(
+            "uq_pi_identity_links_one_pending_per_user",
+            "user_id",
+            unique=True,
+            postgresql_where=__import__("sqlalchemy").text("pi_uid IS NULL"),
+            sqlite_where=__import__("sqlalchemy").text("pi_uid IS NULL"),
+        ),
+        Index(
+            "uq_pi_identity_links_one_link_per_user",
+            "user_id",
+            unique=True,
+            postgresql_where=__import__("sqlalchemy").text("pi_uid IS NOT NULL"),
+            sqlite_where=__import__("sqlalchemy").text("pi_uid IS NOT NULL"),
+        ),
+        Index(
+            "uq_pi_identity_links_pi_uid",
+            "pi_uid",
+            unique=True,
+            postgresql_where=__import__("sqlalchemy").text("pi_uid IS NOT NULL"),
+            sqlite_where=__import__("sqlalchemy").text("pi_uid IS NOT NULL"),
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("users.id", ondelete="RESTRICT"), nullable=False, index=True
+    )
+    token_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    pi_uid: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    pi_username: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    consumed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    linked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utc_now)
