@@ -2,6 +2,7 @@ import asyncio
 import httpx
 import pytest
 from fastapi import HTTPException
+from fastapi.testclient import TestClient
 
 from app.services.pi_platform import PI_ME_URL, verify_pi_access_token
 
@@ -103,3 +104,39 @@ def test_rejects_malformed_success_response():
         await verify_pi_access_token("opaque-access-token")
 
     assert exc.value.status_code == 502
+
+
+def test_pi_verify_route_returns_identity_but_never_grants_workspace(monkeypatch):
+    from app.main import app
+    from app.services.pi_platform import PiVerifiedUser
+
+    async def verified(_token):
+        return PiVerifiedUser(uid="pi-uid-verified", username="pioneer")
+
+    monkeypatch.setenv("RATE_LIMIT_ENABLED", "false")
+    monkeypatch.setattr("app.routers.pi_auth.verify_pi_access_token", verified)
+    response = TestClient(app).post(
+        "/api/pi/auth/verify",
+        json={"accessToken": "opaque-access-token"},
+    )
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "verified": True,
+        "uid": "pi-uid-verified",
+        "username": "pioneer",
+        "workspace_access": False,
+        "next_step": "account_linking_required",
+    }
+
+
+def test_pi_verify_route_rejects_unexpected_client_fields(monkeypatch):
+    from app.main import app
+
+    monkeypatch.setenv("RATE_LIMIT_ENABLED", "false")
+    response = TestClient(app).post(
+        "/api/pi/auth/verify",
+        json={"accessToken": "opaque-access-token", "uid": "spoofed"},
+    )
+
+    assert response.status_code == 422
