@@ -14,6 +14,17 @@ depends_on: Union[str, Sequence[str], None] = None
 
 
 def upgrade() -> None:
+    # FORCE RLS on users normally exposes only the current authenticated user.
+    # This narrowly scoped policy lets only the SECURITY DEFINER owner inspect
+    # account status while the worker's private transaction flag is enabled.
+    op.execute("""
+        CREATE POLICY users_retention_worker_identity_select
+        ON public.users FOR SELECT
+        USING (
+            current_user = 'vandal_migrator'
+            AND current_setting('app.retention_worker', true) = 'true'
+        )
+    """)
     # A company is eligible only when it has an active owner/admin membership
     # AND that identity is still active. A disabled identity must never be
     # selected as the actor authorizing tenant retention.
@@ -206,4 +217,4 @@ def downgrade() -> None:
     # Keep the hardened function in place on downgrade. Reverting the active
     # identity guard would weaken a security boundary and is intentionally
     # unsupported.
-    pass
+    op.execute("DROP POLICY IF EXISTS users_retention_worker_identity_select ON public.users")
