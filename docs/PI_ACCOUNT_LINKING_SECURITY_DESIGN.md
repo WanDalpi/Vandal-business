@@ -1,63 +1,84 @@
 # Pi account linking and session exchange — security design
 
-**Status:** design only; no account-linking endpoint or session is implemented.
+**Status:** isolated MVP backend account-linking API implemented; OIDC UI integration, formal audit event, Pi-first session exchange, and AI demo remain pending.
 **Scope:** `hackathon/pi-next-vandal-business` only.
-**Isolation:** this document must not be copied into, merged into, or deployed with `main` without separate owner approval.
+**Isolation:** this document and all related code must not be copied into, merged into, or deployed with `main` without separate owner approval.
 
 ## Current verified boundary
 
-The Pi SDK access token is verified server-side against the fixed Pi Platform `/v2/me` endpoint. The current endpoint returns a verified Pi UID and username only. It does not create a VANDAL user, link identities, create an application session, select a company, or grant membership. Keep this boundary until every gate below is implemented and tested.
+The Pi SDK access token is verified server-side against the fixed Pi Platform `/v2/me` endpoint. The verification endpoint returns a verified Pi UID and username for display/verification only. It does not create a VANDAL user, application session, company, or membership.
+
+The account-linking MVP additionally requires an authenticated VANDAL user, a short-lived link intent, a fresh Pi access token verified by the backend, and explicit confirmation. A successful link associates the verified Pi UID with the already-authenticated VANDAL user. It returns no new bearer token and does not grant workspace access.
+
+## Implemented MVP
+
+- Dedicated `pi_identity_links` table with UUID primary key, VANDAL `user_id` foreign key, SHA-256 hash of the pending intent token, optional verified `pi_uid`, expiry/consumption timestamps, and linked/created timestamps.
+- No Pi username or raw Pi access token is persisted.
+- Partial unique indexes prevent more than one pending link per VANDAL user, more than one linked Pi identity per VANDAL user, and reuse of a Pi UID across users.
+- Check constraints enforce hash length and consistent pending/linked states.
+- Migration `0018_pi_identity_links` enables and forces RLS, with a user-scoped policy using `app.user_id`; it revokes PUBLIC and conditionally grants the runtime `vandal_app` role the required table privileges.
+- `POST /api/pi/auth/link-intent` requires the existing authenticated VANDAL user and stores only a hash of a random, short-lived intent.
+- `POST /api/pi/auth/link` requires the authenticated VANDAL user, an intent, a valid Pi token, and `confirm=true`; the Pi UID is derived only from the verified Pi Platform response.
+- Request models reject extra client-supplied identity/authorization fields. Link conflicts return a generic conflict response.
+- The link response explicitly reports `workspace_access=false` and instructs the client to continue using the existing authenticated VANDAL session.
+
+## Explicitly not implemented
+
+- No formal append-only audit event is written for the Pi link operation yet. `linked_at` is a timestamp on the identity row, not a substitute for an audit event.
+- No Pi-first login or session-exchange protocol exists.
+- No Pi identity can create a VANDAL account, company, membership, role, or workspace permission.
+- No unlink endpoint or re-authentication flow exists.
+- No OIDC login/linking UI has been completed in `/pi-app/`.
+- No real AI request, OpenAI call, payment flow, Mainnet integration, or production deployment is enabled.
 
 ## Security decision
 
-A Pi identity is an additional login identity, not a company authorization credential. A VANDAL account remains anchored to its existing OIDC identity (`issuer` + `subject`). A Pi UID must never be treated as an OIDC subject or used to bypass `get_current_user`, membership resolution, permission checks, or tenant RLS.
+A Pi identity is an additional verified identity, not a company authorization credential. A VANDAL account remains anchored to its existing OIDC identity (`issuer` + `subject`). A Pi UID must never be treated as an OIDC subject or used to bypass `get_current_user`, membership resolution, permission checks, or tenant RLS.
 
 The linking operation must require simultaneous proof of:
 1. A currently authenticated VANDAL account through the existing OIDC access-token validation path.
 2. A fresh Pi SDK access token verified by the backend with Pi Platform.
-3. An explicit confirmation by the authenticated user that the verified Pi identity is to be linked to the currently authenticated VANDAL account.
+3. Explicit confirmation by the authenticated user that the verified Pi identity is to be linked to the currently authenticated VANDAL account.
 
 Do not link accounts by matching email, username, display name, or client-supplied UID. Do not let a Pi-only request create a VANDAL user or company.
 
-## Proposed data model (not implemented)
+## Data model and constraints
 
-Add a dedicated external identity table rather than overloading `users.issuer` / `users.subject`:
+The MVP uses a dedicated `pi_identity_links` table rather than overloading `users.issuer` / `users.subject`:
 
 - `id`: UUID primary key.
 - `user_id`: foreign key to the existing VANDAL user, with restrictive deletion semantics.
-- `provider`: fixed allow-listed value `pi_network`.
-- `provider_subject`: verified Pi UID; never accepted from the browser as authoritative.
-- `verified_at`: server timestamp of the most recent successful Pi verification.
-- `linked_at`: server timestamp.
-- `created_at`: server timestamp.
+- `token_hash`: SHA-256 hash of the pending link intent; raw intent is never stored.
+- `pi_uid`: nullable until the intent is successfully consumed; then set only from the verified Pi response.
+- `expires_at`, `consumed_at`: intent lifecycle.
+- `linked_at`, `created_at`: server timestamps.
 
-Required constraints:
-- Unique (`provider`, `provider_subject`) so one Pi identity cannot be linked to multiple VANDAL accounts.
-- Unique (`user_id`, `provider`) for the MVP so a VANDAL account cannot silently accumulate multiple Pi identities.
-- No role, company ID, permission, or membership fields on this identity record.
-- Foreign keys and RLS must prevent cross-tenant identity disclosure; identity linking itself is user-scoped, not company-scoped.
+The migration applies forced RLS and a user-scoped policy. Unique partial indexes enforce one pending intent and one linked identity per VANDAL user, plus global uniqueness of a non-null Pi UID. No role, company ID, permission, or membership fields exist on this identity record.
 
-The final migration must be additive, reversible where practical, and reviewed against the current PostgreSQL RLS policies and migration role.
+## Implemented linking protocol
 
-## Proposed protocol (not implemented)
+1. The user authenticates through the existing VANDAL OIDC flow.
+2. The backend creates a short-lived, single-use intent bound to the authenticated internal user ID and stores only its SHA-256 hash.
+3. The Pi SDK authenticates in the supported Pi Browser/Sandbox environment and returns its short-lived access token.
+4. The browser sends the intent and Pi access token to the backend over HTTPS with the existing VANDAL bearer token and explicit `confirm=true`.
+5. The backend independently validates the VANDAL identity, validates and consumes the intent, verifies the Pi token against the fixed Pi `/v2/me` endpoint, and derives the Pi UID only from that verified response.
+6. Database constraints prevent duplicate or conflicting links. The operation does not create a new VANDAL session.
+7. The API returns a minimal linked status with `workspace_access=false`; the existing OIDC session remains the application session.
 
-1. The Pi app starts a link attempt only after the user has authenticated through the existing VANDAL OIDC flow.
-2. The backend creates a short-lived, single-use link intent bound to the authenticated internal user ID. Store only a cryptographic hash of a high-entropy random intent token. Include expiry, consumed timestamp, and a CSRF-safe binding to the browser session/origin.
-3. The Pi SDK authenticates in the supported Pi Browser and returns its short-lived access token.
-4. The browser sends the link intent and Pi access token to the backend over HTTPS with the existing VANDAL bearer token. The request model forbids extra fields.
-5. The backend independently validates the VANDAL token, validates the link intent, verifies the Pi token against the fixed Pi `/v2/me` endpoint, and derives the Pi UID only from that verified response.
-6. In one database transaction, lock and consume the intent, enforce both uniqueness constraints, create the external identity row, and write an audit event. Any conflict or failure rolls back the entire operation.
-7. Return only a minimal linked status. Do not return or mint a new bearer token. The existing OIDC session remains the application session; the Pi identity is linked to it.
-8. On later Pi-first sign-in, require a separate, deliberately designed session-exchange protocol with anti-replay controls. Never create a session merely because a Pi UID exists. Until that protocol is independently reviewed, Pi login remains identity verification only.
+Before this MVP is presented as release-ready, add a formal audit event in the same transaction and test rollback if audit persistence fails.
+
+## Future protocol — not implemented
+
+Any later Pi-first sign-in must use a separate, deliberately designed session-exchange protocol with anti-replay controls, explicit account resolution, recent proof of possession, and independent security review. Never create a session merely because a Pi UID exists. Until that work is complete, Pi login remains identity verification and account linking only.
 
 ## Replay, abuse, and privacy controls
 
 - Pi access tokens are secrets: never log, persist, reflect, or place them in URLs or browser storage.
 - Link intents are random, short-lived, single-use, stored hashed, and consumed atomically.
-- Apply rate limits to verification, link-intent creation, linking, and conflict paths.
+- Apply rate limits to verification, link-intent creation, linking, and conflict paths before public release.
 - Use constant, non-enumerating conflict responses; do not reveal which VANDAL account owns a Pi UID.
 - Require recent OIDC re-authentication for linking and unlinking if the existing OIDC flow supports it.
-- Unlinking requires authenticated ownership, recent re-authentication, CSRF protection, and an audit event. It must not delete the VANDAL user or memberships.
+- Unlinking, when implemented, must require authenticated ownership, recent re-authentication, CSRF protection, and an audit event. It must not delete the VANDAL user or memberships.
 - Record audit metadata (actor user ID, provider, event type, timestamp, outcome) but never raw Pi tokens or link-intent values.
 - Fail closed if Pi verification, database transactions, rate limiting, or audit persistence is unavailable.
 - Do not infer identity from email or username, and do not accept a company ID from the Pi client.
@@ -73,11 +94,24 @@ The final migration must be additive, reversible where practical, and reviewed a
 - Concurrent attempts cannot consume one intent twice or create duplicate identity rows.
 - Linking never creates a VANDAL user, company, or membership and never changes roles.
 - Existing tenant isolation and RLS tests continue to pass.
-- Audit failure rolls back the identity link.
+- Audit failure rolls back the identity link once formal audit persistence is added.
 - Tokens and intent secrets do not appear in logs, responses, or persisted records.
-- Unlinking revokes only the external identity association and does not alter company membership.
+- Unlinking revokes only the external identity association and does not alter company membership, once implemented.
 - A Pi identity alone never creates an application session.
 
-## Release gates
+## Jury/demo readiness gates
 
-No Mainnet, real payment, production data, paid infrastructure, production deployment, merge to `main`, or hackathon submission is authorized by this design. Pi Developer Console registration and Mainnet setup remain account-owner actions. The implementation must stay on the isolated hackathon branch and receive a separate review before any release decision.
+- Green CI, including migration upgrade/downgrade and isolated PostgreSQL backup/restore.
+- Working VANDAL OIDC sign-in and Pi account-linking UI in the supported Pi Sandbox.
+- Formal audit event for link success/failure, with tests.
+- A safe, deterministic AI demo using synthetic data and mocked or explicitly authorized AI access.
+- Clear screenshots, setup instructions, architecture/security summary, and a short demo script.
+- No real customer data, no production credentials, no paid resources, no real payments, and no Mainnet claims unless separately approved.
+
+No merge to `main`, staging deployment, production deployment, or integration into the main VANDAL BUSINESS project is authorized by this document. The hackathon workstream remains isolated until the owner separately approves any next step.
+
+## Official references
+
+- https://developers.minepi.com/docs/authenticate-user/Authentication
+- https://developers.minepi.com/docs/api-reference/Platform
+- https://developers.minepi.com/docs/api-reference/SdkReference
