@@ -188,6 +188,13 @@ def test_pi_identity_link_is_bound_to_authenticated_vandal_user_and_single_use(m
     monkeypatch.setattr("app.routers.pi_auth.verify_pi_access_token", verified)
     client, app, engine, factory, get_db, get_current_user = _pi_link_test_client(monkeypatch)
     try:
+        status_before = client.get("/api/pi/auth/link-status")
+        assert status_before.status_code == 200
+        assert status_before.json() == {
+            "linked": False,
+            "workspace_access": False,
+            "next_step": "link_pi_identity",
+        }
         intent_response = client.post("/api/pi/auth/link-intent")
         assert intent_response.status_code == 200
         intent = intent_response.json()["intent"]
@@ -200,6 +207,13 @@ def test_pi_identity_link_is_bound_to_authenticated_vandal_user_and_single_use(m
         assert linked.json() == {
             "linked": True,
             "provider": "pi_network",
+            "workspace_access": False,
+            "next_step": "continue_with_authenticated_vandal_session",
+        }
+        status_after = client.get("/api/pi/auth/link-status")
+        assert status_after.status_code == 200
+        assert status_after.json() == {
+            "linked": True,
             "workspace_access": False,
             "next_step": "continue_with_authenticated_vandal_session",
         }
