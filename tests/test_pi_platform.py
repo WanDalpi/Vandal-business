@@ -101,7 +101,7 @@ def test_rejects_malformed_success_response():
     FakeAsyncClient.response = FakeResponse(200, {"username": "missing-uid"})
 
     with pytest.raises(HTTPException) as exc:
-        await verify_pi_access_token("opaque-access-token")
+        asyncio.run(verify_pi_access_token("opaque-access-token"))
 
     assert exc.value.status_code == 502
 
