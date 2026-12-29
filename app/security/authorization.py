@@ -23,17 +23,16 @@ def _safe_driver_error_message(exc: SQLAlchemyError) -> str:
     diagnostic = getattr(getattr(original, "diag", None), "message_primary", None)
     message = str(diagnostic or original or exc)
     message = re.sub(
-        r"(?i)(postgres(?:ql)?(?:\\+\\w+)?://)[^/\\s@]+@",
-        r"\\1[REDACTED]@",
+        r"(?i)(postgres(?:ql)?(?:\+\w+)?://)[^/\s@]+@",
+        r"\1[REDACTED]@",
         message,
     )
     message = re.sub(
-        r"(?i)\\b(password|passwd|pwd)\\s*=\\s*('[^']*'|\\\"[^\\\"]*\\\"|[^\\s,;]+)",
-        r"\\1=[REDACTED]",
+        r"""(?i)\b(password|passwd|pwd)\s*=\s*('[^']*'|"[^"]*"|[^\s,;]+)""",
+        r"\1=[REDACTED]",
         message,
     )
     return message[:500]
-
 
 ROLE_PERMISSIONS: dict[str, frozenset[str]] = {
     "owner": frozenset({
