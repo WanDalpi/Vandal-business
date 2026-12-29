@@ -7,7 +7,7 @@ from typing import Sequence, Union
 
 from alembic import op
 
-revision: str = "0017_retention_active_admin_guard"
+revision: str = "0017_retention_guard"
 down_revision: Union[str, None] = "0016_vandal_connect"
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
