@@ -46,6 +46,7 @@ from app.routers.decision import router as decision_router
 from app.routers.integrations import router as integrations_router
 from app.routers.agent import router as agent_router
 from app.routers.profile import router as profile_router
+from app.routers.pi_auth import router as pi_auth_router
 from app.services.conversation_history import conversation_retention_days
 from app.schemas.knowledge import KnowledgeSearchHit
 from app.schemas.decision import DecisionKnowledgeSource, DecisionMemoryFact, DecisionQualityReview
@@ -87,9 +88,12 @@ app.include_router(decision_router)
 app.include_router(integrations_router)
 app.include_router(agent_router)
 app.include_router(profile_router)
+app.include_router(pi_auth_router)
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
+PI_APP_DIR = Path(__file__).resolve().parent.parent / "pi_app"
+app.mount("/pi-app", StaticFiles(directory=str(PI_APP_DIR), html=True), name="pi-app")
 
 
 @app.get("/app", include_in_schema=False)
@@ -179,6 +183,17 @@ async def add_security_headers(request: Request, call_next):
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["X-Frame-Options"] = "DENY"
     response.headers["Referrer-Policy"] = "no-referrer"
+    if request.url.path == "/pi-app" or request.url.path.startswith("/pi-app/"):
+        response.headers["Content-Security-Policy"] = (
+            "default-src 'self'; "
+            "script-src 'self' https://sdk.minepi.com; "
+            "style-src 'self' 'unsafe-inline'; "
+            "img-src 'self' data:; "
+            "connect-src 'self' https://api.minepi.com; "
+            "frame-src https://*.minepi.com; "
+            "form-action 'self'; base-uri 'self'; "
+            "frame-ancestors 'none'; object-src 'none'"
+        )
     if request.url.path.startswith("/api/"):
         response.headers["Cache-Control"] = "no-store"
     return response
