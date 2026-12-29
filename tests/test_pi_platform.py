@@ -148,7 +148,7 @@ def test_pi_link_request_rejects_client_supplied_identity_and_authorization_fiel
         engine.dispose()
 def _pi_link_test_client(monkeypatch):
     from app.main import app
-    from app.db.models import Base, PiIdentityLink, User
+    from app.db.models import Base, PiIdentityLink, PiIdentityLinkAuditEvent, User
     from app.db.session import get_db
     from app.security.authorization import get_current_user
     from sqlalchemy import create_engine
@@ -156,7 +156,7 @@ def _pi_link_test_client(monkeypatch):
     from sqlalchemy.pool import StaticPool
 
     engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
-    Base.metadata.create_all(engine, tables=[User.__table__, PiIdentityLink.__table__])
+    Base.metadata.create_all(engine, tables=[User.__table__, PiIdentityLink.__table__, PiIdentityLinkAuditEvent.__table__])
     factory = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
     with factory() as seed:
         user = User(issuer="https://issuer.example/", subject="auth0|test-admin", status="active")
@@ -213,6 +213,12 @@ def test_pi_identity_link_is_bound_to_authenticated_vandal_user_and_single_use(m
             assert len(rows) == 1
             assert rows[0].pi_uid == "pi-uid-linked"
             assert rows[0].token_hash != intent
+            audit_rows = session.query(PiIdentityLinkAuditEvent).all()
+            assert len(audit_rows) == 1
+            assert audit_rows[0].user_id == user_id
+            assert audit_rows[0].event_type == "pi.identity.linked"
+            assert audit_rows[0].outcome == "success"
+            assert audit_rows[0].details == {"provider": "pi_network"}
     finally:
         app.dependency_overrides.pop(get_db, None)
         app.dependency_overrides.pop(get_current_user, None)
