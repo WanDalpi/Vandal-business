@@ -85,7 +85,7 @@ def upgrade() -> None:
             LOOP
                 IF item.actor_id IS NULL THEN
                     companies_without_admin := companies_without_admin + 1;
-                    has_more_total := true;
+                    -- Protected tenants are reported, not retried as pending work.
                     CONTINUE;
                 END IF;
 
@@ -149,7 +149,7 @@ def upgrade() -> None:
 
                 IF dependency_guard THEN
                     companies_skipped_dependency_guard := companies_skipped_dependency_guard + 1;
-                    has_more_total := true;
+                    -- Wait for the dependent row's own expiry; do not spin batches.
                     CONTINUE;
                 END IF;
 
