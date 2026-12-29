@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <meta name="theme-color" content="#0b1018">
+  <title>VANDAL Business Workspace</title>
+  <link rel="stylesheet" href="./app.css">
+  <script src="https://sdk.minepi.com/pi-sdk.js"></script>
+  <script defer src="./app.js"></script>
+</head>
+<body>
+  <div class="shell">
+    <header class="topbar">
+      <a class="brand" href="./" aria-label="VANDAL Business Workspace home">
+        <span class="brand-mark">V</span><span>VANDAL <small>BUSINESS WORKSPACE</small></span>
+      </a>
+      <div class="top-meta"><span class="status-dot"></span><span id="runtime-label">PI SANDBOX PREVIEW</span></div>
+    </header>
+
+    <main>
+      <section id="welcome" class="welcome">
+        <div class="eyebrow">YOUR MULTILINGUAL AI BUSINESS EMPLOYEE</div>
+        <h1>Less admin.<br><span>More business.</span></h1>
+        <p class="lead">One workspace for customer requests, company knowledge and human-approved AI work — built for the Pi ecosystem.</p>
+        <button id="pi-login" class="button primary" type="button">Continue with Pi</button>
+        <p id="auth-status" class="status-note" role="status">Sign in with Pi Browser. Sandbox authentication is used during development.</p>
+        <div class="trust-row"><span>Tenant-aware</span><span>Human approval</span><span>Multilingual</span></div>
+      </section>
+
+      <section id="workspace" class="workspace" hidden>
+        <aside class="sidebar">
+          <div class="workspace-tag">WORKSPACE</div>
+          <div class="user-card"><div class="avatar">V</div><div><strong id="pi-username">Pi Pioneer</strong><small>Pi identity received</small></div></div>
+          <nav aria-label="Workspace navigation">
+            <button class="nav active" data-panel="overview" type="button">Overview</button>
+            <button class="nav" data-panel="assistant" type="button">AI employee</button>
+            <button class="nav" data-panel="knowledge" type="button">Company knowledge</button>
+            <button class="nav" data-panel="activity" type="button">Activity & approvals</button>
+          </nav>
+          <div class="sidebar-foot">Your data. Your decisions.</div>
+        </aside>
+
+        <div class="content">
+          <section class="panel-view active" data-view="overview">
+            <div class="page-head"><div><div class="eyebrow">BUSINESS OVERVIEW</div><h2>Good to see you.</h2><p>Your AI employee is ready for supervised work.</p></div><span class="pill">PREVIEW</span></div>
+            <div class="hero-card"><div><div class="eyebrow">VANDAL AI EMPLOYEE</div><h3>What needs your attention?</h3><p>Turn customer messages into clear, multilingual drafts — with you in control.</p><button class="button primary" data-open="assistant" type="button">Create a draft <span aria-hidden="true">→</span></button></div><div class="hero-symbol">V<span>.</span></div></div>
+            <div class="stats">
+              <article><small>AI EMPLOYEE</small><strong>Ready for review</strong><span>Human approval required</span></article>
+              <article><small>LANGUAGES</small><strong>6+</strong><span>DE · PL · EN · TR · AR · UK</span></article>
+              <article><small>PI CONNECTION</small><strong id="pi-state">Sandbox</strong><span>Identity handshake</span></article>
+            </div>
+            <div class="lower-grid">
+              <article class="card"><div class="eyebrow">QUICK START</div><h3>Start with a customer request</h3><p>Paste a message, choose the reply language and let VANDAL prepare a draft.</p><button class="text-button" data-open="assistant" type="button">Open AI employee →</button></article>
+              <article class="card"><div class="eyebrow">CONTROL & TRUST</div><h3>You stay in charge.</h3><ul><li>No automatic messages sent.</li><li>Company data stays separated.</li><li>Important actions need approval.</li></ul></article>
+            </div>
+          </section>
+
+          <section class="panel-view" data-view="assistant">
+            <div class="page-head"><div><div class="eyebrow">AI WORKSPACE</div><h2>Ask VANDAL</h2><p>Prepare a customer reply in the language you choose.</p></div><span class="pill">HUMAN REVIEW</span></div>
+            <article class="card">
+              <form id="draft-form">
+                <label for="customer-message">Customer message</label>
+                <textarea id="customer-message" rows="6" maxlength="12000" placeholder="Guten Tag, können Sie mir bitte den Status meiner Bestellung mitteilen?" required></textarea>
+                <div class="form-grid">
+                  <label>Detected language<select id="source-language"><option value="auto">Auto-detect</option><option value="de">German</option><option value="pl">Polish</option><option value="en">English</option><option value="tr">Turkish</option><option value="ar">Arabic</option><option value="uk">Ukrainian</option></select></label>
+                  <label>Reply language<select id="reply-language"><option value="de">German</option><option value="pl">Polish</option><option value="en">English</option><option value="tr">Turkish</option><option value="ar">Arabic</option><option value="uk">Ukrainian</option></select></label>
+                </div>
+                <div class="form-actions"><span>Preview only · AI backend connection is not enabled yet.</span><button class="button primary" id="draft-submit" type="submit" disabled>Generate draft</button></div>
+                <p id="draft-status" class="status-note" role="status">The live draft workflow will be connected after Pi identity verification and tenant-session exchange are implemented.</p>
+              </form>
+            </article>
+          </section>
+
+          <section class="panel-view" data-view="knowledge">
+            <div class="page-head"><div><div class="eyebrow">COMPANY MEMORY</div><h2>Company knowledge</h2><p>Approved facts and documents for grounded answers.</p></div><span class="pill">TENANT-SCOPED</span></div>
+            <article class="card"><h3>Knowledge sources</h3><p>Company policies, service details and approved document extracts will appear here with source references.</p><div class="empty-state">No company workspace is connected in this prototype.</div></article>
+          </section>
+
+          <section class="panel-view" data-view="activity">
+            <div class="page-head"><div><div class="eyebrow">CONTROL CENTER</div><h2>Activity & approvals</h2><p>Review proposed work before anything leaves your workspace.</p></div><span class="pill">AUDIT TRAIL</span></div>
+            <article class="card"><h3>Nothing awaiting approval</h3><p>When VANDAL prepares a draft, it will appear here with its sources, risk flags and approval controls.</p><div class="empty-state">No live actions are enabled in preview mode.</div></article>
+          </section>
+        </div>
+      </section>
+    </main>
+    <footer><span>VANDAL BUSINESS WORKSPACE</span><span>Independent Pi app prototype · Not connected to production</span></footer>
+  </div>
+</body>
+</html>
