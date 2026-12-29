@@ -1,5 +1,6 @@
 from datetime import timezone
 import logging
+import re
 from uuid import UUID
 
 from fastapi import Depends, HTTPException, status
@@ -14,6 +15,24 @@ from app.security.oidc import require_authenticated_operator
 
 
 logger = logging.getLogger(__name__)
+
+
+def _safe_driver_error_message(exc: SQLAlchemyError) -> str:
+    """Return a bounded driver diagnostic with connection credentials redacted."""
+    original = getattr(exc, "orig", None)
+    diagnostic = getattr(getattr(original, "diag", None), "message_primary", None)
+    message = str(diagnostic or original or exc)
+    message = re.sub(
+        r"(?i)(postgres(?:ql)?(?:\\+\\w+)?://)[^/\\s@]+@",
+        r"\\1[REDACTED]@",
+        message,
+    )
+    message = re.sub(
+        r"(?i)\\b(password|passwd|pwd)\\s*=\\s*('[^']*'|\\\"[^\\\"]*\\\"|[^\\s,;]+)",
+        r"\\1=[REDACTED]",
+        message,
+    )
+    return message[:500]
 
 
 ROLE_PERMISSIONS: dict[str, frozenset[str]] = {
@@ -80,9 +99,12 @@ def get_current_user(
     subject = claims.get("sub")
     if not isinstance(issuer, str) or not isinstance(subject, str) or not issuer or not subject:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid access token.")
+    phase = "set_oidc_issuer_context"
     try:
         _set_rls_context(db, setting="app.oidc_issuer", value=issuer)
+        phase = "set_oidc_subject_context"
         _set_rls_context(db, setting="app.oidc_subject", value=subject)
+        phase = "select_user_by_oidc_identity"
         user = db.scalar(select(User).where(User.issuer == issuer, User.subject == subject))
         if user is None:
             raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Account is not provisioned.")
@@ -101,14 +123,17 @@ def get_current_user(
                     detail="Access token predates the latest account status change.",
                     headers={"WWW-Authenticate": "Bearer"},
                 )
+        phase = "set_authenticated_user_context"
         _set_rls_context(db, setting="app.user_id", value=str(user.id))
     except SQLAlchemyError as exc:
         original = getattr(exc, "orig", None)
         sqlstate = getattr(original, "sqlstate", None) or getattr(original, "pgcode", None)
         logger.error(
-            "Authenticated user lookup failed; error_type=%s sqlstate=%s",
+            "Authenticated user lookup failed; phase=%s error_type=%s sqlstate=%s driver_message=%s",
+            phase,
             type(exc).__name__,
             sqlstate or "unknown",
+            _safe_driver_error_message(exc),
         )
         raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="Account authorization is temporarily unavailable.") from None
     return user
