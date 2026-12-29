@@ -202,7 +202,7 @@
   });
 
   confirmLink.addEventListener("click", async () => {
-    if (!state.pendingPiAccessToken || !state.linkIntent || !state.auth) return;
+    if (!state.pendingPiAccessToken || !state.auth) return;
     confirmLink.disabled = true;
     try {
       setStatus("Preparing a short-lived link request…");
