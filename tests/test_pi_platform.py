@@ -239,3 +239,24 @@ def test_pi_link_requires_explicit_confirmation(monkeypatch):
         app.dependency_overrides.pop(get_db, None)
         app.dependency_overrides.pop(get_current_user, None)
         engine.dispose()
+
+
+def test_pi_app_has_memory_only_vandal_oidc_and_explicit_link_confirmation():
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[1]
+    index_html = (root / "pi_app" / "index.html").read_text(encoding="utf-8")
+    app_js = (root / "pi_app" / "app.js").read_text(encoding="utf-8")
+    main_py = (root / "app" / "main.py").read_text(encoding="utf-8")
+
+    assert "https://cdn.auth0.com/js/auth0-spa-js/2.32/auth0-spa-js.production.js" in index_html
+    assert "https://sdk.minepi.com/pi-sdk.js" in index_html
+    assert "cacheLocation: \"memory\"" in app_js
+    assert 'redirect_uri: `${window.location.origin}/pi-app/`' in app_js
+    assert '"/api/pi/auth/link-intent"' in app_js
+    assert '"/api/pi/auth/verify"' in app_js
+    assert '"/api/pi/auth/link"' in app_js
+    assert "confirm: true" in app_js
+    assert "localStorage" not in app_js
+    assert "https://cdn.auth0.com" in main_py
+    assert "frame-ancestors https://app-cdn.minepi.com" in main_py
