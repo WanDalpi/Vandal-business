@@ -12,7 +12,7 @@ import pytest
 from sqlalchemy import create_engine, text
 from sqlalchemy.orm import Session
 
-from app.db.models import Company, ConversationMessage, ConversationThread, Membership, User
+from app.db.models import BusinessMemoryFact, Company, ConversationMessage, ConversationThread, Membership, User
 
 
 ADMIN_URL = os.getenv("PG_ADMIN_URL", "").strip()
@@ -32,6 +32,8 @@ def test_worker_only_processes_expired_data_for_company_with_active_admin_identi
         uuid.uuid4(), uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
     )
     guarded_company_id, disabled_actor_id, guarded_thread_id = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
+    fact_guard_company_id, fact_guard_actor_id = uuid.uuid4(), uuid.uuid4()
+    expired_fact_id, live_child_fact_id = uuid.uuid4(), uuid.uuid4()
     now = datetime.now(timezone.utc)
 
     try:
@@ -48,11 +50,14 @@ def test_worker_only_processes_expired_data_for_company_with_active_admin_identi
                 User(id=eligible_actor_id, issuer="https://retention-synthetic.test/", subject=str(eligible_actor_id), status="active"),
                 Company(id=guarded_company_id, company_name="Synthetic guarded tenant", industry="Test"),
                 User(id=disabled_actor_id, issuer="https://retention-synthetic.test/", subject=str(disabled_actor_id), status="disabled"),
+                Company(id=fact_guard_company_id, company_name="Synthetic dependency-guard tenant", industry="Test"),
+                User(id=fact_guard_actor_id, issuer="https://retention-synthetic.test/", subject=str(fact_guard_actor_id), status="active"),
             ])
             db.flush()
             db.add_all([
                 Membership(user_id=eligible_actor_id, company_id=eligible_company_id, role="owner", is_active=True),
                 Membership(user_id=disabled_actor_id, company_id=guarded_company_id, role="owner", is_active=True),
+                Membership(user_id=fact_guard_actor_id, company_id=fact_guard_company_id, role="owner", is_active=True),
                 ConversationThread(
                     id=expired_thread_id, company_id=eligible_company_id,
                     created_by_user_id=eligible_actor_id, title="Expired synthetic thread",
@@ -69,6 +74,10 @@ def test_worker_only_processes_expired_data_for_company_with_active_admin_identi
                     created_at=now - timedelta(days=3), expires_at=now - timedelta(days=1),
                 ),
             ])
+            db.flush()
+            db.add(BusinessMemoryFact(id=expired_fact_id, company_id=fact_guard_company_id, fact_text='Expired synthetic parent fact', category='other', scope='company', status='approved', source_type='manual', created_by_user_id=fact_guard_actor_id, created_at=now - timedelta(days=3), expires_at=now - timedelta(days=1)))
+            db.flush()
+            db.add(BusinessMemoryFact(id=live_child_fact_id, company_id=fact_guard_company_id, fact_text='Still-valid synthetic superseding fact', category='other', scope='company', status='approved', source_type='manual', created_by_user_id=fact_guard_actor_id, supersedes_fact_id=expired_fact_id, created_at=now - timedelta(hours=1), expires_at=now + timedelta(days=30)))
             db.flush()
             db.add_all([
                 ConversationMessage(
@@ -118,6 +127,7 @@ def test_worker_only_processes_expired_data_for_company_with_active_admin_identi
         assert result["threads_deleted"] == 1
         assert result["messages_deleted"] == 1
         assert result["companies_without_active_owner_or_admin"] >= 1
+        assert result["companies_skipped_dependency_guard"] >= 1
 
         with admin_engine.connect() as db:
             assert db.execute(
@@ -147,11 +157,12 @@ def test_worker_only_processes_expired_data_for_company_with_active_admin_identi
                        {"expired": expired_thread_id, "live": live_thread_id, "guarded": guarded_thread_id})
             db.execute(text("DELETE FROM conversation_threads WHERE id IN (:expired, :live, :guarded)"),
                        {"expired": expired_thread_id, "live": live_thread_id, "guarded": guarded_thread_id})
-            db.execute(text("DELETE FROM memberships WHERE company_id IN (:eligible, :guarded)"),
-                       {"eligible": eligible_company_id, "guarded": guarded_company_id})
-            db.execute(text("DELETE FROM companies WHERE id IN (:eligible, :guarded)"),
-                       {"eligible": eligible_company_id, "guarded": guarded_company_id})
-            db.execute(text("DELETE FROM users WHERE id IN (:eligible, :guarded)"),
-                       {"eligible": eligible_actor_id, "guarded": disabled_actor_id})
+            db.execute(text("DELETE FROM business_memory_facts WHERE company_id = :company_id"), {"company_id": fact_guard_company_id})
+            db.execute(text("DELETE FROM memberships WHERE company_id IN (:eligible, :guarded, :fact_guard)"),
+                       {"eligible": eligible_company_id, "guarded": guarded_company_id, "fact_guard": fact_guard_company_id})
+            db.execute(text("DELETE FROM companies WHERE id IN (:eligible, :guarded, :fact_guard)"),
+                       {"eligible": eligible_company_id, "guarded": guarded_company_id, "fact_guard": fact_guard_company_id})
+            db.execute(text("DELETE FROM users WHERE id IN (:eligible, :guarded, :fact_guard)"),
+                       {"eligible": eligible_actor_id, "guarded": disabled_actor_id, "fact_guard": fact_guard_actor_id})
         worker_engine.dispose()
         admin_engine.dispose()
