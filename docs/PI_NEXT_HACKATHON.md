@@ -35,12 +35,12 @@ The Pi app is a separate entry point and identity boundary. It must not reuse th
 
 - [x] Created an isolated Git branch from `main`.
 - [x] Added this scope and architecture record.
-- [ ] Build the standalone Pi workspace UI.
-- [ ] Add server-side Pi token verification and app-session exchange.
+- [x] Build the standalone responsive Pi workspace UI prototype (no live business data).
+- [ ] Add server-side Pi token verification and app-session exchange (not implemented; frontend explicitly blocks company-data access).
 - [ ] Connect one real VANDAL draft workflow under existing tenant authorization.
 - [ ] Add server-authoritative Pi payment lifecycle (create, approve, complete, cancel, incomplete-payment recovery).
 - [ ] Add tests for identity mapping, tenant isolation, payment idempotency and human approval.
-- [ ] Validate PiNet, privacy policy, listing requirements, demo video and submission assets.
+- [x] Add an initial prototype privacy notice; [ ] validate PiNet, complete legal privacy policy, listing requirements, demo video and submission assets.
 - [ ] Owner registration in Pi Developer Web Console (must be done by the account owner).
 
 ## Pi Network compliance gates
