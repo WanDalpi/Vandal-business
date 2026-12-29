@@ -50,7 +50,7 @@ class PiLinkResponse(BaseModel):
     linked: bool = True
     provider: str = "pi_network"
     workspace_access: bool = False
-    next_step: str = "sign_in_with_existing_vandal_account"
+    next_step: str = "continue_with_authenticated_vandal_session"
 
 
 @router.post("/verify", response_model=PiVerifyResponse)
