@@ -278,6 +278,8 @@ def test_pi_app_has_memory_only_vandal_oidc_and_explicit_link_confirmation():
     assert '"/api/pi/auth/verify"' in app_js
     assert '"/api/pi/auth/link"' in app_js
     assert "confirm: true" in app_js
+    assert "if (!state.pendingPiAccessToken || !state.auth) return;" in app_js
+    assert "if (!state.pendingPiAccessToken || !state.linkIntent || !state.auth) return;" not in app_js
     assert "localStorage" not in app_js
     assert "https://cdn.auth0.com" in main_py
     assert "frame-ancestors https://app-cdn.minepi.com" in main_py
