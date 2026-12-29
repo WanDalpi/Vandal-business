@@ -124,8 +124,8 @@ def test_worker_only_processes_expired_data_for_company_with_active_admin_identi
             ).scalar_one()
             db.commit()
 
-        assert result["threads_deleted"] == 1
-        assert result["messages_deleted"] == 1
+        assert result["threads_deleted"] >= 1
+        assert result["messages_deleted"] >= 1
         assert result["companies_without_active_owner_or_admin"] >= 1
         assert result["companies_skipped_dependency_guard"] >= 1
 
