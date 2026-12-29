@@ -36,6 +36,8 @@ def upgrade() -> None:
             summaries_deleted integer := 0;
             facts_deleted integer := 0;
             has_more_total boolean := false;
+            dependency_guard boolean := false;
+            companies_skipped_dependency_guard integer := 0;
         BEGIN
             IF session_user <> 'vandal_retention_worker' THEN
                 RAISE EXCEPTION 'scheduled retention worker role required'
@@ -79,6 +81,67 @@ def upgrade() -> None:
                 PERFORM set_config('app.company_id', item.company_id::text, true);
                 PERFORM set_config('app.user_id', item.actor_id::text, true);
 
+                -- The existing purge helper removes a thread's dependent rows
+                -- and cascades superseded facts. Do not enter it if any such
+                -- dependent row is still inside its own retention window.
+                WITH RECURSIVE expired_thread_fact_descendants(fact_id) AS (
+                    SELECT f.id
+                      FROM public.business_memory_facts AS f
+                      JOIN public.conversation_threads AS t
+                        ON t.id = f.source_conversation_id
+                       AND t.company_id = f.company_id
+                     WHERE t.company_id = item.company_id
+                       AND t.expires_at <= now()
+                    UNION
+                    SELECT child.id
+                      FROM public.business_memory_facts AS child
+                      JOIN expired_thread_fact_descendants AS parent
+                        ON child.supersedes_fact_id = parent.fact_id
+                     WHERE child.company_id = item.company_id
+                ),
+                expired_fact_descendants(fact_id) AS (
+                    SELECT f.id
+                      FROM public.business_memory_facts AS f
+                     WHERE f.company_id = item.company_id
+                       AND f.expires_at <= now()
+                    UNION
+                    SELECT child.id
+                      FROM public.business_memory_facts AS child
+                      JOIN expired_fact_descendants AS parent
+                        ON child.supersedes_fact_id = parent.fact_id
+                     WHERE child.company_id = item.company_id
+                )
+                SELECT
+                    EXISTS (
+                        SELECT 1
+                          FROM public.conversation_threads AS t
+                          JOIN public.conversation_summaries AS s
+                            ON s.conversation_id = t.id
+                           AND s.company_id = t.company_id
+                         WHERE t.company_id = item.company_id
+                           AND t.expires_at <= now()
+                           AND s.expires_at > now()
+                    )
+                    OR EXISTS (
+                        SELECT 1
+                          FROM expired_thread_fact_descendants AS d
+                          JOIN public.business_memory_facts AS f ON f.id = d.fact_id
+                         WHERE f.expires_at > now()
+                    )
+                    OR EXISTS (
+                        SELECT 1
+                          FROM expired_fact_descendants AS d
+                          JOIN public.business_memory_facts AS f ON f.id = d.fact_id
+                         WHERE f.expires_at > now()
+                    )
+                  INTO dependency_guard;
+
+                IF dependency_guard THEN
+                    companies_skipped_dependency_guard := companies_skipped_dependency_guard + 1;
+                    has_more_total := true;
+                    CONTINUE;
+                END IF;
+
                 result := public.purge_expired_conversations(item.company_id, p_batch_size);
                 IF result IS NULL THEN
                     RAISE EXCEPTION 'tenant retention authorization failed'
@@ -108,6 +171,7 @@ def upgrade() -> None:
             RETURN jsonb_build_object(
                 'companies_processed', companies_processed,
                 'companies_without_active_owner_or_admin', companies_without_admin,
+                'companies_skipped_dependency_guard', companies_skipped_dependency_guard,
                 'threads_deleted', threads_deleted,
                 'messages_deleted', messages_deleted,
                 'summaries_deleted', summaries_deleted,
