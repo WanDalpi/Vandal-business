@@ -43,6 +43,13 @@ def test_worker_only_processes_expired_data_for_company_with_active_admin_identi
             assert "test" in normalized_name or "synthetic" in normalized_name, (
                 "Refusing global retention execution outside a database named test/synthetic."
             )
+            attestation = db.execute(text(
+                "SELECT shobj_description(oid, 'pg_database') "
+                "FROM pg_database WHERE datname = current_database()"
+            )).scalar_one_or_none()
+            assert attestation == "VANDAL_SYNTHETIC_RETENTION_TEST_V1", (
+                "Refusing global retention execution without the explicit synthetic-only database marker."
+            )
 
         with Session(admin_engine) as db:
             db.add_all([
