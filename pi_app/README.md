@@ -46,7 +46,7 @@ The backend derives the Pi UID only from its verified Pi Platform response. The 
 - The first Auth0 OIDC login and explicit Pi-link confirmation flow is wired into the Pi UI. Live use still requires adding the deployed `/pi-app/` URL to Auth0 Allowed Callback URLs and verifying the flow in Pi Sandbox.
 - A verified or linked Pi identity does **not** create a VANDAL account, app session, company, membership, role, or workspace permission.
 - No company data is accessible from the Pi prototype.
-- A formal append-only audit event for the Pi link operation is still pending.
+- Successful Pi linking writes an append-only audit event atomically with the link. Failure-outcome audit records are still pending.
 - The AI draft form is a non-functional preview; it does not call OpenAI or send messages.
 - No Pi payment flow is implemented and no real payment can be made.
 - The Pi developer-console app registration and Sandbox URL must be configured by the account owner. Mainnet setup is not part of this prototype.
