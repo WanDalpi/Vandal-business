@@ -81,7 +81,10 @@ def _get_redis() -> Redis:
             "socket_connect_timeout": 1,
             "socket_keepalive": True,
             "socket_timeout": 1,
-            "health_check_interval": 30,
+            # Upstash staging ACL intentionally denies PING. Redis commands used
+            # by the limiter provide the health signal; redis-py must not issue
+            # its automatic PING probe on this restricted connection.
+            "health_check_interval": 0,
         }
         if url.lower().startswith("rediss://"):
             redis_options.update(
