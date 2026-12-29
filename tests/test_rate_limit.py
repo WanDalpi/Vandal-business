@@ -172,6 +172,7 @@ def test_redis_connection_pool_has_a_hard_upper_bound(monkeypatch):
     assert captured["kwargs"]["max_connections"] == 200
     assert captured["kwargs"]["socket_connect_timeout"] == 1
     assert captured["kwargs"]["socket_timeout"] == 1
+    assert captured["kwargs"]["health_check_interval"] == 0
 
 def test_missing_app_environment_fails_closed(monkeypatch):
     monkeypatch.delenv("APP_ENV", raising=False)
