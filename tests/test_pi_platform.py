@@ -140,3 +140,25 @@ def test_pi_verify_route_rejects_unexpected_client_fields(monkeypatch):
     )
 
     assert response.status_code == 422
+
+
+def test_pi_app_headers_allow_only_pi_platform_embedding(monkeypatch):
+    from app.main import app
+
+    monkeypatch.setenv("RATE_LIMIT_ENABLED", "false")
+    response = TestClient(app).get("/pi-app/")
+
+    assert response.status_code == 200
+    assert "X-Frame-Options" not in response.headers
+    assert "frame-ancestors https://app-cdn.minepi.com" in response.headers["content-security-policy"]
+    assert "https://sdk.minepi.com" in response.headers["content-security-policy"]
+
+
+def test_non_pi_routes_keep_frame_protection(monkeypatch):
+    from app.main import app
+
+    monkeypatch.setenv("RATE_LIMIT_ENABLED", "false")
+    response = TestClient(app).get("/")
+
+    assert response.status_code == 200
+    assert response.headers["x-frame-options"] == "DENY"
