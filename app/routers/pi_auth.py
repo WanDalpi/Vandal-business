@@ -11,7 +11,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session
 
-from app.db.models import PiIdentityLink, User
+from app.db.models import PiIdentityLink, PiIdentityLinkAuditEvent, User
 from app.db.session import get_db
 from app.security.authorization import get_current_user
 from app.services.pi_platform import verify_pi_access_token
@@ -150,6 +150,17 @@ async def link_pi_identity(
         intent.pi_uid = verified_pi_user.uid
         intent.consumed_at = now
         intent.linked_at = now
+        # The audit record is committed atomically with the identity link.
+        # It deliberately excludes the raw Pi UID, access token, and intent.
+        db.add(
+            PiIdentityLinkAuditEvent(
+                user_id=current_user.id,
+                event_type="pi.identity.linked",
+                outcome="success",
+                details={"provider": "pi_network"},
+                occurred_at=now,
+            )
+        )
         db.commit()
     except HTTPException:
         db.rollback()
