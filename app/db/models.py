@@ -566,3 +566,22 @@ class PiIdentityLink(Base):
     consumed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     linked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utc_now)
+
+
+class PiIdentityLinkAuditEvent(Base):
+    """Append-only audit record for successful Pi identity-link operations."""
+
+    __tablename__ = "pi_identity_link_audit_events"
+    __table_args__ = (
+        CheckConstraint("event_type = 'pi.identity.linked'", name="ck_pi_identity_link_audit_event_type"),
+        CheckConstraint("outcome = 'success'", name="ck_pi_identity_link_audit_outcome"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("users.id", ondelete="RESTRICT"), nullable=False, index=True
+    )
+    event_type: Mapped[str] = mapped_column(String(100), nullable=False)
+    outcome: Mapped[str] = mapped_column(String(16), nullable=False)
+    details: Mapped[dict[str, str | int | bool | None]] = mapped_column(JSON, nullable=False, default=dict)
+    occurred_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utc_now, index=True)
