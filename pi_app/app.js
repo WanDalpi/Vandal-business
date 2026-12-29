@@ -114,8 +114,20 @@
     if (await state.auth.isAuthenticated()) {
       vandalLogin.hidden = true;
       logoutButton.hidden = false;
-      piLogin.disabled = !state.piReady;
-      setStatus("VANDAL account authenticated. Continue by verifying your Pi identity.");
+      piLogin.disabled = true;
+      try {
+        const token = await getVandalAccessToken();
+        const linkStatus = await vandalApi("/api/pi/auth/link-status", token);
+        if (linkStatus?.linked === true) {
+          showWorkspace(null);
+          setStatus("Your Pi identity is already linked to this VANDAL account.");
+        } else {
+          piLogin.disabled = !state.piReady;
+          setStatus("VANDAL account authenticated. Continue by verifying your Pi identity.");
+        }
+      } catch (error) {
+        setStatus(error?.message || "Your Pi link status could not be checked. Linking is disabled until this is resolved.");
+      }
     } else {
       vandalLogin.hidden = false;
       logoutButton.hidden = true;
