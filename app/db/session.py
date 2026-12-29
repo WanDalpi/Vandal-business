@@ -12,15 +12,23 @@ from app.security.transport import TransportConfigurationError, validate_databas
 
 logger = logging.getLogger(__name__)
 
+_SYSTEM_CA_BUNDLE = "/etc/ssl/certs/ca-certificates.crt"
+_TLS_REQUIRED_ENVIRONMENTS = {"staging", "production"}
+
 
 @lru_cache(maxsize=2)
 def _session_factory(database_url: str):
     url = validate_database_transport(database_url)
+    connect_args = {"connect_timeout": 5}
+    if os.getenv("APP_ENV", "").strip().lower() in _TLS_REQUIRED_ENVIRONMENTS:
+        # libpq otherwise looks for ~/.postgresql/root.crt on Render.
+        # Keep verify-full in the URL and provide the OS trust store explicitly.
+        connect_args["sslrootcert"] = _SYSTEM_CA_BUNDLE
     engine = create_engine(
         url,
         pool_pre_ping=True,
         pool_recycle=300,
-        connect_args={"connect_timeout": 5},
+        connect_args=connect_args,
     )
     return sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
 
