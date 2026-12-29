@@ -146,3 +146,32 @@ def test_redis_rejects_invalid_ports(monkeypatch, url):
     monkeypatch.setenv("APP_ENV", "development")
     with pytest.raises(ValueError, match="valid port"):
         validate_redis_transport(url)
+
+
+
+def test_staging_database_engine_uses_system_ca_bundle(monkeypatch):
+    import app.db.session as db_session
+
+    captured = {}
+    monkeypatch.setenv("APP_ENV", "staging")
+    database_url = (
+        "postgresql+psycopg://vandal:test@ep-example-pooler.c-10.eu-central-1.aws.neon.tech/"
+        "neondb?sslmode=verify-full"
+    )
+
+    def fake_create_engine(url, **kwargs):
+        captured["url"] = url
+        captured.update(kwargs)
+        return object()
+
+    monkeypatch.setattr(db_session, "create_engine", fake_create_engine)
+    db_session._session_factory.cache_clear()
+    try:
+        db_session._session_factory(database_url)
+        assert captured["connect_args"]["connect_timeout"] == 5
+        assert captured["connect_args"]["sslrootcert"] == (
+            "/etc/ssl/certs/ca-certificates.crt"
+        )
+        assert captured["url"].query["sslmode"] == "verify-full"
+    finally:
+        db_session._session_factory.cache_clear()
