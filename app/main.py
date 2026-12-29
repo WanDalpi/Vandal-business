@@ -181,18 +181,20 @@ async def add_security_headers(request: Request, call_next):
         for name, value in getattr(request.state, "rate_limit_headers", {}).items():
             response.headers[name] = value
     response.headers["X-Content-Type-Options"] = "nosniff"
-    response.headers["X-Frame-Options"] = "DENY"
+    is_pi_app = request.url.path == "/pi-app" or request.url.path.startswith("/pi-app/")
+    if not is_pi_app:
+        response.headers["X-Frame-Options"] = "DENY"
     response.headers["Referrer-Policy"] = "no-referrer"
-    if request.url.path == "/pi-app" or request.url.path.startswith("/pi-app/"):
+    if is_pi_app:
         response.headers["Content-Security-Policy"] = (
             "default-src 'self'; "
             "script-src 'self' https://sdk.minepi.com; "
             "style-src 'self' 'unsafe-inline'; "
             "img-src 'self' data:; "
-            "connect-src 'self' https://api.minepi.com; "
-            "frame-src https://*.minepi.com; "
+            "connect-src 'self' https://api.minepi.com https://sdk.minepi.com; "
+            "frame-src https://sdk.minepi.com; "
             "form-action 'self'; base-uri 'self'; "
-            "frame-ancestors 'none'; object-src 'none'"
+            "frame-ancestors https://app-cdn.minepi.com; object-src 'none'"
         )
     if request.url.path.startswith("/api/"):
         response.headers["Cache-Control"] = "no-store"
