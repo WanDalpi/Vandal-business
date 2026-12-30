@@ -76,6 +76,18 @@ def upgrade() -> None:
         sa.CheckConstraint("messages_deleted >= 0", name="ck_assistant_chat_delete_audit_messages"),
     )
     op.execute("REVOKE ALL ON TABLE public.assistant_chat_delete_audit FROM PUBLIC")
+    op.execute("""
+        DO $audit_privileges$
+        BEGIN
+            IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'vandal_app') THEN
+                REVOKE ALL ON public.assistant_chat_delete_audit FROM vandal_app;
+            END IF;
+            IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'vandal_retention_worker') THEN
+                REVOKE ALL ON public.assistant_chat_delete_audit FROM vandal_retention_worker;
+            END IF;
+        END
+        $audit_privileges$
+    """)
 
     for table in ("assistant_chat_threads", "assistant_chat_messages"):
         op.execute(f"ALTER TABLE public.{table} ENABLE ROW LEVEL SECURITY")
@@ -291,6 +303,10 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
+    # Temporarily remove FORCE so the table owner can detect every row before
+    # deciding whether destructive downgrade is permitted.
+    op.execute("ALTER TABLE public.assistant_chat_messages NO FORCE ROW LEVEL SECURITY")
+    op.execute("ALTER TABLE public.assistant_chat_threads NO FORCE ROW LEVEL SECURITY")
     bind = op.get_bind()
     has_data = bind.execute(sa.text(
         "SELECT EXISTS (SELECT 1 FROM public.assistant_chat_threads) "
