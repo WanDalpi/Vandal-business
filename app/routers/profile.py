@@ -22,18 +22,37 @@ router = APIRouter(tags=["profile"])
 
 @router.get("/api/public-config")
 def public_config():
+    """Expose only public SPA settings, and mirror the backend OAuth client allowlist."""
     issuer = os.getenv("OIDC_ISSUER", "").strip().rstrip("/")
     audience = os.getenv("OIDC_AUDIENCE", "").strip()
     client_id = os.getenv("VANDAL_PUBLIC_CLIENT_ID", "").strip()
+    allowed_client_ids = {
+        item.strip()
+        for item in os.getenv("OIDC_ALLOWED_CLIENT_IDS", "").split(",")
+        if item.strip()
+    }
     parsed = urlparse(issuer)
-    if issuer and (parsed.scheme != "https" or not parsed.hostname or parsed.username or parsed.password or parsed.query or parsed.fragment):
-        raise HTTPException(status_code=503, detail="The public sign-in configuration is invalid.")
+    valid_issuer = bool(
+        parsed.scheme == "https"
+        and parsed.hostname
+        and not parsed.username
+        and not parsed.password
+        and not parsed.query
+        and not parsed.fragment
+    )
+    auth_configured = bool(
+        valid_issuer
+        and audience
+        and client_id
+        and client_id in allowed_client_ids
+        and audience not in allowed_client_ids
+    )
     return {
-        "issuer": issuer,
-        "domain": parsed.hostname or "",
-        "audience": audience,
-        "client_id": client_id,
-        "auth_configured": bool(issuer and audience and client_id),
+        "issuer": issuer if valid_issuer else "",
+        "domain": parsed.hostname if valid_issuer else "",
+        "audience": audience if auth_configured else "",
+        "client_id": client_id if auth_configured else "",
+        "auth_configured": auth_configured,
     }
 
 
