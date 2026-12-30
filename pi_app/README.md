@@ -81,3 +81,8 @@ Official references:
 - https://developers.minepi.com/docs/authenticate-user/Authentication
 - https://developers.minepi.com/docs/api-reference/Platform
 - https://developers.minepi.com/docs/api-reference/SdkReference
+
+
+## Local synthetic AI demo
+
+The AI employee preview in the Pi app is a deterministic browser-only simulation. It classifies a sample message using simple keyword rules and displays a fixed reply template in the selected language. It makes no network request, calls no AI provider, stores no input, and does not access company or customer records. It must not be presented as a live LLM integration.
