@@ -148,8 +148,8 @@
     if (state.auth && (await state.auth.isAuthenticated())) piLogin.disabled = false;
   }
 
-  function onIncompletePaymentFound(payment) {
-    console.warn("Incomplete Pi payment requires server reconciliation:", payment?.identifier);
+  function onIncompletePaymentFound() {
+    // Do not write provider payment identifiers or callback payloads to browser logs.
     setStatus("An incomplete Pi payment was detected. Payment recovery is not enabled in this prototype.");
   }
 
@@ -226,6 +226,23 @@
       showWorkspace(user);
       setStatus("Pi identity linked. Continue using your authenticated VANDAL account.");
     } catch (error) {
+      // A successful commit may have reached the server even if its response was
+      // lost. Reconcile with the authenticated account before asking the user to retry.
+      if (error?.status === 409 && state.auth) {
+        try {
+          const statusToken = await getVandalAccessToken();
+          const linkStatus = await vandalApi("/api/pi/auth/link-status", statusToken);
+          if (linkStatus?.linked === true) {
+            const user = state.verifiedPiUser;
+            clearPendingLink();
+            showWorkspace(user);
+            setStatus("Pi identity linked. The server confirmed the saved link; continue using your authenticated VANDAL account.");
+            return;
+          }
+        } catch (_statusError) {
+          // Fall through to the safe generic error state if reconciliation is unavailable.
+        }
+      }
       // If the intent was created but the API is temporarily unavailable, keep
       // the short-lived intent and token in memory so the user can safely retry.
       if (state.linkIntent && (!error?.status || error.status >= 500)) {
