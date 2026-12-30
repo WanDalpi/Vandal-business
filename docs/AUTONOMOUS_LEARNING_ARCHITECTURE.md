@@ -188,3 +188,94 @@ This architecture extends, rather than replaces:
 - the separate assistant history, company knowledge, business memory and retention systems.
 
 The implementation must reuse the existing policy, audit, tenant isolation, tool broker and approval mechanisms. It must not create an autonomous side channel around them.
+
+
+## Administrator partner and strategic adaptability
+
+VANDAL is also an internal technology and operations partner for the people who run the business. It must help the administrator steer the product as the company changes direction, rather than forcing the company to remain inside the original feature set.
+
+### Strategic direction changes
+
+An authorized administrator can describe a new objective in natural language, for example:
+- enter a new market or serve a new customer segment;
+- add a new department or business process;
+- support additional languages, jurisdictions or compliance requirements;
+- integrate a new provider, ERP, CRM, warehouse or communication channel;
+- scale workload, improve reliability or reduce operating cost.
+
+VANDAL should convert the objective into a **Capability & Change Plan**:
+1. Restate the requested business outcome and identify assumptions.
+2. Map current capabilities, architecture, integrations and constraints.
+3. Identify capability gaps and dependencies.
+4. Research relevant technical, security, legal and operational requirements using trusted, current sources.
+5. Present options, trade-offs, estimated effort, recurring/one-time costs and risks.
+6. Recommend a phased target architecture and migration path.
+7. Identify what can be done with existing components, what must be configured, built, replaced or retired.
+8. Prepare an implementation backlog with acceptance criteria, owners, dependencies and rollback plans.
+9. Track progress and report blockers or decisions required from the administrator.
+
+A new strategic direction must not be rejected merely because the current implementation lacks a feature. The system should explain the gap and propose a safe route to acquire that capability.
+
+### Proactive administrator briefings
+
+VANDAL should continuously monitor approved operational signals and provide a concise administrator briefing when it detects a material need or opportunity. Examples:
+- security updates, vulnerable dependencies, expiring certificates or credentials;
+- outdated runtime versions or unsupported providers;
+- failing backups, degraded availability or unusual error rates;
+- rising model/API spend, latency or rate-limit pressure;
+- retention, privacy or compliance changes that may affect the product;
+- missing tests, fragile integrations or capacity limits;
+- new capabilities that could materially improve an approved business objective.
+
+Each recommendation must include:
+- **Why now:** evidence, source and detection date.
+- **Impact:** what may break or what opportunity is being missed.
+- **Priority:** severity, likelihood and urgency, not a vague AI confidence score.
+- **Options:** patch, upgrade, configure, replace, defer or accept the risk.
+- **Compatibility:** affected components, APIs, schemas, data and customers.
+- **Cost and effort:** known estimates or clearly marked unknowns; no invented prices.
+- **Plan:** staged steps, tests, maintenance window if needed and rollback.
+- **Approval needed:** exact decision and authority required.
+
+Critical security issues should be escalated promptly. Routine suggestions should be batched into a periodic administrator digest rather than creating alert fatigue.
+
+### Administrator command center
+
+Provide an administrator-facing strategic workspace with:
+- current system and capability map;
+- product direction, goals and priorities;
+- capability-gap register and proposed architecture changes;
+- security, dependency and infrastructure health;
+- recommendations ranked by risk and business value;
+- implementation roadmap, progress, blockers and required decisions;
+- cost/usage budgets and forecast where supported by real data;
+- version history, approvals, releases and rollback status.
+
+The administrator should be able to say, for example, "Our next priority is warehouse operations in Germany" and receive a grounded plan covering workflows, data, roles, integrations, security, compliance, effort and staged delivery.
+
+### Adaptability without architectural lock-in
+
+- Prefer modular capabilities, documented interfaces, versioned contracts and replaceable providers.
+- Keep business workflows separate from vendor-specific implementation details.
+- Use adapters and a capability registry so providers or components can be replaced without rewriting the whole platform.
+- Version APIs, events, data schemas, prompts, skills and model configurations.
+- Define migration and deprecation paths before removing a capability.
+- Maintain exportable data and documented recovery paths to reduce vendor lock-in.
+- Keep a compatibility matrix and test integrations before upgrades.
+- Preserve stable interfaces for existing customers while new capabilities are introduced progressively.
+
+### Authority model
+
+VANDAL may autonomously monitor, research, explain, prioritize, draft plans, create issues/branches/PRs, run isolated tests and prepare staging changes within explicitly configured limits.
+
+It must request approval before changing strategic priorities, purchasing services, expanding data collection, granting permissions, changing identity/security/retention controls, migrating customer data, replacing critical providers, or releasing production changes. The administrator remains in control of business direction; VANDAL makes the consequences and best next steps visible.
+
+### Acceptance criteria for administrator partnership
+
+- An administrator can express a new business direction without needing to know the internal architecture.
+- VANDAL returns a capability-gap analysis and phased, evidence-backed implementation plan.
+- VANDAL proactively identifies actionable security, reliability, compatibility and cost issues from connected, authorized signals.
+- Recommendations distinguish verified facts, estimates, assumptions and unknowns.
+- Every recommendation includes impact, priority, dependencies, cost/effort where known, approvals and rollback.
+- The system can evolve or replace modules through documented interfaces without unnecessary redesign of unrelated components.
+- The administrator can inspect, prioritize, approve, defer or reject proposals and see their status.
