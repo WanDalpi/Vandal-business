@@ -32,6 +32,8 @@ def test_staging_postgres_uses_system_ca_bundle_and_keeps_verify_full(monkeypatc
     monkeypatch.setenv("REDIS_URL", "rediss://cache.example.test:6379/0")
     monkeypatch.setenv("STAGING_NEON_PROJECT_ID", "purple-shape-35373626")
     monkeypatch.setenv("STAGING_NEON_BRANCH_ID", "br-young-violet-bgmk58n1")
+    monkeypatch.setenv("STAGING_DATABASE_HOST", "db.example.test")
+    monkeypatch.setenv("STAGING_REDIS_HOST", "cache.example.test")
     captured = {"engines": []}
 
     class FakeConnection:
@@ -217,3 +219,60 @@ def test_neon_identity_rejects_malformed_expected_ids():
 
     with pytest.raises(ValueError, match="STAGING_NEON_BRANCH_ID"):
         validation.verify_neon_identity(FakeConnection(), "purple-shape-35373626", "not-valid")
+
+
+
+@pytest.mark.parametrize(
+    "database_url,migration_url,redis_url,expected_db,expected_redis",
+    [
+        (
+            "postgresql+psycopg://user:secret@production.example.test/app?sslmode=verify-full",
+            "postgresql+psycopg://migrator:secret@db.example.test/app?sslmode=verify-full",
+            "rediss://cache.example.test:6379/0",
+            "db.example.test",
+            "cache.example.test",
+        ),
+        (
+            "postgresql+psycopg://user:secret@db.example.test/app?sslmode=verify-full",
+            "postgresql+psycopg://migrator:secret@production.example.test/app?sslmode=verify-full",
+            "rediss://cache.example.test:6379/0",
+            "db.example.test",
+            "cache.example.test",
+        ),
+        (
+            "postgresql+psycopg://user:secret@db.example.test/app?sslmode=verify-full",
+            "postgresql+psycopg://migrator:secret@db.example.test/app?sslmode=verify-full",
+            "rediss://production.example.test:6379/0",
+            "db.example.test",
+            "cache.example.test",
+        ),
+    ],
+)
+def test_staging_resource_identity_rejects_unpinned_hosts(
+    database_url, migration_url, redis_url, expected_db, expected_redis
+):
+    with pytest.raises(ValueError, match="does not match"):
+        validation.verify_staging_resource_identity(
+            database_url, migration_url, redis_url, expected_db, expected_redis
+        )
+
+
+def test_staging_resource_identity_accepts_exact_pinned_hosts():
+    assert validation.verify_staging_resource_identity(
+        "postgresql+psycopg://user:secret@DB.example.test./app?sslmode=verify-full",
+        "postgresql+psycopg://migrator:secret@db.example.test/app?sslmode=verify-full",
+        "rediss://default:token@CACHE.example.test:6379/0",
+        "db.example.test",
+        "cache.example.test",
+    ) is None
+
+
+def test_staging_resource_identity_rejects_url_in_host_pin():
+    with pytest.raises(ValueError, match="hostnames only"):
+        validation.verify_staging_resource_identity(
+            "postgresql+psycopg://user:secret@db.example.test/app?sslmode=verify-full",
+            "postgresql+psycopg://migrator:secret@db.example.test/app?sslmode=verify-full",
+            "rediss://cache.example.test:6379/0",
+            "https://db.example.test",
+            "cache.example.test",
+        )
