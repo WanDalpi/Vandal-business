@@ -38,7 +38,7 @@ Use separate least-privilege roles:
 
 Use the provider's TLS-enabled connection string and require `sslmode=verify-full`. The application URL must use `postgresql+psycopg://`.
 
-Before the first app start, verify the project identity and role, apply reviewed migrations from a trusted operator environment, and verify the resulting Alembic revision. Never run schema migrations automatically at web-service startup.
+Before the first app start, verify the project identity and role, enable the preinstalled `vector` extension once as the database owner, then apply reviewed migrations with the manual GitHub Actions workflow `.github/workflows/staging-database-migrations.yml`. That workflow must use the `staging` environment, the `STAGING_MIGRATION_DATABASE_URL` secret, and the protected `STAGING_NEON_PROJECT_ID` / `STAGING_NEON_BRANCH_ID` variables. It fails closed unless the live connection is the exact `vandal` database on the dedicated project/branch, uses `vandal_migrator`, and negotiates TLS 1.2+ with `sslmode=verify-full`. Verify the resulting Alembic revision. Never run schema migrations automatically at web-service startup.
 
 ## 2. Upstash Redis
 
