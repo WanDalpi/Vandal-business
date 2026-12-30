@@ -569,12 +569,12 @@ class PiIdentityLink(Base):
 
 
 class PiIdentityLinkAuditEvent(Base):
-    """Append-only audit record for successful Pi identity-link operations."""
+    """Append-only audit record for Pi identity-link outcomes."""
 
     __tablename__ = "pi_identity_link_audit_events"
     __table_args__ = (
-        CheckConstraint("event_type = 'pi.identity.linked'", name="ck_pi_identity_link_audit_event_type"),
-        CheckConstraint("outcome = 'success'", name="ck_pi_identity_link_audit_outcome"),
+        CheckConstraint("event_type IN ('pi.identity.linked', 'pi.identity.link_failed')", name="ck_pi_identity_link_audit_event_type"),
+        CheckConstraint("outcome IN ('success', 'failure')", name="ck_pi_identity_link_audit_outcome"),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
