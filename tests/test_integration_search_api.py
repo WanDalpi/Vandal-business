@@ -352,6 +352,7 @@ def test_public_ui_config_exposes_only_public_oidc_values(connected_app, monkeyp
         "audience": "https://api.example.test",
         "client_id": "public-spa-client",
         "auth_configured": True,
+        "pi_live_ai_enabled": False,
     }
     assert "client_secret" not in payload
 
