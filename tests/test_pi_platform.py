@@ -285,6 +285,37 @@ def test_pi_app_has_memory_only_vandal_oidc_and_explicit_link_confirmation():
     assert "frame-ancestors https://app-cdn.minepi.com" in main_py
 
 
+def test_pi_link_rejection_writes_privacy_safe_failure_audit(monkeypatch):
+    from app.db.models import PiIdentityLinkAuditEvent
+    from app.services.pi_platform import PiVerifiedUser
+
+    async def verified(_token):
+        return PiVerifiedUser(uid="pi-uid-failure-test", username="pioneer")
+
+    monkeypatch.setattr("app.routers.pi_auth.verify_pi_access_token", verified)
+    client, app, engine, factory, get_db, get_current_user = _pi_link_test_client(monkeypatch)
+    try:
+        response = client.post(
+            "/api/pi/auth/link",
+            json={"intent": "x" * 40, "accessToken": "opaque-pi-token", "confirm": True},
+        )
+        assert response.status_code == 409
+        with factory() as session:
+            events = session.query(PiIdentityLinkAuditEvent).all()
+            assert len(events) == 1
+            event = events[0]
+            assert event.event_type == "pi.identity.link_failed"
+            assert event.outcome == "failure"
+            assert event.details == {"provider": "pi_network", "reason_code": "link_rejected"}
+            serialized = str(event.details)
+            assert "opaque-pi-token" not in serialized
+            assert "pi-uid-failure-test" not in serialized
+    finally:
+        app.dependency_overrides.pop(get_db, None)
+        app.dependency_overrides.pop(get_current_user, None)
+        engine.dispose()
+
+
 def test_pi_link_rolls_back_when_audit_persistence_fails(monkeypatch):
     from app.db.models import PiIdentityLinkAuditEvent
     from app.services.pi_platform import PiVerifiedUser
