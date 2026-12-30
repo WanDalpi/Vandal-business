@@ -6,7 +6,7 @@ are not part of the event contract.
 """
 from __future__ import annotations
 
-from collections import Counter, defaultdict
+from collections import defaultdict
 from datetime import datetime, timezone
 from typing import Literal
 from uuid import UUID
@@ -113,7 +113,7 @@ def observe_repeated_failures(
                 failure_code=failure_code,
                 sample_size=sample_size,
                 failure_count=failure_count,
-                failure_rate=round(failure_count / sample_size, 4),
+                failure_rate=failure_count / sample_size,
                 evidence_event_ids=tuple(sorted((event.event_id for event in failures), key=str)),
                 uncertainty=(
                     "Small sample: treat as a signal for investigation, not proof of a defect."
