@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import hashlib
 import secrets
+from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, status
@@ -22,15 +23,22 @@ router = APIRouter(prefix="/api/pi/auth", tags=["pi-auth"])
 _LINK_INTENT_TTL = timedelta(minutes=5)
 
 
-def _record_failed_link_attempt(db: Session, current_user: User, reason_code: str) -> None:
+@dataclass(frozen=True)
+class _AuthenticatedUserContext:
+    id: object
+    issuer: str
+    subject: str
+
+
+def _record_failed_link_attempt(db: Session, user_context: _AuthenticatedUserContext, reason_code: str) -> None:
     """Best-effort append-only audit; restore transaction-local RLS context after rollback."""
     try:
         # A rollback clears PostgreSQL SET LOCAL values established by get_current_user.
         # Re-establish the authenticated identity before writing the user-scoped audit row.
-        restore_authenticated_user_context(db, current_user)
+        restore_authenticated_user_context(db, user_context)
         db.add(
             PiIdentityLinkAuditEvent(
-                user_id=current_user.id,
+                user_id=user_context.id,
                 event_type="pi.identity.link_failed",
                 outcome="failure",
                 details={"provider": "pi_network", "reason_code": reason_code},
@@ -167,15 +175,21 @@ async def link_pi_identity(
     db: Session = Depends(get_db),
 ) -> PiLinkResponse:
     """Link a freshly verified Pi identity to the currently authenticated VANDAL user."""
+    # Snapshot identity claims before any rollback can expire the ORM user object.
+    user_context = _AuthenticatedUserContext(
+        id=current_user.id,
+        issuer=current_user.issuer,
+        subject=current_user.subject,
+    )
     if payload.confirm is not True:
-        _record_failed_link_attempt(db, current_user, "confirmation_required")
+        _record_failed_link_attempt(db, user_context, "confirmation_required")
         raise HTTPException(status_code=400, detail="Explicit account-link confirmation is required.")
 
     # Verify with Pi before opening/locking the database transaction.
     try:
         verified_pi_user = await verify_pi_access_token(payload.accessToken.get_secret_value())
     except HTTPException:
-        _record_failed_link_attempt(db, current_user, "pi_verification_failed")
+        _record_failed_link_attempt(db, user_context, "pi_verification_failed")
         raise
     token_hash = hashlib.sha256(payload.intent.get_secret_value().encode("utf-8")).hexdigest()
     now = datetime.now(timezone.utc)
@@ -219,16 +233,16 @@ async def link_pi_identity(
         db.commit()
     except HTTPException:
         db.rollback()
-        _record_failed_link_attempt(db, current_user, "link_rejected")
+        _record_failed_link_attempt(db, user_context, "link_rejected")
         raise
     except IntegrityError:
         db.rollback()
-        _record_failed_link_attempt(db, current_user, "identity_conflict")
+        _record_failed_link_attempt(db, user_context, "identity_conflict")
         # Avoid disclosing whether the Pi identity belongs to another account.
         raise HTTPException(status_code=409, detail="This Pi identity cannot be linked to this account.") from None
     except SQLAlchemyError:
         db.rollback()
-        _record_failed_link_attempt(db, current_user, "database_error")
+        _record_failed_link_attempt(db, user_context, "database_error")
         raise HTTPException(status_code=503, detail="Pi account linking is temporarily unavailable.") from None
 
     return PiLinkResponse()
