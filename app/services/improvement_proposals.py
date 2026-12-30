@@ -5,10 +5,10 @@ schedule, implement, or execute any proposed work.
 """
 from __future__ import annotations
 
+from typing import Literal
 from uuid import UUID, uuid4
 
-from pydantic import BaseModel, ConfigDict, Field
-from typing import Literal
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from app.services.improvement_observer import ImprovementFinding
 
@@ -35,6 +35,19 @@ class ImprovementProposal(BaseModel):
     external_cost: Literal["none"] = "none"
     requires_owner_approval: Literal[True] = True
     execution_allowed: Literal[False] = False
+
+    @model_validator(mode="after")
+    def validate_evidence_consistency(self) -> "ImprovementProposal":
+        if self.failure_count > self.sample_size:
+            raise ValueError("failure_count cannot exceed sample_size")
+        if len(self.evidence_event_ids) != self.failure_count:
+            raise ValueError("evidence IDs must match the failure count")
+        expected_rate = self.failure_count / self.sample_size
+        if abs(self.failure_rate - expected_rate) > 1e-9:
+            raise ValueError("failure_rate must match failure_count / sample_size")
+        if len(set(self.evidence_event_ids)) != len(self.evidence_event_ids):
+            raise ValueError("evidence event IDs must be unique")
+        return self
 
 
 def build_improvement_proposals(
