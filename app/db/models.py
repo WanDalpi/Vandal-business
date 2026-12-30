@@ -518,3 +518,60 @@ class IntegrationOAuthTransaction(Base):
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     consumed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utc_now)
+
+
+
+class AssistantChatThread(Base):
+    __tablename__ = "assistant_chat_threads"
+    __table_args__ = (
+        UniqueConstraint("id", "company_id", name="uq_assistant_chat_threads_id_company"),
+        CheckConstraint("length(title) BETWEEN 1 AND 120", name="ck_assistant_chat_threads_title"),
+        CheckConstraint("last_sequence >= 0", name="ck_assistant_chat_threads_last_sequence"),
+        CheckConstraint("expires_at > created_at", name="ck_assistant_chat_threads_expiry"),
+        Index("ix_assistant_chat_threads_company_expiry", "company_id", "expires_at"),
+        Index("ix_assistant_chat_threads_creator_updated", "company_id", "created_by_user_id", "updated_at"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    company_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("companies.id", ondelete="RESTRICT"), nullable=False
+    )
+    created_by_user_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("users.id", ondelete="RESTRICT"), nullable=False
+    )
+    title: Mapped[str] = mapped_column(String(120), nullable=False, default="New conversation")
+    last_sequence: Mapped[int] = mapped_column(nullable=False, default=0)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utc_now)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utc_now, onupdate=utc_now)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+
+class AssistantChatMessage(Base):
+    __tablename__ = "assistant_chat_messages"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["thread_id", "company_id"],
+            ["assistant_chat_threads.id", "assistant_chat_threads.company_id"],
+            ondelete="RESTRICT",
+            name="fk_assistant_chat_messages_thread_company",
+        ),
+        UniqueConstraint("thread_id", "sequence_number", name="uq_assistant_chat_messages_thread_sequence"),
+        CheckConstraint("role IN ('user', 'assistant')", name="ck_assistant_chat_messages_role"),
+        CheckConstraint("sequence_number > 0", name="ck_assistant_chat_messages_sequence"),
+        CheckConstraint("length(content) BETWEEN 1 AND 8000", name="ck_assistant_chat_messages_content"),
+        Index("ix_assistant_chat_messages_company_thread_sequence", "company_id", "thread_id", "sequence_number"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    company_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("companies.id", ondelete="RESTRICT"), nullable=False
+    )
+    thread_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
+    actor_user_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("users.id", ondelete="RESTRICT"), nullable=False
+    )
+    role: Mapped[str] = mapped_column(String(16), nullable=False)
+    sequence_number: Mapped[int] = mapped_column(nullable=False)
+    content: Mapped[str] = mapped_column(Text, nullable=False)
+    metadata_json: Mapped[dict] = mapped_column("metadata", JSON, nullable=False, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utc_now)
