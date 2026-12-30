@@ -32,6 +32,8 @@ def test_staging_postgres_uses_system_ca_bundle_and_keeps_verify_full(monkeypatc
     monkeypatch.setenv("REDIS_URL", "rediss://cache.example.test:6379/0")
     monkeypatch.setenv("STAGING_NEON_PROJECT_ID", "purple-shape-35373626")
     monkeypatch.setenv("STAGING_NEON_BRANCH_ID", "br-young-violet-bgmk58n1")
+    monkeypatch.setenv("STAGING_DATABASE_HOST", "db.example.test")
+    monkeypatch.setenv("STAGING_REDIS_HOST", "cache.example.test")
     captured = {"engines": []}
 
     class FakeConnection:
