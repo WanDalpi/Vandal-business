@@ -496,3 +496,30 @@ def test_pi_uid_already_linked_to_another_vandal_user_is_rejected(monkeypatch):
         app.dependency_overrides.pop(get_db, None)
         app.dependency_overrides.pop(get_current_user, None)
         engine.dispose()
+
+
+
+def test_pi_failure_audit_restores_authenticated_rls_context(monkeypatch):
+    from app.services.pi_platform import PiVerifiedUser
+
+    async def verified(_token):
+        return PiVerifiedUser(uid="pi-uid-rls-audit", username="pioneer")
+
+    restored_user_ids = []
+    def restore_context(_db, user):
+        restored_user_ids.append(user.id)
+
+    monkeypatch.setattr("app.routers.pi_auth.verify_pi_access_token", verified)
+    monkeypatch.setattr("app.routers.pi_auth.restore_authenticated_user_context", restore_context)
+    client, app, engine, _factory, get_db, get_current_user = _pi_link_test_client(monkeypatch)
+    try:
+        response = client.post(
+            "/api/pi/auth/link",
+            json={"intent": "x" * 40, "accessToken": "opaque-pi-token", "confirm": True},
+        )
+        assert response.status_code == 409
+        assert len(restored_user_ids) == 1
+    finally:
+        app.dependency_overrides.pop(get_db, None)
+        app.dependency_overrides.pop(get_current_user, None)
+        engine.dispose()
