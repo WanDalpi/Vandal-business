@@ -352,3 +352,29 @@ def test_pi_link_rolls_back_when_audit_persistence_fails(monkeypatch):
         app.dependency_overrides.pop(get_db, None)
         app.dependency_overrides.pop(get_current_user, None)
         engine.dispose()
+
+
+def test_pi_local_demo_is_deterministic_multilingual_and_network_free():
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[1]
+    app_js = (root / "pi_app" / "app.js").read_text(encoding="utf-8")
+    start = app_js.index('$("#draft-form").addEventListener("submit"')
+    end = app_js.index("\n  async function initialize()", start)
+    demo_handler = app_js[start:end]
+
+    assert "const rules = [" in demo_handler
+    assert 'category: "Order status"' in demo_handler
+    assert 'category: "Invoice request"' in demo_handler
+    assert 'category: "Complaint"' in demo_handler
+    assert 'category: "Appointment"' in demo_handler
+    assert 'category: "General customer inquiry"' in demo_handler
+    for language in ("de", "pl", "en", "tr", "ar", "uk"):
+        assert f"{language}:" in demo_handler
+    assert "fetch(" not in demo_handler
+    assert "XMLHttpRequest" not in demo_handler
+    assert "WebSocket" not in demo_handler
+    assert "localStorage" not in demo_handler
+    assert "sessionStorage" not in demo_handler
+    assert "indexedDB" not in demo_handler
+    assert "SIMULATED AI OUTPUT · LOCAL ONLY" in (root / "pi_app" / "index.html").read_text(encoding="utf-8")
