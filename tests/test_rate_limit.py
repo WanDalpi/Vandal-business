@@ -38,6 +38,9 @@ def test_scopes_apply_stricter_limits_to_sensitive_endpoints():
     assert rate_limit._scope_for("/api/invitations/accept") == "invitation_accept"
     assert rate_limit._scope_for("/api/companies/123/invitations") == "invitation_create"
     assert rate_limit._scope_for("/api/draft-reply") == "draft_generation"
+    assert rate_limit._scope_for("/api/pi/auth/verify") == "pi_verify"
+    assert rate_limit._scope_for("/api/pi/auth/link-intent") == "pi_link_intent"
+    assert rate_limit._scope_for("/api/pi/auth/link") == "pi_link"
     assert rate_limit._scope_for("/api/companies/123") == "api"
 
 
@@ -200,3 +203,28 @@ def test_redis_failure_logs_exception_type_without_sensitive_details(monkeypatch
     assert "ConnectionError" in caplog.text
     assert "secret" not in caplog.text
     assert "example.invalid" not in caplog.text
+
+
+@pytest.mark.parametrize(("path", "limit"), [
+    ("/api/pi/auth/verify", 10),
+    ("/api/pi/auth/link-intent", 5),
+    ("/api/pi/auth/link", 10),
+])
+def test_pi_identity_endpoints_have_dedicated_distributed_limits(monkeypatch, path, limit):
+    fake = FakeRedis()
+    test_url = "redis://localhost:6379/0"
+    monkeypatch.setenv("APP_ENV", "test")
+    monkeypatch.setenv("REDIS_URL", test_url)
+    monkeypatch.setattr(rate_limit, "_redis_client_url", test_url)
+    monkeypatch.setattr(rate_limit, "_redis_client", fake)
+    monkeypatch.setenv("RATE_LIMIT_ENABLED", "true")
+    request = make_request(path=path)
+    responses = []
+
+    async def run():
+        for _ in range(limit + 1):
+            responses.append(await rate_limit.enforce_rate_limit(request))
+
+    asyncio.run(run())
+    assert all(item is None for item in responses[:limit])
+    assert responses[limit].status_code == 429
