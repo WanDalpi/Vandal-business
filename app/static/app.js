@@ -8,6 +8,7 @@
     companyId: null,
     companyRole: null,
     user: null,
+    generalTranscript: [],
   };
 
   const $ = (selector) => document.querySelector(selector);
@@ -34,6 +35,11 @@
     sourceList: $("#source-list"),
     employeeNote: $("#employee-note"),
     toast: $("#toast"),
+    generalForm: $("#general-conversation-form"),
+    generalMessage: $("#general-message"),
+    generalSend: $("#general-send"),
+    generalTranscript: $("#general-transcript"),
+    generalError: $("#general-conversation-error"),
   };
 
 
@@ -523,6 +529,66 @@
     }
   }
 
+  function renderGeneralTranscript() {
+    if (!elements.generalTranscript) return;
+    elements.generalTranscript.replaceChildren();
+    if (!state.generalTranscript.length) {
+      const empty = document.createElement("p");
+      empty.className = "conversation-empty";
+      empty.textContent = "Schreib VANDAL einfach, was dich beschäftigt. Du kannst Deutsch, Polski, English, Türkçe, العربية oder Українська verwenden.";
+      elements.generalTranscript.append(empty);
+      return;
+    }
+    for (const item of state.generalTranscript) {
+      const article = document.createElement("article");
+      article.className = `general-message ${item.role === "user" ? "from-user" : "from-assistant"}`;
+      const label = document.createElement("strong");
+      label.textContent = item.role === "user" ? "DU" : "VANDAL";
+      const content = document.createElement("p");
+      content.textContent = item.content;
+      article.append(label, content);
+      elements.generalTranscript.append(article);
+    }
+    elements.generalTranscript.scrollTop = elements.generalTranscript.scrollHeight;
+  }
+
+  async function sendGeneralConversation(event) {
+    event.preventDefault();
+    const message = elements.generalMessage.value.trim();
+    if (!message || !state.companyId) return;
+    elements.generalError.textContent = "";
+    elements.generalSend.disabled = true;
+    elements.generalSend.textContent = "VANDAL denkt …";
+    try {
+      const context = state.generalTranscript.slice(-8).map(({ role, content }) => ({
+        role,
+        content: content.slice(0, 2000),
+      }));
+      const result = await api(`/api/companies/${state.companyId}/agent/conversation`, {
+        method: "POST",
+        body: JSON.stringify({ message, context }),
+      });
+      state.generalTranscript.push(
+        { role: "user", content: message },
+        { role: "assistant", content: result.answer || "Ich konnte gerade keine Antwort erstellen." },
+      );
+      state.generalTranscript = state.generalTranscript.slice(-16);
+      elements.generalMessage.value = "";
+      renderGeneralTranscript();
+    } catch (error) {
+      if (error.status === 409) {
+        elements.generalError.textContent = "Diese Anfrage benötigt eine eigene Business-Funktion. Nutze dafür die App-Suche oder den passenden Arbeitsbereich.";
+      } else if (error.status === 429) {
+        elements.generalError.textContent = "Du sendest gerade sehr viele Nachrichten. Bitte warte kurz und versuche es erneut.";
+      } else {
+        elements.generalError.textContent = error.message || "VANDAL konnte gerade nicht antworten.";
+      }
+    } finally {
+      elements.generalSend.disabled = false;
+      elements.generalSend.textContent = "Senden →";
+    }
+  }
+
   async function loadDashboard() {
     await loadCompanies();
     showDashboard();
@@ -612,6 +678,8 @@
     state.companyId = event.target.value;
     const selected = state.companies.find((company) => company.id === state.companyId);
     state.companyRole = selected?.role || "employee";
+    state.generalTranscript = [];
+    renderGeneralTranscript();
     const canRead = ["owner", "admin"].includes(state.companyRole);
     elements.askPanel.hidden = !canRead;
     elements.employeeNote.hidden = canRead;
@@ -627,6 +695,7 @@
   });
 
   elements.askForm.addEventListener("submit", askVandal);
+  elements.generalForm?.addEventListener("submit", sendGeneralConversation);
   knowledgeForm?.addEventListener("submit", createKnowledgeDocument);
   $("#refresh-knowledge")?.addEventListener("click", loadKnowledge);
   $("#refresh-history")?.addEventListener("click", loadHistory);
