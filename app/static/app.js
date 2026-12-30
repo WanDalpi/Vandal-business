@@ -262,7 +262,9 @@
     const payload = await response.json().catch(() => ({}));
     if (!response.ok) {
       const detail = typeof payload.detail === "string" ? payload.detail : "Die Anfrage konnte nicht abgeschlossen werden.";
-      throw new Error(detail);
+      const error = new Error(detail);
+      error.status = response.status;
+      throw error;
     }
     return payload;
   }
@@ -480,6 +482,8 @@
     const languageNames = { de: "German", pl: "Polish", en: "English", tr: "Turkish", ar: "Arabic", uk: "Ukrainian" };
     const question = `${rawQuestion}\n\nPrepare the response in ${languageNames[replyLanguage] || "German"}.`;
     elements.askError.textContent = "";
+    elements.askError.className = "error-text";
+    elements.askError.setAttribute("role", "alert");
     elements.askButton.disabled = true;
     elements.askButton.textContent = "VANDAL sucht …";
     elements.answerPanel.hidden = true;
@@ -496,7 +500,23 @@
       elements.answerPanel.hidden = false;
       elements.answerPanel.scrollIntoView({ behavior: "smooth", block: "nearest" });
     } catch (error) {
-      elements.askError.textContent = error.message || "VANDAL konnte die verbundenen Apps nicht durchsuchen.";
+      if (error.status === 409) {
+        const notices = {
+          de: "Verbinde zuerst eine unterstützte Arbeits-App mit Leseberechtigung unter Integrationen, um Unternehmensdaten zu durchsuchen.",
+          pl: "Połącz najpierw obsługiwaną aplikację firmową z uprawnieniem do odczytu w zakładce Integracje, aby przeszukiwać dane firmy.",
+          en: "Connect a supported work app with read-only access in Integrations before searching company data.",
+          tr: "Şirket verilerini aramak için önce Entegrasyonlar bölümünden salt okunur erişime sahip desteklenen bir iş uygulaması bağlayın.",
+          ar: "للبحث في بيانات الشركة، اربط أولاً تطبيق عمل مدعوماً بصلاحية القراءة فقط من قسم التكاملات.",
+          uk: "Щоб шукати дані компанії, спочатку підключіть підтримуваний робочий застосунок із правами лише для читання в розділі інтеграцій."
+        };
+        elements.askError.className = "info-text";
+        elements.askError.setAttribute("role", "status");
+        elements.askError.textContent = notices[replyLanguage] || notices.de;
+      } else {
+        elements.askError.className = "error-text";
+        elements.askError.setAttribute("role", "alert");
+        elements.askError.textContent = error.message || "VANDAL konnte die verbundenen Apps nicht durchsuchen.";
+      }
     } finally {
       elements.askButton.disabled = false;
       elements.askButton.textContent = "VANDAL fragen →";
