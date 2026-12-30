@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 
 from app.db.models import PiIdentityLink, PiIdentityLinkAuditEvent, User
 from app.db.session import get_db
-from app.security.authorization import get_current_user
+from app.security.authorization import get_current_user, restore_authenticated_user_context
 from app.services.pi_platform import verify_pi_access_token
 
 
@@ -22,12 +22,15 @@ router = APIRouter(prefix="/api/pi/auth", tags=["pi-auth"])
 _LINK_INTENT_TTL = timedelta(minutes=5)
 
 
-def _record_failed_link_attempt(db: Session, user_id, reason_code: str) -> None:
-    """Best-effort append-only audit; never store tokens, UIDs, or exception text."""
+def _record_failed_link_attempt(db: Session, current_user: User, reason_code: str) -> None:
+    """Best-effort append-only audit; restore transaction-local RLS context after rollback."""
     try:
+        # A rollback clears PostgreSQL SET LOCAL values established by get_current_user.
+        # Re-establish the authenticated identity before writing the user-scoped audit row.
+        restore_authenticated_user_context(db, current_user)
         db.add(
             PiIdentityLinkAuditEvent(
-                user_id=user_id,
+                user_id=current_user.id,
                 event_type="pi.identity.link_failed",
                 outcome="failure",
                 details={"provider": "pi_network", "reason_code": reason_code},
@@ -35,7 +38,7 @@ def _record_failed_link_attempt(db: Session, user_id, reason_code: str) -> None:
             )
         )
         db.commit()
-    except SQLAlchemyError:
+    except (SQLAlchemyError, HTTPException):
         db.rollback()
 
 
@@ -165,14 +168,14 @@ async def link_pi_identity(
 ) -> PiLinkResponse:
     """Link a freshly verified Pi identity to the currently authenticated VANDAL user."""
     if payload.confirm is not True:
-        _record_failed_link_attempt(db, current_user.id, "confirmation_required")
+        _record_failed_link_attempt(db, current_user, "confirmation_required")
         raise HTTPException(status_code=400, detail="Explicit account-link confirmation is required.")
 
     # Verify with Pi before opening/locking the database transaction.
     try:
         verified_pi_user = await verify_pi_access_token(payload.accessToken.get_secret_value())
     except HTTPException:
-        _record_failed_link_attempt(db, current_user.id, "pi_verification_failed")
+        _record_failed_link_attempt(db, current_user, "pi_verification_failed")
         raise
     token_hash = hashlib.sha256(payload.intent.get_secret_value().encode("utf-8")).hexdigest()
     now = datetime.now(timezone.utc)
@@ -216,16 +219,16 @@ async def link_pi_identity(
         db.commit()
     except HTTPException:
         db.rollback()
-        _record_failed_link_attempt(db, current_user.id, "link_rejected")
+        _record_failed_link_attempt(db, current_user, "link_rejected")
         raise
     except IntegrityError:
         db.rollback()
-        _record_failed_link_attempt(db, current_user.id, "identity_conflict")
+        _record_failed_link_attempt(db, current_user, "identity_conflict")
         # Avoid disclosing whether the Pi identity belongs to another account.
         raise HTTPException(status_code=409, detail="This Pi identity cannot be linked to this account.") from None
     except SQLAlchemyError:
         db.rollback()
-        _record_failed_link_attempt(db, current_user.id, "database_error")
+        _record_failed_link_attempt(db, current_user, "database_error")
         raise HTTPException(status_code=503, detail="Pi account linking is temporarily unavailable.") from None
 
     return PiLinkResponse()
