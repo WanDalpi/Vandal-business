@@ -110,3 +110,8 @@ def test_observer_rejects_unbounded_or_invalid_thresholds():
         observe_repeated_failures([], min_samples=0, now=NOW)
     with pytest.raises(ValueError):
         observe_repeated_failures([], min_samples=2, min_failures=3, now=NOW)
+
+
+def test_observer_rejects_oversized_batches():
+    with pytest.raises(ValueError):
+        observe_repeated_failures([event()] * 10_001, now=NOW)
