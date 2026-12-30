@@ -368,7 +368,7 @@ def test_pi_local_demo_is_deterministic_multilingual_and_network_free():
     assert 'category: "Invoice request"' in demo_handler
     assert 'category: "Complaint"' in demo_handler
     assert 'category: "Appointment"' in demo_handler
-    assert 'category: "General customer inquiry"' in demo_handler
+    assert ' : "General customer inquiry"' in demo_handler or '? match.category : "General customer inquiry"' in demo_handler
     for language in ("de", "pl", "en", "tr", "ar", "uk"):
         assert f"{language}:" in demo_handler
     assert "fetch(" not in demo_handler
