@@ -30,6 +30,8 @@ def test_staging_postgres_uses_system_ca_bundle_and_keeps_verify_full(monkeypatc
     )
     monkeypatch.setenv("MIGRATION_DATABASE_URL", "postgresql+psycopg://migrator:secret@db.example.test/app?sslmode=verify-full")
     monkeypatch.setenv("REDIS_URL", "rediss://cache.example.test:6379/0")
+    monkeypatch.setenv("STAGING_NEON_PROJECT_ID", "purple-shape-35373626")
+    monkeypatch.setenv("STAGING_NEON_BRANCH_ID", "br-young-violet-bgmk58n1")
     captured = {"engines": []}
 
     class FakeConnection:
@@ -51,6 +53,11 @@ def test_staging_postgres_uses_system_ca_bundle_and_keeps_verify_full(monkeypatc
             return self
 
         def one(self):
+            if "current_setting('neon.project_id'" in self.statement:
+                return SimpleNamespace(
+                    project_id="purple-shape-35373626",
+                    branch_id="br-young-violet-bgmk58n1",
+                )
             if "FROM pg_roles AS r" in self.statement:
                 return SimpleNamespace(has_privileged_role=False, owns_application_tables=False)
             if "FROM pg_roles r" in self.statement:
@@ -172,3 +179,41 @@ def test_database_migration_role_rejects_nested_privileged_membership():
     with pytest.raises(RuntimeError, match="inherit a privileged role"):
         validation.verify_database_migration_role(FakeConnection())
 
+
+
+@pytest.mark.parametrize(
+    ("actual_project_id", "actual_branch_id"),
+    [
+        ("wrong-project", "br-young-violet-bgmk58n1"),
+        ("purple-shape-35373626", "br-wrong-branch"),
+    ],
+)
+def test_neon_identity_rejects_wrong_project_or_branch(actual_project_id, actual_branch_id):
+    class FakeConnection:
+        def execute(self, statement):
+            return self
+
+        def one(self):
+            return SimpleNamespace(
+                project_id=actual_project_id,
+                branch_id=actual_branch_id,
+            )
+
+    with pytest.raises(RuntimeError, match="project/branch identity mismatch"):
+        validation.verify_neon_identity(
+            FakeConnection(),
+            "purple-shape-35373626",
+            "br-young-violet-bgmk58n1",
+        )
+
+
+def test_neon_identity_rejects_malformed_expected_ids():
+    class FakeConnection:
+        def execute(self, statement):
+            raise AssertionError("Database must not be queried for malformed expected IDs.")
+
+    with pytest.raises(ValueError, match="STAGING_NEON_PROJECT_ID"):
+        validation.verify_neon_identity(FakeConnection(), "not valid", "br-young-violet-bgmk58n1")
+
+    with pytest.raises(ValueError, match="STAGING_NEON_BRANCH_ID"):
+        validation.verify_neon_identity(FakeConnection(), "purple-shape-35373626", "not-valid")
