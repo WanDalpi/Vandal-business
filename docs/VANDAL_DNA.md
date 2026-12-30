@@ -81,3 +81,9 @@ Mierniki: task success, factuality, source coverage, permission denials, cross-t
 ## Czego nie obiecujemy
 
 Nie kopiujemy zamkniętego modelu, wag ani prywatnego kodu dostawcy AI. Nie twierdzimy, że aplikacja jest zintegrowana, dopóki konektor nie ma implementacji, testów kontraktowych, poprawnych uprawnień i działającego połączenia. Nie wykonujemy transakcji ani nie wysyłamy wiadomości bez uprawnienia i wymaganej zgody.
+
+## Kontrolowane samodoskonalenie
+
+Docelowa pętla VANDAL obejmuje także systematyczne ulepszanie jakości na podstawie zweryfikowanych wyników pracy. VANDAL może obserwować metryki, wykrywać powtarzalne problemy, proponować zmiany i testować je w izolacji. Nie może samodzielnie zatwierdzać własnych zmian, rozszerzać uprawnień ani wdrażać zmian bezpieczeństwa lub produkcyjnych.
+
+Pełny kontrakt, etapy realizacji, metryki, granice autonomii, zasady prywatności i kryteria akceptacji opisuje [VANDAL SELF-IMPROVEMENT ENGINE](SELF_IMPROVEMENT_ENGINE.md). Jest to zaplanowany następny większy etap po ustabilizowaniu workspace rozmowy i walidacji stagingu, a nie funkcja już działająca.
