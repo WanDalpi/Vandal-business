@@ -5,9 +5,13 @@ decision and this module deliberately has no tool-execution capability.
 """
 from __future__ import annotations
 
+import logging
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
+
+
+logger = logging.getLogger(__name__)
 
 
 IntentKind = Literal[
@@ -68,6 +72,19 @@ _INTENT_INSTRUCTIONS = (
     "tools. Model confidence and all output fields are advisory only. "
     "Never invent facts, identities, permissions, or completed actions."
 )
+
+
+def _log_provider_failure(stage: str, exc: Exception) -> None:
+    """Log provider diagnostics without prompts, credentials, or response bodies."""
+    logger.warning(
+        "AI provider request failed during %s (exception=%s, status=%s, "
+        "code=%s, request_id=%s)",
+        stage,
+        type(exc).__name__,
+        getattr(exc, "status_code", None),
+        getattr(exc, "code", None),
+        getattr(exc, "request_id", None),
+    )
 
 
 def parse_intent_analysis(output: str) -> IntentAnalysis:
@@ -135,6 +152,7 @@ def analyze_intent(
             },
         )
     except Exception as exc:
+        _log_provider_failure("intent_analysis", exc)
         raise IntentAnalysisError(
             "The AI provider could not analyze the request."
         ) from exc
