@@ -2308,3 +2308,43 @@ def test_decision_run_is_persisted_and_operator_review_is_audited():
         json={"status": "rejected"},
     )
     assert duplicate.status_code == 409
+
+def test_public_config_requires_allowlisted_spa_client(monkeypatch):
+    monkeypatch.setenv("VANDAL_PUBLIC_CLIENT_ID", "vandal-web-test")
+    response = request("GET", "/api/public-config", authenticate=False)
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "issuer": TEST_ISSUER.rstrip("/"),
+        "domain": "vandal-test.eu.auth0.com",
+        "audience": TEST_AUDIENCE,
+        "client_id": "vandal-web-test",
+        "auth_configured": True,
+    }
+
+
+def test_public_config_hides_unapproved_spa_client(monkeypatch):
+    monkeypatch.setenv("VANDAL_PUBLIC_CLIENT_ID", "unapproved-client")
+    response = request("GET", "/api/public-config", authenticate=False)
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "issuer": TEST_ISSUER.rstrip("/"),
+        "domain": "vandal-test.eu.auth0.com",
+        "audience": "",
+        "client_id": "",
+        "auth_configured": False,
+    }
+
+
+def test_public_config_rejects_non_https_issuer(monkeypatch):
+    monkeypatch.setenv("OIDC_ISSUER", "http://vandal-test.eu.auth0.com/")
+    monkeypatch.setenv("VANDAL_PUBLIC_CLIENT_ID", "vandal-web-test")
+    response = request("GET", "/api/public-config", authenticate=False)
+
+    assert response.status_code == 200
+    assert response.json()["auth_configured"] is False
+    assert response.json()["issuer"] == ""
+    assert response.json()["client_id"] == ""
+    assert response.json()["audience"] == ""
+
