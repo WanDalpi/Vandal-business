@@ -55,6 +55,12 @@ jobs:
           from app.security.transport import validate_database_transport
 
           url = validate_database_transport(os.environ["MIGRATION_DATABASE_URL"])
+          # GitHub-hosted runners do not provide ~/.postgresql/root.crt by default.
+          # Use the runner's OS trust store while keeping hostname verification enabled.
+          ca_bundle = "/etc/ssl/certs/ca-certificates.crt"
+          if not os.path.isfile(ca_bundle):
+              raise SystemExit("Migration target guard failed: system CA bundle is unavailable.")
+          url = url.update_query_dict({"sslrootcert": ca_bundle})
           engine = create_engine(url, pool_pre_ping=True)
           try:
               with engine.connect() as connection:
@@ -83,6 +89,9 @@ jobs:
                       raise SystemExit("Migration target guard failed: TLS cipher is unavailable.")
                   if row["vector_extension_present"] is not True:
                       raise SystemExit("Migration target guard failed: pgvector extension must be enabled by the staging database owner before migrations.")
+                  # Pass the exact, verified TLS URL to Alembic in the next step.
+                  with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as github_env:
+                      github_env.write(f"MIGRATION_DATABASE_URL={url.render_as_string(hide_password=False)}\n")
                   print("Dedicated staging project, branch, database, migrator role, and TLS verified.")
           finally:
               engine.dispose()
