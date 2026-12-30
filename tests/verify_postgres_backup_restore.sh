@@ -111,7 +111,7 @@ assert_sql() {
   fi
 }
 
-assert_sql "0017_retention_guard" "SELECT version_num FROM alembic_version"
+assert_sql "0018_assistant_chat_history" "SELECT version_num FROM alembic_version"
 assert_sql "1" "SELECT count(*) FROM users WHERE id = '00000000-0000-4000-8000-000000000001'"
 assert_sql "1" "SELECT count(*) FROM companies WHERE id = '00000000-0000-4000-8000-000000000002'"
 assert_sql "1" "SELECT count(*) FROM memberships WHERE id = '00000000-0000-4000-8000-000000000003'"
@@ -119,7 +119,7 @@ assert_sql "1" "SELECT count(*) FROM audit_events WHERE id = '00000000-0000-4000
 assert_sql "1" "SELECT count(*) FROM pg_extension WHERE extname = 'vector'"
 
 # Verify forced RLS survives restore on every tenant-scoped table.
-assert_sql "17" "
+assert_sql "19" "
 SELECT count(*)
 FROM pg_class c
 JOIN pg_namespace n ON n.oid = c.relnamespace
@@ -129,14 +129,15 @@ WHERE n.nspname = 'public'
     'knowledge_documents', 'knowledge_chunks', 'knowledge_document_versions', 'knowledge_document_files',
     'conversation_threads', 'conversation_messages', 'conversation_summaries',
     'business_memory_facts', 'decision_runs',
-    'integration_connections', 'integration_credentials', 'integration_oauth_transactions'
+    'integration_connections', 'integration_credentials', 'integration_oauth_transactions',
+    'assistant_chat_threads', 'assistant_chat_messages'
   ])
   AND c.relrowsecurity IS TRUE
   AND c.relforcerowsecurity IS TRUE
 "
 
 # SECURITY DEFINER retention functions must retain their restricted owner and search_path.
-assert_sql "3" "
+assert_sql "4" "
 SELECT count(*)
 FROM pg_proc p
 JOIN pg_namespace n ON n.oid = p.pronamespace
@@ -145,7 +146,8 @@ WHERE n.nspname = 'public'
   AND p.proname IN (
     'delete_conversation',
     'purge_expired_conversations',
-    'run_scheduled_conversation_retention'
+    'run_scheduled_conversation_retention',
+    'delete_assistant_chat_thread'
   )
   AND p.prosecdef IS TRUE
   AND p.proconfig @> ARRAY['search_path=pg_catalog']
@@ -162,6 +164,10 @@ SELECT
   OR has_table_privilege('vandal_app', 'conversation_summaries', 'DELETE')
   OR has_table_privilege('vandal_app', 'business_memory_facts', 'DELETE')
   OR has_table_privilege('vandal_app', 'decision_runs', 'DELETE')
+  OR has_table_privilege('vandal_app', 'assistant_chat_threads', 'DELETE')
+  OR has_table_privilege('vandal_app', 'assistant_chat_messages', 'DELETE')
+  OR has_table_privilege('vandal_app', 'assistant_chat_delete_audit', 'SELECT')
+  OR has_table_privilege('vandal_retention_worker', 'assistant_chat_delete_audit', 'SELECT')
   OR has_table_privilege('vandal_app', 'retention_worker_audit', 'SELECT')
   OR has_table_privilege('vandal_retention_worker', 'retention_worker_audit', 'SELECT')
 "
