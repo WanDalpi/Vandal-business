@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import os
+import re
+import unicodedata
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -40,6 +42,41 @@ class ConnectedAppsAskResponse(BaseModel):
     requires_human_review: bool = True
 
 
+_GREETING_REPLIES = {
+    "German": "Hallo! Ich bin VANDAL. Wobei kann ich dir helfen?",
+    "Polish": "Cześć! Jestem VANDAL. W czym mogę Ci pomóc?",
+    "English": "Hello! I'm VANDAL. How can I help you?",
+    "Turkish": "Merhaba! Ben VANDAL. Size nasıl yardımcı olabilirim?",
+    "Arabic": "مرحباً! أنا VANDAL. كيف يمكنني مساعدتك؟",
+    "Ukrainian": "Вітаю! Я VANDAL. Чим можу допомогти?",
+}
+_GREETING_PHRASES = {
+    "hi", "hello", "hey", "hello there", "good morning", "good afternoon",
+    "good evening", "hallo", "guten morgen", "guten tag", "guten abend",
+    "moin", "servus", "hej", "cześć", "czesc", "siema", "witaj", "dzień dobry",
+    "dzien dobry", "dobry wieczór", "dobry wieczor", "elo", "merhaba", "selam",
+    "привіт", "вітаю", "добрий день", "مرحبا", "السلام عليكم",
+}
+
+
+def _greeting_response(question: str) -> str | None:
+    """Return a lightweight greeting without requiring connected business apps."""
+    user_text = question.split("\n\nPrepare the response in ", 1)[0].strip()
+    normalized = unicodedata.normalize("NFKC", user_text).casefold()
+    normalized = re.sub(r"[^\w\s]", "", normalized, flags=re.UNICODE)
+    normalized = " ".join(normalized.split())
+    if normalized not in _GREETING_PHRASES:
+        return None
+
+    language_match = re.search(
+        r"Prepare the response in (German|Polish|English|Turkish|Arabic|Ukrainian)\.",
+        question,
+        flags=re.IGNORECASE,
+    )
+    language = language_match.group(1).title() if language_match else "English"
+    return _GREETING_REPLIES.get(language, _GREETING_REPLIES["English"])
+
+
 _AGENT_INSTRUCTIONS = (
     "You are VANDAL, a multilingual business information assistant. "
     "Answer the user's question using only information returned by the connected-app tools. "
@@ -70,6 +107,14 @@ def ask_connected_business_apps(
         company_id=company_id,
         permission="integration:data:read",
     )
+    greeting = _greeting_response(payload.question)
+    if greeting is not None:
+        return ConnectedAppsAskResponse(
+            answer=greeting,
+            sources=[],
+            tool_call_count=0,
+        )
+
     api_key = os.getenv("OPENAI_API_KEY", "").strip()
     if not api_key:
         raise HTTPException(status_code=503, detail="AI provider is not configured.")
