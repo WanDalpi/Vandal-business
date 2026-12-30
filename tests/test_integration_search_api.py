@@ -339,6 +339,7 @@ def test_company_tool_broker_withholds_ambiguous_provider_accounts(connected_app
 def test_public_ui_config_exposes_only_public_oidc_values(connected_app, monkeypatch):
     client, _company_id, _connection_id, _factory = connected_app
     monkeypatch.setenv("OIDC_ISSUER", "https://login.example.test/")
+    monkeypatch.setenv("OIDC_JWKS_URL", "https://login.example.test/.well-known/jwks.json")
     monkeypatch.setenv("OIDC_AUDIENCE", "https://api.example.test")
     monkeypatch.setenv("VANDAL_PUBLIC_CLIENT_ID", "public-spa-client")
     monkeypatch.setenv("OIDC_ALLOWED_CLIENT_IDS", "public-spa-client")
