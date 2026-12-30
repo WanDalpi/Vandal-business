@@ -86,4 +86,4 @@ Official references:
 
 ## Local synthetic AI demo
 
-The AI employee preview in the Pi app is a deterministic browser-only simulation. It classifies a sample message using simple keyword rules and displays a fixed reply template in the selected language. It makes no network request, calls no AI provider, stores no input, and does not access company or customer records. It must not be presented as a live LLM integration.
+The **Run local demo** action remains a deterministic browser-only simulation: it uses keyword rules and fixed multilingual templates, makes no network request, and does not access company or customer records. The separate **Generate live AI draft** action is an opt-in path to the existing tenant-authorized VANDAL draft endpoint. It stays disabled unless the operator explicitly enables `PI_APP_LIVE_AI_ENABLED`; a signed-in user must also select an active company and press the button. Live results display approved knowledge-source excerpts and the answer-quality review, remain unsent, and require human approval. Do not enable the flag or make provider calls until the owner separately approves spend and completes synthetic-data verification.
