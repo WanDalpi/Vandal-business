@@ -14,11 +14,13 @@ jobs:
   migrate:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    environment: auth0-nonprod
+    environment: staging
     timeout-minutes: 15
     env:
       APP_ENV: staging
-      MIGRATION_DATABASE_URL: ${{ secrets.MIGRATION_DATABASE_URL }}
+      MIGRATION_DATABASE_URL: ${{ secrets.STAGING_MIGRATION_DATABASE_URL }}
+      EXPECTED_NEON_PROJECT_ID: ${{ vars.STAGING_NEON_PROJECT_ID }}
+      EXPECTED_NEON_BRANCH_ID: ${{ vars.STAGING_NEON_BRANCH_ID }}
     steps:
       - name: Check out main
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -36,13 +38,52 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install -r requirements.txt
 
-      - name: Validate migration connection is configured
+      - name: Verify dedicated staging migration target and TLS
         shell: bash
         run: |
           if [ -z "$MIGRATION_DATABASE_URL" ]; then
-            echo "::error::Set MIGRATION_DATABASE_URL in the auth0-nonprod GitHub environment secrets."
+            echo "::error::Set STAGING_MIGRATION_DATABASE_URL in the staging GitHub environment."
             exit 1
           fi
+          if [ -z "$EXPECTED_NEON_PROJECT_ID" ] || [ -z "$EXPECTED_NEON_BRANCH_ID" ]; then
+            echo "::error::Set STAGING_NEON_PROJECT_ID and STAGING_NEON_BRANCH_ID in the staging GitHub environment."
+            exit 1
+          fi
+          python - <<'PY'
+          import os
+          from sqlalchemy import create_engine, text
+          from app.security.transport import validate_database_transport
+
+          url = validate_database_transport(os.environ["MIGRATION_DATABASE_URL"])
+          engine = create_engine(url, pool_pre_ping=True)
+          try:
+              with engine.connect() as connection:
+                  row = connection.execute(text("""
+                      SELECT current_database() AS database_name,
+                             current_user AS role_name,
+                             current_setting('neon.project_id', true) AS project_id,
+                             current_setting('neon.branch_id', true) AS branch_id,
+                             ssl, version, cipher
+                        FROM pg_stat_ssl
+                       WHERE pid = pg_backend_pid()
+                  """)).mappings().one()
+                  expected = {
+                      "database_name": "vandal",
+                      "role_name": "vandal_migrator",
+                      "project_id": os.environ["EXPECTED_NEON_PROJECT_ID"],
+                      "branch_id": os.environ["EXPECTED_NEON_BRANCH_ID"],
+                  }
+                  for key, value in expected.items():
+                      if row[key] != value:
+                          raise SystemExit(f"Migration target guard failed: {key} mismatch.")
+                  if row["ssl"] is not True or row["version"] not in {"TLSv1.2", "TLSv1.3"}:
+                      raise SystemExit("Migration target guard failed: authenticated TLS is not active.")
+                  if not row["cipher"]:
+                      raise SystemExit("Migration target guard failed: TLS cipher is unavailable.")
+                  print("Dedicated staging project, branch, database, migrator role, and TLS verified.")
+          finally:
+              engine.dispose()
+          PY
 
       - name: Apply forward-only staging migrations
         run: alembic upgrade head
