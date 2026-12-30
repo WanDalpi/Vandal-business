@@ -20,6 +20,9 @@ _LIMITS = {
     "invitation_accept": 10,
     "invitation_create": 10,
     "draft_generation": 20,
+    "pi_verify": 10,
+    "pi_link_intent": 5,
+    "pi_link": 10,
     "api": 120,
 }
 _INCREMENT_SCRIPT = """
@@ -55,6 +58,12 @@ def _scope_for(path: str) -> str:
         return "invitation_create"
     if path == "/api/draft-reply":
         return "draft_generation"
+    if path == "/api/pi/auth/verify":
+        return "pi_verify"
+    if path == "/api/pi/auth/link-intent":
+        return "pi_link_intent"
+    if path == "/api/pi/auth/link":
+        return "pi_link"
     return "api"
 
 
