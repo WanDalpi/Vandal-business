@@ -76,7 +76,7 @@ Any later Pi-first sign-in must use a separate, deliberately designed session-ex
 
 - Pi access tokens are secrets: never log, persist, reflect, or place them in URLs or browser storage.
 - Link intents are random, short-lived, single-use, stored hashed, and consumed atomically.
-- Apply rate limits to verification, link-intent creation, linking, and conflict paths before public release.
+- Apply dedicated distributed Redis rate limits to Pi verification (10/minute per client address), link-intent creation (5/minute), and linking (10/minute); the limiter fails closed if Redis is unavailable. The global API limiter remains in place for other routes.
 - Use constant, non-enumerating conflict responses; do not reveal which VANDAL account owns a Pi UID.
 - Require recent OIDC re-authentication for linking and unlinking if the existing OIDC flow supports it.
 - Unlinking, when implemented, must require authenticated ownership, recent re-authentication, CSRF protection, and an audit event. It must not delete the VANDAL user or memberships.
