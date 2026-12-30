@@ -10,6 +10,8 @@
     // Kept only in memory for the explicit confirmation step; cleared on every exit.
     pendingPiAccessToken: null,
     verifiedPiUser: null,
+    piLiveAiEnabled: false,
+    companies: [],
   };
 
   const welcome = $("#welcome");
@@ -22,9 +24,54 @@
   const authStatus = $("#auth-status");
   const runtimeLabel = $("#runtime-label");
   const confirmation = $("#link-confirmation");
+  const companySelect = $("#company-select");
+  const liveDraftButton = $("#live-draft-submit");
+  const liveDraftStatus = $("#live-draft-status");
 
   function setStatus(message) {
     authStatus.textContent = message;
+  }
+
+  async function loadCompanies() {
+    companySelect.disabled = true;
+    liveDraftButton.disabled = true;
+    companySelect.replaceChildren();
+    const placeholder = document.createElement("option");
+    placeholder.value = "";
+    placeholder.textContent = "Loading your companies…";
+    companySelect.append(placeholder);
+    try {
+      const token = await getVandalAccessToken();
+      const companies = await vandalApi("/api/me/companies", token);
+      if (!Array.isArray(companies)) throw new Error("Company list is unavailable.");
+      state.companies = companies.filter((item) =>
+        item && typeof item.id === "string" && typeof item.name === "string"
+      );
+      companySelect.replaceChildren();
+      if (!state.companies.length) {
+        const empty = document.createElement("option");
+        empty.value = "";
+        empty.textContent = "No active company membership";
+        companySelect.append(empty);
+        liveDraftStatus.textContent = "This VANDAL account has no active company membership. Ask a company owner to provision access before generating a business draft.";
+        return;
+      }
+      for (const company of state.companies) {
+        const option = document.createElement("option");
+        option.value = company.id;
+        option.textContent = `${company.name} · ${company.role}`;
+        companySelect.append(option);
+      }
+      companySelect.disabled = false;
+      liveDraftButton.disabled = !state.piLiveAiEnabled;
+    } catch (_error) {
+      companySelect.replaceChildren();
+      const failed = document.createElement("option");
+      failed.value = "";
+      failed.textContent = "Company list unavailable";
+      companySelect.append(failed);
+      liveDraftStatus.textContent = "Your company access could not be verified. Live generation remains disabled.";
+    }
   }
 
   function showWorkspace(user) {
@@ -35,6 +82,7 @@
     welcome.hidden = true;
     workspace.hidden = false;
     openPanel("overview");
+    void loadCompanies();
   }
 
   function clearPendingLink() {
@@ -88,6 +136,10 @@
     const response = await fetch("/api/public-config", { cache: "no-store" });
     if (!response.ok) throw new Error("VANDAL sign-in configuration is unavailable.");
     state.config = await response.json();
+    state.piLiveAiEnabled = state.config.pi_live_ai_enabled === true;
+    liveDraftStatus.textContent = state.piLiveAiEnabled
+      ? "Live AI is enabled by the operator. A request is made only when you press Generate live AI draft."
+      : "Live AI generation is disabled until the operator explicitly enables PI_APP_LIVE_AI_ENABLED.";
     if (!state.config.auth_configured) {
       throw new Error("VANDAL OIDC is not configured on this environment yet.");
     }
@@ -276,6 +328,54 @@
     await state.auth.logout({ logoutParams: { returnTo: `${window.location.origin}/pi-app/` } });
   });
 
+  companySelect.addEventListener("change", () => {
+    liveDraftButton.disabled = !state.piLiveAiEnabled || !companySelect.value;
+  });
+
+  liveDraftButton.addEventListener("click", async () => {
+    if (!state.piLiveAiEnabled || !companySelect.value || !state.auth) return;
+    const message = $("#customer-message").value.trim();
+    if (!message) {
+      liveDraftStatus.textContent = "Enter a customer message before generating a draft.";
+      return;
+    }
+    liveDraftButton.disabled = true;
+    liveDraftStatus.textContent = "VANDAL is preparing a company-grounded draft. Nothing will be sent.";
+    try {
+      const token = await getVandalAccessToken();
+      const result = await vandalApi("/api/draft-reply", token, {
+        method: "POST",
+        body: JSON.stringify({
+          customer_message: message,
+          customer_language: $("#source-language").value,
+          reply_language: $("#reply-language").value,
+          operator_language: "en",
+          company_id: companySelect.value,
+        }),
+      });
+      if (typeof result.suggested_reply !== "string" || result.sent !== false || result.requires_human_approval !== true) {
+        throw new Error("The draft response did not satisfy the human-review contract.");
+      }
+      $("#draft-category").textContent = "Live VANDAL employee draft";
+      $("#draft-summary").textContent = [
+        result.understanding,
+        result.operator_note,
+        result.missing_information?.length ? `Missing information: ${result.missing_information.join("; ")}` : "",
+        result.risk_flags?.length ? `Risk flags: ${result.risk_flags.join("; ")}` : "",
+      ].filter(Boolean).join("\n\n");
+      $("#draft-reply").value = result.suggested_reply;
+      $("#draft-result-label").textContent = "LIVE AI OUTPUT · HUMAN REVIEW REQUIRED";
+      $("#draft-disclaimer").textContent = "Generated by the configured VANDAL AI provider using authorized company context. Not sent, approved, or externally actioned.";
+      $("#draft-result").hidden = false;
+      $("#draft-status").textContent = "Live draft prepared and saved to the VANDAL conversation history. Human review is required; nothing was sent.";
+      liveDraftStatus.textContent = "Live AI request completed. Review the draft, sources and risk flags before taking any action.";
+    } catch (error) {
+      liveDraftStatus.textContent = error?.message || "VANDAL could not safely prepare the live draft.";
+    } finally {
+      liveDraftButton.disabled = !state.piLiveAiEnabled || !companySelect.value;
+    }
+  });
+
   function openPanel(name) {
     document.querySelectorAll(".panel-view").forEach((panel) => {
       panel.classList.toggle("active", panel.dataset.view === name);
@@ -319,6 +419,8 @@
       ar: "شكرًا لرسالتك. لقد استلمنا طلبك وسنراجع التفاصيل. سنرد عليك بمجرد توفر معلومات مؤكدة. شكرًا لصبرك.",
       uk: "Дякуємо за ваше повідомлення. Ми отримали запит і перевіримо деталі. Ми відповімо, щойно матимемо підтверджену інформацію. Дякуємо за терпіння.",
     };
+    $("#draft-result-label").textContent = "SIMULATED AI OUTPUT · LOCAL ONLY";
+    $("#draft-disclaimer").textContent = "This is a deterministic demo template, not an AI-generated answer. Nothing was sent or saved.";
     $("#draft-category").textContent = category;
     $("#draft-summary").textContent = "A local rule matched the message. No order, invoice, appointment or customer record was looked up.";
     $("#draft-reply").value = replies[language] || replies.en;
