@@ -63,7 +63,8 @@ jobs:
                              current_user AS role_name,
                              current_setting('neon.project_id', true) AS project_id,
                              current_setting('neon.branch_id', true) AS branch_id,
-                             ssl, version, cipher
+                             ssl, version, cipher,
+                             EXISTS (SELECT 1 FROM pg_extension WHERE extname = 'vector') AS vector_extension_present
                         FROM pg_stat_ssl
                        WHERE pid = pg_backend_pid()
                   """)).mappings().one()
@@ -80,6 +81,8 @@ jobs:
                       raise SystemExit("Migration target guard failed: authenticated TLS is not active.")
                   if not row["cipher"]:
                       raise SystemExit("Migration target guard failed: TLS cipher is unavailable.")
+                  if row["vector_extension_present"] is not True:
+                      raise SystemExit("Migration target guard failed: pgvector extension must be enabled by the staging database owner before migrations.")
                   print("Dedicated staging project, branch, database, migrator role, and TLS verified.")
           finally:
               engine.dispose()
