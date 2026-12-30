@@ -523,3 +523,16 @@ def test_pi_failure_audit_restores_authenticated_rls_context(monkeypatch):
         app.dependency_overrides.pop(get_db, None)
         app.dependency_overrides.pop(get_current_user, None)
         engine.dispose()
+
+
+
+def test_pi_ui_reconciles_ambiguous_link_response_without_logging_payment_ids():
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[1]
+    app_js = (root / "pi_app" / "app.js").read_text(encoding="utf-8")
+    assert 'if (error?.status === 409 && state.auth)' in app_js
+    assert 'vandalApi("/api/pi/auth/link-status", statusToken)' in app_js
+    assert 'linkStatus?.linked === true' in app_js
+    assert 'payment?.identifier' not in app_js
+    assert 'console.warn("Incomplete Pi payment' not in app_js
