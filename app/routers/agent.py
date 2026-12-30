@@ -53,7 +53,7 @@ _GREETING_REPLIES = {
 _GREETING_PHRASES = {
     "hi", "hello", "hey", "hello there", "good morning", "good afternoon",
     "good evening", "hallo", "guten morgen", "guten tag", "guten abend",
-    "moin", "servus", "hej", "cześć", "czesc", "siema", "witaj", "dzień dobry",
+    "moin", "servus", "hej", "cześć", "czesc", "siema", "siema byku", "siema stary", "siema mordko", "siema mordeczko", "siema wariacie", "witaj", "dzień dobry",
     "dzien dobry", "dobry wieczór", "dobry wieczor", "elo", "merhaba", "selam",
     "привіт", "вітаю", "добрий день", "مرحبا", "السلام عليكم",
 }
