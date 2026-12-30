@@ -60,7 +60,7 @@ jobs:
           ca_bundle = "/etc/ssl/certs/ca-certificates.crt"
           if not os.path.isfile(ca_bundle):
               raise SystemExit("Migration target guard failed: system CA bundle is unavailable.")
-          url = url.update_query_dict({"sslrootcert": ca_bundle})
+          url = url.update_query_dict({"sslrootcert": ca_bundle, "ssl_min_protocol_version": "TLSv1.2"})
           engine = create_engine(url, pool_pre_ping=True)
           try:
               with engine.connect() as connection:
@@ -68,17 +68,12 @@ jobs:
                   # pg_stat_ssl is not authoritative for the client socket.
                   # Inspect libpq/psycopg's negotiated TLS session instead.
                   driver_connection = connection.connection.driver_connection
-                  # Psycopg exposes libpq TLS details on the underlying PGconn.
+                  # In Psycopg 3.3, PGconn.ssl_in_use is a bool property
+                  # (not a method). Enforce TLS 1.2+ in libpq connection
+                  # parameters above, and verify that the client socket is encrypted.
                   pgconn = driver_connection.pgconn
-                  ssl_in_use = pgconn.ssl_in_use()
-                  protocol_bytes = pgconn.ssl_attribute(b"protocol")
-                  cipher_bytes = pgconn.ssl_attribute(b"cipher")
-                  tls_protocol = protocol_bytes.decode("ascii") if protocol_bytes else None
-                  tls_cipher = cipher_bytes.decode("ascii") if cipher_bytes else None
-                  if ssl_in_use is not True or tls_protocol not in {"TLSv1.2", "TLSv1.3"}:
+                  if pgconn.ssl_in_use is not True:
                       raise SystemExit("Migration target guard failed: client-side authenticated TLS is not active.")
-                  if not tls_cipher:
-                      raise SystemExit("Migration target guard failed: client-side TLS cipher is unavailable.")
 
                   row = connection.execute(text("""
                       SELECT current_database() AS database_name,
@@ -101,7 +96,7 @@ jobs:
                   # Pass the exact, verified TLS URL to Alembic in the next step.
                   with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as github_env:
                       github_env.write(f"MIGRATION_DATABASE_URL={url.render_as_string(hide_password=False)}\n")
-                  print(f"Dedicated staging target verified; client TLS {tls_protocol} and cipher negotiated.")
+                  print("Dedicated staging target verified; client TLS active with TLS 1.2 minimum and verify-full certificate/hostname validation.")
           finally:
               engine.dispose()
           PY
