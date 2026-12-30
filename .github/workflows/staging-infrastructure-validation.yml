@@ -25,6 +25,8 @@ jobs:
       STAGING_REDIS_DURABILITY_ATTESTED: ${{ vars.STAGING_REDIS_DURABILITY_ATTESTED }}
       STAGING_NEON_PROJECT_ID: ${{ vars.STAGING_NEON_PROJECT_ID }}
       STAGING_NEON_BRANCH_ID: ${{ vars.STAGING_NEON_BRANCH_ID }}
+      STAGING_DATABASE_HOST: ${{ vars.STAGING_DATABASE_HOST }}
+      STAGING_REDIS_HOST: ${{ vars.STAGING_REDIS_HOST }}
     steps:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -42,7 +44,7 @@ jobs:
         run: |
           python - <<'PY'
           import os
-          required = ("DATABASE_URL", "MIGRATION_DATABASE_URL", "REDIS_URL", "STAGING_NEON_PROJECT_ID", "STAGING_NEON_BRANCH_ID")
+          required = ("DATABASE_URL", "MIGRATION_DATABASE_URL", "REDIS_URL", "STAGING_NEON_PROJECT_ID", "STAGING_NEON_BRANCH_ID", "STAGING_DATABASE_HOST", "STAGING_REDIS_HOST")
           missing = [key for key in required if not os.getenv(key, "").strip()]
           if missing:
               raise SystemExit("GitHub Environment 'staging' is missing: " + ", ".join(missing))
