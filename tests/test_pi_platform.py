@@ -453,3 +453,46 @@ def test_pi_link_rejects_expired_intent(monkeypatch):
         app.dependency_overrides.pop(get_db, None)
         app.dependency_overrides.pop(get_current_user, None)
         engine.dispose()
+
+
+
+def test_pi_uid_already_linked_to_another_vandal_user_is_rejected(monkeypatch):
+    from app.db.models import PiIdentityLink, User
+    from app.services.pi_platform import PiVerifiedUser
+
+    async def verified(_token):
+        return PiVerifiedUser(uid="pi-uid-already-owned", username="pioneer")
+
+    monkeypatch.setattr("app.routers.pi_auth.verify_pi_access_token", verified)
+    client, app, engine, factory, get_db, get_current_user = _pi_link_test_client(monkeypatch)
+    try:
+        first_intent = client.post("/api/pi/auth/link-intent").json()["intent"]
+        first_link = client.post(
+            "/api/pi/auth/link",
+            json={"intent": first_intent, "accessToken": "opaque-pi-token", "confirm": True},
+        )
+        assert first_link.status_code == 200
+
+        with factory() as session:
+            other_user = User(issuer="https://issuer.example/", subject="auth0|second-user", status="active")
+            session.add(other_user)
+            session.commit()
+            other_user_id = other_user.id
+        app.dependency_overrides[get_current_user] = lambda: _load_test_user(factory, other_user_id)
+
+        second_intent = client.post("/api/pi/auth/link-intent").json()["intent"]
+        second_link = client.post(
+            "/api/pi/auth/link",
+            json={"intent": second_intent, "accessToken": "opaque-pi-token", "confirm": True},
+        )
+        assert second_link.status_code == 409
+        assert second_link.json()["detail"] == "This Pi identity cannot be linked to this account."
+        with factory() as session:
+            rows = session.query(PiIdentityLink).order_by(PiIdentityLink.created_at).all()
+            assert len(rows) == 2
+            assert rows[0].pi_uid == "pi-uid-already-owned"
+            assert rows[1].pi_uid is None
+    finally:
+        app.dependency_overrides.pop(get_db, None)
+        app.dependency_overrides.pop(get_current_user, None)
+        engine.dispose()
