@@ -341,6 +341,7 @@ def test_public_ui_config_exposes_only_public_oidc_values(connected_app, monkeyp
     monkeypatch.setenv("OIDC_ISSUER", "https://login.example.test/")
     monkeypatch.setenv("OIDC_AUDIENCE", "https://api.example.test")
     monkeypatch.setenv("VANDAL_PUBLIC_CLIENT_ID", "public-spa-client")
+    monkeypatch.setenv("OIDC_ALLOWED_CLIENT_IDS", "public-spa-client")
 
     response = client.get("/api/public-config")
 
