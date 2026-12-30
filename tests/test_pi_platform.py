@@ -564,3 +564,20 @@ def test_pi_ui_live_ai_requires_operator_flag_and_company_selection():
     assert "PI_APP_LIVE_AI_ENABLED" in html
     assert 'id="company-select"' in html
     assert 'id="live-draft-submit"' in html
+
+
+def test_pi_live_draft_displays_approved_sources_and_quality_review_safely():
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[1]
+    app_js = (root / "pi_app" / "app.js").read_text(encoding="utf-8")
+    html = (root / "pi_app" / "index.html").read_text(encoding="utf-8")
+    assert 'id="draft-evidence"' in html
+    assert 'id="draft-quality"' in html
+    assert "result.knowledge_sources" in app_js
+    assert "source.excerpt" in app_js
+    assert "result.answer_quality_review || result.decision_quality_review" in app_js
+    assert "quality.issues" in app_js
+    assert "quality.warnings" in app_js
+    assert "item.textContent" in app_js
+    assert 'Local demo only — no company sources or quality review were used.' in app_js
