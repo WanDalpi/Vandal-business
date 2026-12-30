@@ -55,8 +55,8 @@ jobs:
           from app.security.transport import validate_database_transport
 
           url = validate_database_transport(os.environ["MIGRATION_DATABASE_URL"])
-          # GitHub-hosted runners do not provide ~/.postgresql/root.crt by default.
-          # Use the runner's OS trust store while keeping hostname verification enabled.
+          # Use the runner's OS trust store while retaining libpq verify-full:
+          # certificate chain and server hostname are both verified by the client.
           ca_bundle = "/etc/ssl/certs/ca-certificates.crt"
           if not os.path.isfile(ca_bundle):
               raise SystemExit("Migration target guard failed: system CA bundle is unavailable.")
@@ -64,15 +64,24 @@ jobs:
           engine = create_engine(url, pool_pre_ping=True)
           try:
               with engine.connect() as connection:
+                  # Neon may terminate TLS at its proxy, so PostgreSQL's
+                  # pg_stat_ssl is not authoritative for the client socket.
+                  # Inspect libpq/psycopg's negotiated TLS session instead.
+                  driver_connection = connection.connection.driver_connection
+                  ssl_in_use = driver_connection.info.ssl_in_use
+                  tls_protocol = driver_connection.info.ssl_attribute("protocol")
+                  tls_cipher = driver_connection.info.ssl_attribute("cipher")
+                  if ssl_in_use is not True or tls_protocol not in {"TLSv1.2", "TLSv1.3"}:
+                      raise SystemExit("Migration target guard failed: client-side authenticated TLS is not active.")
+                  if not tls_cipher:
+                      raise SystemExit("Migration target guard failed: client-side TLS cipher is unavailable.")
+
                   row = connection.execute(text("""
                       SELECT current_database() AS database_name,
                              current_user AS role_name,
                              current_setting('neon.project_id', true) AS project_id,
                              current_setting('neon.branch_id', true) AS branch_id,
-                             ssl, version, cipher,
                              EXISTS (SELECT 1 FROM pg_extension WHERE extname = 'vector') AS vector_extension_present
-                        FROM pg_stat_ssl
-                       WHERE pid = pg_backend_pid()
                   """)).mappings().one()
                   expected = {
                       "database_name": "vandal",
@@ -83,16 +92,12 @@ jobs:
                   for key, value in expected.items():
                       if row[key] != value:
                           raise SystemExit(f"Migration target guard failed: {key} mismatch.")
-                  if row["ssl"] is not True or row["version"] not in {"TLSv1.2", "TLSv1.3"}:
-                      raise SystemExit("Migration target guard failed: authenticated TLS is not active.")
-                  if not row["cipher"]:
-                      raise SystemExit("Migration target guard failed: TLS cipher is unavailable.")
                   if row["vector_extension_present"] is not True:
                       raise SystemExit("Migration target guard failed: pgvector extension must be enabled by the staging database owner before migrations.")
                   # Pass the exact, verified TLS URL to Alembic in the next step.
                   with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as github_env:
-                      github_env.write(f"MIGRATION_DATABASE_URL={url.render_as_string(hide_password=False)}\n")
-                  print("Dedicated staging project, branch, database, migrator role, and TLS verified.")
+                      github_env.write(f"MIGRATION_DATABASE_URL={url.render_as_string(hide_password=False)}\\n")
+                  print(f"Dedicated staging target verified; client TLS {tls_protocol} and cipher negotiated.")
           finally:
               engine.dispose()
           PY
