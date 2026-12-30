@@ -63,6 +63,8 @@ def observe_repeated_failures(
     window_days: int = 30,
 ) -> tuple[ImprovementFinding, ...]:
     """Report repeated synthetic-evaluation failures; never changes system state."""
+    if len(events) > 10_000:
+        raise ValueError("at most 10000 events may be analyzed per observation")
     if not 1 <= min_samples <= 10_000:
         raise ValueError("min_samples must be between 1 and 10000")
     if not 1 <= min_failures <= min_samples:
