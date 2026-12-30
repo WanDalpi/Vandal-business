@@ -276,7 +276,37 @@
   });
   $("#draft-form").addEventListener("submit", (event) => {
     event.preventDefault();
-    $("#draft-status").textContent = "Preview only: no message was sent and no AI request was made.";
+    const message = $("#customer-message").value.trim();
+    const language = $("#reply-language").value;
+    if (!message) {
+      $("#draft-status").textContent = "Enter a sample customer request first.";
+      $("#draft-result").hidden = true;
+      return;
+    }
+
+    // Deterministic local-only demo: no fetch, storage, external AI, or customer data.
+    const normalized = message.toLocaleLowerCase();
+    const rules = [
+      { category: "Order status", pattern: /order|bestellung|zam[oó]wien|sipari[sş]|замовлен/i },
+      { category: "Invoice request", pattern: /invoice|rechnung|faktur|rachunek|fatura|рахунок/i },
+      { category: "Complaint", pattern: /complaint|beschwerde|reklamac|şikayet|скарг/i },
+      { category: "Appointment", pattern: /appointment|termin|spotkani|randevu|зустріч/i },
+    ];
+    const match = rules.find((rule) => rule.pattern.test(normalized));
+    const category = match ? match.category : "General customer inquiry";
+    const replies = {
+      de: "Vielen Dank für Ihre Nachricht. Wir haben Ihre Anfrage erhalten und prüfen die Details. Sobald uns eine bestätigte Information vorliegt, melden wir uns bei Ihnen. Vielen Dank für Ihre Geduld.",
+      pl: "Dziękujemy za wiadomość. Otrzymaliśmy zapytanie i sprawdzimy szczegóły. Wrócimy z odpowiedzią, gdy tylko będziemy mieć potwierdzone informacje. Dziękujemy za cierpliwość.",
+      en: "Thank you for your message. We have received your request and will review the details. We will get back to you as soon as we have confirmed information. Thank you for your patience.",
+      tr: "Mesajınız için teşekkür ederiz. Talebinizi aldık ve ayrıntıları kontrol edeceğiz. Doğrulanmış bilgiye sahip olduğumuzda size geri döneceğiz. Anlayışınız için teşekkür ederiz.",
+      ar: "شكرًا لرسالتك. لقد استلمنا طلبك وسنراجع التفاصيل. سنرد عليك بمجرد توفر معلومات مؤكدة. شكرًا لصبرك.",
+      uk: "Дякуємо за ваше повідомлення. Ми отримали запит і перевіримо деталі. Ми відповімо, щойно матимемо підтверджену інформацію. Дякуємо за терпіння.",
+    };
+    $("#draft-category").textContent = category;
+    $("#draft-summary").textContent = "A local rule matched the message. No order, invoice, appointment or customer record was looked up.";
+    $("#draft-reply").value = replies[language] || replies.en;
+    $("#draft-result").hidden = false;
+    $("#draft-status").textContent = "Local demo complete. Review the simulated draft before any real workflow is connected.";
   });
 
   async function initialize() {
