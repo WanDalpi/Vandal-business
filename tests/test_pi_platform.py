@@ -378,3 +378,78 @@ def test_pi_local_demo_is_deterministic_multilingual_and_network_free():
     assert "sessionStorage" not in demo_handler
     assert "indexedDB" not in demo_handler
     assert "SIMULATED AI OUTPUT · LOCAL ONLY" in (root / "pi_app" / "index.html").read_text(encoding="utf-8")
+
+
+
+def test_pi_link_intent_cannot_be_used_by_a_different_vandal_user(monkeypatch):
+    from app.db.models import PiIdentityLink, User
+    from app.services.pi_platform import PiVerifiedUser
+
+    async def verified(_token):
+        return PiVerifiedUser(uid="pi-uid-cross-user", username="pioneer")
+
+    monkeypatch.setattr("app.routers.pi_auth.verify_pi_access_token", verified)
+    client, app, engine, factory, get_db, get_current_user = _pi_link_test_client(monkeypatch)
+    try:
+        intent_response = client.post("/api/pi/auth/link-intent")
+        assert intent_response.status_code == 200
+        intent = intent_response.json()["intent"]
+        with factory() as session:
+            other_user = User(issuer="https://issuer.example/", subject="auth0|other-user", status="active")
+            session.add(other_user)
+            session.commit()
+            other_user_id = other_user.id
+
+        app.dependency_overrides[get_current_user] = lambda: _load_test_user(factory, other_user_id)
+        response = client.post(
+            "/api/pi/auth/link",
+            json={"intent": intent, "accessToken": "opaque-pi-token", "confirm": True},
+        )
+        assert response.status_code == 409
+        with factory() as session:
+            row = session.query(PiIdentityLink).one()
+            assert row.pi_uid is None
+            assert row.consumed_at is None
+    finally:
+        app.dependency_overrides.pop(get_db, None)
+        app.dependency_overrides.pop(get_current_user, None)
+        engine.dispose()
+
+
+def _load_test_user(factory, user_id):
+    from app.db.models import User
+    with factory() as session:
+        return session.get(User, user_id)
+
+
+def test_pi_link_rejects_expired_intent(monkeypatch):
+    from app.db.models import PiIdentityLink
+    from app.services.pi_platform import PiVerifiedUser
+
+    async def verified(_token):
+        return PiVerifiedUser(uid="pi-uid-expired-intent", username="pioneer")
+
+    monkeypatch.setattr("app.routers.pi_auth.verify_pi_access_token", verified)
+    client, app, engine, factory, get_db, get_current_user = _pi_link_test_client(monkeypatch)
+    try:
+        intent_response = client.post("/api/pi/auth/link-intent")
+        assert intent_response.status_code == 200
+        intent = intent_response.json()["intent"]
+        with factory() as session:
+            row = session.query(PiIdentityLink).one()
+            row.expires_at = datetime.now(timezone.utc) - timedelta(seconds=1)
+            session.commit()
+
+        response = client.post(
+            "/api/pi/auth/link",
+            json={"intent": intent, "accessToken": "opaque-pi-token", "confirm": True},
+        )
+        assert response.status_code == 409
+        with factory() as session:
+            row = session.query(PiIdentityLink).one()
+            assert row.pi_uid is None
+            assert row.consumed_at is None
+    finally:
+        app.dependency_overrides.pop(get_db, None)
+        app.dependency_overrides.pop(get_current_user, None)
+        engine.dispose()
