@@ -96,7 +96,7 @@ jobs:
                       raise SystemExit("Migration target guard failed: pgvector extension must be enabled by the staging database owner before migrations.")
                   # Pass the exact, verified TLS URL to Alembic in the next step.
                   with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as github_env:
-                      github_env.write(f"MIGRATION_DATABASE_URL={url.render_as_string(hide_password=False)}\\n")
+                      github_env.write(f"MIGRATION_DATABASE_URL={url.render_as_string(hide_password=False)}\n")
                   print(f"Dedicated staging target verified; client TLS {tls_protocol} and cipher negotiated.")
           finally:
               engine.dispose()
