@@ -2,7 +2,7 @@
 
 This is an isolated Pi Network entry point for the VANDAL Business hackathon workstream.
 
-**Current state:** Pi token verification and authenticated VANDAL-to-Pi account-linking backend endpoints are implemented on the isolated hackathon branch. The first OIDC/Pi UI flow is implemented, but the Auth0 callback URL and live Pi Sandbox flow still need owner-side configuration and verification. The AI demo is not complete. This is not a production release.
+**Current state:** Pi token verification, authenticated VANDAL-to-Pi account linking, and privacy-safe success/failure audit events are implemented on the isolated hackathon branch. The first OIDC/Pi UI flow is implemented, but the Auth0 callback URL and live Pi Sandbox flow still need owner-side configuration and verification. The AI employee panel includes a deterministic, browser-only synthetic demo; it is not a live LLM integration. This is not a production release.
 
 ## Run locally
 
@@ -58,8 +58,8 @@ The backend derives the Pi UID only from its verified Pi Platform response. The 
 - The first Auth0 OIDC login and explicit Pi-link confirmation flow is wired into the Pi UI. Live use still requires adding the deployed `/pi-app/` URL to Auth0 Allowed Callback URLs and verifying the flow in Pi Sandbox.
 - A verified or linked Pi identity does **not** create a VANDAL account, app session, company, membership, role, or workspace permission.
 - No company data is accessible from the Pi prototype.
-- Successful Pi linking writes an append-only audit event atomically with the link. Failure-outcome audit records are still pending.
-- The AI draft form is a non-functional preview; it does not call OpenAI or send messages.
+- Successful Pi linking writes an append-only audit event atomically with the link. Rejected linking attempts write minimal, privacy-safe failure audit records on a best-effort basis; they do not store raw tokens, Pi UIDs, or intent values.
+- The AI draft form runs a deterministic local simulation using keyword rules and fixed multilingual templates; it does not call OpenAI, access business records, or send messages.
 - No Pi payment flow is implemented and no real payment can be made.
 - The Pi developer-console app registration and Sandbox URL must be configured by the account owner. Mainnet setup is not part of this prototype.
 - Do not use production customer data or production credentials in this prototype.
