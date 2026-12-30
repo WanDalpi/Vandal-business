@@ -39,7 +39,8 @@
           <label class="company-picker"><span>Unternehmen</span><select id="company-select" aria-label="Unternehmen auswählen"></select></label>
           <nav class="side-nav" aria-label="Hauptnavigation">
             <button class="nav-item active" type="button" data-view="overview"><span>⌂</span> Übersicht</button>
-            <button class="nav-item" type="button" data-view="assistant"><span>✳</span> VANDAL Assistent</button>
+            <button class="nav-item" type="button" data-view="conversation"><span>✳</span> Unterhaltung</button>
+            <button class="nav-item" type="button" data-view="assistant"><span>⌕</span> App-Suche</button>
             <button class="nav-item" type="button" data-view="knowledge"><span>▤</span> Firmenwissen</button>
             <button class="nav-item" type="button" data-view="history"><span>◷</span> Verlauf</button>
             <button class="nav-item" type="button" data-view="integrations"><span>⌘</span> Integrationen</button>
@@ -78,6 +79,20 @@
               <section id="answer-panel" class="answer-panel" hidden aria-live="polite"><div class="answer-head"><h3>Antwort von VANDAL</h3><span class="read-only-pill">INFORMATIONSANTWORT</span></div><p id="answer-text" class="answer-text"></p><div id="source-list" class="source-list"></div><p class="review-note">Bitte wichtige Angaben anhand der Originalquelle prüfen.</p></section>
             </section>
             <div id="employee-note" class="panel notice-panel" hidden><h2>Dein Teamzugang</h2><p>Du kannst den Verbindungsstatus sehen. Das Durchsuchen von Unternehmenspostfächern und Dateien ist zunächst auf Eigentümer und Administratoren beschränkt.</p></div>
+          </section>
+
+          <section class="view-panel" data-panel="conversation" id="conversation-view">
+            <div class="page-heading"><div><div class="eyebrow">GENERAL CONVERSATION</div><h1>Sprich mit VANDAL.</h1><p class="muted">Ein mehrsprachiger digitaler Mitarbeiter für Fragen, Ideen und den Arbeitsalltag.</p></div><span class="secure-chip">KEINE EXTERNEN AKTIONEN</span></div>
+            <section class="panel conversation-panel">
+              <div class="panel-heading"><div><div class="eyebrow">DEIN DIREKTER DRAHT</div><h2>Wobei kann ich helfen?</h2><p class="muted">Normale Gespräche sind getrennt von der Suche in verbundenen Firmen-Apps.</p></div><span class="read-only-pill">GESPRÄCH</span></div>
+              <div id="general-transcript" class="general-transcript" aria-live="polite"><p class="conversation-empty">Schreib VANDAL einfach, was dich beschäftigt. Du kannst Deutsch, Polski, English, Türkçe, العربية oder Українська verwenden.</p></div>
+              <form id="general-conversation-form" class="general-conversation-form">
+                <label class="field-label" for="general-message">Deine Nachricht</label>
+                <textarea id="general-message" rows="3" maxlength="4000" placeholder="Powiedz VANDAL, czego potrzebujesz …" required></textarea>
+                <div class="ask-actions"><span class="muted small">Diese Unterhaltung wird in dieser Sitzung gehalten und noch nicht dauerhaft gespeichert.</span><button id="general-send" class="button button-primary" type="submit">Senden →</button></div>
+              </form>
+              <p id="general-conversation-error" class="error-text" role="alert"></p>
+            </section>
           </section>
 
           <section class="view-panel" data-panel="knowledge">
