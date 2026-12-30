@@ -34,6 +34,7 @@ def public_config():
         "audience": audience,
         "client_id": client_id,
         "auth_configured": bool(issuer and audience and client_id),
+        "pi_live_ai_enabled": os.getenv("PI_APP_LIVE_AI_ENABLED", "false").strip().lower() in {"1", "true"},
     }
 
 
