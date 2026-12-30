@@ -1,6 +1,6 @@
 # Isolated staging provisioning runbook — Frankfurt
 
-Status as of 2026-12-28: the operator workspace UI is merged to `main` (PR #107) and the assistant input limit fix is merged (PR #108). A Render staging service and a Neon staging branch exist, but the service still runs an older commit and no staging acceptance or deployment of the new panel has been completed.
+Status as of 2026-12-28: the operator workspace UI is merged to `main` (PR #107) and the assistant input limit fix is merged (PR #108). The latest observed Render staging deploy is commit `fba97d125bed5d084edbbbe564027c4cb7b083e8`, matching current `main` and including the workspace UI. The public `/app` shell and `/` liveness endpoint responded after a transient instance restart; this does not establish staging acceptance, authenticated-flow readiness, provider connectivity, database/cache security, or tenant isolation.
 
 ## Target architecture
 
@@ -55,7 +55,7 @@ The application uses Redis for shared token revocation and rate limiting and int
 
 ## 3. Render application service
 
-The Blueprint defines `vandal-business-staging` in Frankfurt on Render's Free plan with automatic deploy disabled. The existing service is present, but its latest live deploy is still commit `81c7616`; it has not yet deployed the workspace UI from `main`. Free services are for testing only: they spin down after 15 minutes without inbound traffic, take about a minute to wake, have ephemeral local storage, and may be suspended if they initiate unusually high outbound traffic. They are not suitable for production. See [Render's free-instance limits](https://render.com/docs/free). Do not trigger a deploy until database provenance, runtime credentials, Auth0, Redis, and the staging acceptance gates are verified.
+The Blueprint defines `vandal-business-staging` in Frankfurt on Render's Free plan with automatic deploy disabled. The existing service's latest observed live deploy is commit `fba97d125bed5d084edbbbe564027c4cb7b083e8`, which includes merged workspace UI PRs #107 and #108. Render automatic deployment remains disabled. This confirms the deployed revision only; it does not establish staging acceptance, provider connectivity, authentication, or tenant isolation. Free services are for testing only: they spin down after 15 minutes without inbound traffic, take about a minute to wake, have ephemeral local storage, and may be suspended if they initiate unusually high outbound traffic. They are not suitable for production. See [Render's free-instance limits](https://render.com/docs/free). Do not trigger a deploy until database provenance, runtime credentials, Auth0, Redis, and the staging acceptance gates are verified.
 
 Create a separate OpenAI API project for staging and issue a dedicated API key. Set usage limits/budget alerts before enabling requests; ChatGPT subscriptions do not include API usage. Do not enable paid usage until the owner has reviewed and approved pricing and spending limits.
 
@@ -67,7 +67,7 @@ Enter the following values only through Render's protected environment-variable 
 - `OPENAI_API_KEY`: a dedicated staging-only secret, required for draft generation and knowledge embeddings. Never reuse a production key;
 - `CONVERSATION_RETENTION_DAYS=30` (declared explicitly by the Blueprint).
 
-The `/` health check is liveness only. It does not prove database connectivity, Redis readiness, authentication, or tenant isolation.
+The `/` health check is liveness only. The first external fetch of `/`, `/app` and `/docs` returned HTTP 503 during an instance restart. After Render logs confirmed startup completed, a fresh fetch successfully returned the `/app` workspace page and `/` returned JSON `status: running`, `version: 0.4.0`; `/docs` returned an empty-content extraction, not a confirmed HTTP failure. The transient 503 recovered. This verifies only the public page shell and liveness endpoint, not authenticated UI flows, database connectivity, Redis readiness, authentication, or tenant isolation.
 
 ## 4. Auth0 non-production
 
@@ -92,14 +92,15 @@ A successful CI workflow or HTTP liveness response is not evidence that these li
 
 ## 6. First digital-employee conversation (API-only)
 
-The repository currently provides a FastAPI backend; it does not yet include a customer-facing web chat or operator dashboard. The first live conversation is therefore an API acceptance test through FastAPI Swagger UI at `/docs` on the staging service, using a short-lived non-production access token for a provisioned staging owner and a synthetic company.
+The repository now includes an operator dashboard at `/app` with company knowledge, conversation history, integrations and a read-only connected-app assistant. The first staging acceptance journey should use this UI with a short-lived non-production owner token and synthetic company data. Swagger UI at `/docs` remains available for API diagnostics; neither UI availability nor an HTTP 200 response proves end-to-end acceptance.
 
-1. Open `/docs` and authorize with the staging bearer token. Never paste the token into GitHub, chat, or issue comments.
-2. Call `POST /api/draft-reply` with a synthetic German customer message, `reply_language: "de"`, and `operator_language: "pl"`. Use the company ID returned by the authorized staging company endpoint when required.
-3. Confirm the response includes a German `suggested_reply`, Polish `understanding` and `operator_note`, any `missing_information` and `risk_flags`, and `requires_human_approval: true` with `sent: false`.
-4. Verify the decision/audit record and company isolation with a second synthetic tenant. Do not send the draft to a real customer.
+1. Open `/app` and sign in through the dedicated non-production Auth0 SPA. Never paste access tokens or credentials into GitHub, chat, or issue comments.
+2. Select a synthetic staging company and verify company knowledge, conversation history and connected-app cards are scoped to that company.
+3. Run a read-only connected-app query using synthetic test data; confirm the assistant retrieves authorized data before answering and cannot perform write actions.
+4. Generate a synthetic customer-reply draft and confirm the human-approval boundary (`requires_human_approval: true`, `sent: false`).
+5. Verify the decision/audit record and company isolation with a second synthetic tenant. Do not send the draft to a real customer.
 
-A successful Swagger request proves the first API conversation only. A polished operator dashboard and customer-facing chat UI are a separate product milestone and must be designed and security-reviewed before being exposed.
+A successful UI journey proves only the tested staging path. It does not replace separate TLS, role-boundary, retention, backup/restore, outage and monitoring evidence. Customer-facing autonomous actions remain out of scope.
 
 ## Cost and lifecycle
 

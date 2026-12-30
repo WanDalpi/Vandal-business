@@ -69,7 +69,6 @@ APP_ENV=staging BOOTSTRAP_DATABASE_URL='postgresql+psycopg://vandal_bootstrap:..
 
 Do not expose `MIGRATION_DATABASE_URL`, `BOOTSTRAP_DATABASE_URL`, or `OPERATOR_DATABASE_URL` to the running API. Run account lifecycle operations with `APP_ENV=staging` or `APP_ENV=production` and a separate `OPERATOR_DATABASE_URL`. See [database setup](app/db/README.md) and [transport security](docs/TRANSPORT_SECURITY.md).
 
-
 For trusted account lifecycle operations, use a separate operator credential
 only for the CLI (never the API process):
 
@@ -135,35 +134,30 @@ GitHub Actions uses disposable PostgreSQL 16 and Redis 7 services. The PostgreSQ
 
 CI does not prove a real identity-provider tenant, hosted TLS handshake, provider backup/restore, production monitoring, or a full end-to-end staging deployment.
 
-## Remaining release gates
-
-- Run live two-company isolation tests against the selected staging provider and its actual restricted database role.
-- Verify a real IdP sandbox token, JWKS rotation, login/logout, refresh-token behavior and provider-side session revocation.
-- Verify PostgreSQL and Redis certificate/hostname validation and negotiated TLS on live staging connections.
-- Exercise Redis/PostgreSQL outages, concurrent access, backup restore and migration recovery.
-- Confirm retention/deletion policy, monitoring, alerting, secret rotation and operational runbooks.
-
-VANDAL is not currently post-quantum secure. See [PQC readiness](docs/POST_QUANTUM_READINESS.md). A staging stack has been provisioned outside the repository, but its latest live PostgreSQL/Redis validation and full application deployment are still release gates. Production readiness is not claimed.
-
-## Review and deployment boundary
-
-The current security work is being validated in stacked Draft pull requests. A
-green CI run validates the repository changes, not a deployed service. No
-production database, hosted Redis, paid resource, or Staging/Production
-deployment is created automatically. The selected providers, real TLS
-handshakes, Redis persistence/no-eviction behavior, backup restoration, IdP
-session revocation, monitoring, and operational runbooks remain explicit
-release gates.
-
-
-## Company knowledge (first increment)
+## Product foundation and web app
 
 The company knowledge foundation uses PostgreSQL with pgvector. Authenticated owners/admins can manage company knowledge documents and versions, including supported text/PDF/DOCX uploads; active company members can retrieve relevant chunks within their authorized company. Documents, files and chunks are tenant-scoped with forced PostgreSQL RLS. Retrieved chunks are supplied to draft generation as untrusted reference material and returned with source metadata for operator review. OCR, URL crawling and general internet search remain out of scope. See [knowledge architecture](docs/KNOWLEDGE_BASE.md).
 
-## VANDAL web app
+The same-origin dashboard is served at `/app`. It includes Auth0 SPA sign-in, a company selector, Google Workspace and Microsoft 365 connection cards, and a read-only “Ask VANDAL” panel for company owners/admins. The connected-app agent uses a bounded Responses API tool loop and a policy-enforced read-only broker; it must retrieve connected-app data before answering. Connected messages, files and tool results are untrusted input. Write actions and automatic message sending are out of scope.
 
-The same-origin dashboard is served at `/app`. It includes Auth0 SPA sign-in, a company selector, Google Workspace and Microsoft 365 connection cards, and a read-only “Ask VANDAL” panel for company owners/admins.
+Before using the browser UI, configure a dedicated Auth0 Single Page Application and set `VANDAL_PUBLIC_CLIENT_ID`. Add that public Client ID to `OIDC_ALLOWED_CLIENT_IDS`; never expose a client secret to the browser. See [VANDAL web app setup](docs/VANDAL_WEB_APP_SETUP.md), [tool broker safety](docs/VANDAL_TOOL_BROKER.md) and [Responses orchestration](docs/VANDAL_RESPONSES_ORCHESTRATION.md).
 
-Before using the browser UI, configure a dedicated Auth0 Single Page Application and set `VANDAL_PUBLIC_CLIENT_ID`. Add that public Client ID to `OIDC_ALLOWED_CLIENT_IDS`; never expose a client secret to the browser. See [VANDAL web app setup](docs/VANDAL_WEB_APP_SETUP.md).
+The latest observed Render deploy matches current `main` (`fba97d125bed5d084edbbbe564027c4cb7b083e8`), and the public `/app` shell and `/` liveness endpoint responded after a transient instance restart. This does not establish staging acceptance. Live Auth0 SPA and Google/Microsoft provider credentials still require end-to-end staging validation.
 
-The web UI is in the repository and a staging Render service exists, but the service may lag behind the current main branch. Live Auth0 SPA and Google/Microsoft provider credentials still require end-to-end staging validation.
+## Current project and release status
+
+**Status snapshot: 2026-12-28.** The authoritative checklist, known blockers and next steps are maintained in [docs/PROJECT_STATUS.md](docs/PROJECT_STATUS.md).
+
+- Current `main` and latest observed Render deploy: `fba97d125bed5d084edbbbe564027c4cb7b083e8`.
+- Recent merged work includes security/documentation and dependency changes (#102, #103, #104, #69), the operator workspace UI (#107), and the assistant input-limit fix (#108).
+- On the current main commit, the tests and CodeQL workflows completed successfully. The Auth0 bridge-container workflow last passed on the preceding main commit; this is repository CI evidence only.
+- Dependabot PRs #72, #74, #75, #76 and #77 have passing tests/CodeQL on their current heads, but their base is the preceding main commit and they need refreshing against the latest main before merge.
+- Staging resources exist: Neon PostgreSQL staging branch, Upstash Redis staging database and a Render Free Frankfurt service. Render automatic deployment remains disabled; the latest observed live deploy is the current main commit, which includes the workspace UI. Its root health endpoint is only a liveness check.
+- Latest live verification of PostgreSQL/Redis TLS, role boundaries, Auth0 provider flows, retention worker, restore, monitoring and the full UI journey is not complete. The staging retention workflow still needs its dedicated GitHub Environment secret and a successful manual/scheduled run.
+- No production deployment is approved or claimed. No paid resources or spend are authorized by this documentation change.
+
+A green CI run validates repository changes, not a deployed service. Production readiness is not claimed. See [staging provisioning and acceptance gates](docs/STAGING_PROVISIONING.md) and [scheduled retention](docs/SCHEDULED_RETENTION.md).
+
+## Review and deployment boundary
+
+Do not deploy merely because CI is green. Keep Render automatic deployment disabled. A staging release requires reviewed code, fresh green checks, explicit verification of the deployed commit, live TLS and least-privilege checks, real non-production identity-provider validation, retention execution, backup/restore evidence and the end-to-end synthetic-tenant journey. Production requires a separate readiness decision after staging acceptance.
