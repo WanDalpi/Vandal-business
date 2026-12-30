@@ -12,7 +12,7 @@ from cryptography.hazmat.primitives.asymmetric import rsa
 from sqlalchemy import create_engine, delete, select
 from sqlalchemy.orm import Session
 
-from app.db.models import AuditEvent, BusinessMemoryFact, Company, ConversationMessage, ConversationSummary, ConversationThread, DecisionRun, Membership, User
+from app.db.models import AuditEvent, BusinessMemoryFact, Company, ConversationMessage, ConversationSummary, ConversationThread, DecisionRun, Membership, PiIdentityLink, PiIdentityLinkAuditEvent, User
 from app.main import app
 from app.security import oidc
 from app.security.rate_limit import close_rate_limit_client
@@ -121,6 +121,12 @@ def two_tenants(monkeypatch):
     }
 
     with Session(admin_engine) as db:
+        db.execute(delete(PiIdentityLinkAuditEvent).where(
+            PiIdentityLinkAuditEvent.user_id.in_([user_a_id, user_b_id])
+        ))
+        db.execute(delete(PiIdentityLink).where(
+            PiIdentityLink.user_id.in_([user_a_id, user_b_id])
+        ))
         db.execute(delete(DecisionRun).where(
             DecisionRun.company_id.in_([company_a_id, company_b_id])
         ))
@@ -643,4 +649,73 @@ def test_retention_purge_bounds_expired_manual_facts_and_summaries(two_tenants):
             db.execute(delete(ConversationThread).where(ConversationThread.id.in_(thread_ids)))
             db.execute(delete(AuditEvent).where(AuditEvent.company_id == two_tenants["company_a"]))
             db.commit()
+        admin_engine.dispose()
+
+
+
+def test_pi_identity_link_is_single_winner_under_concurrent_postgres_requests(two_tenants, monkeypatch):
+    from app.services.pi_platform import PiVerifiedUser
+
+    arrivals = 0
+    both_verified = asyncio.Event()
+
+    async def verified(_token):
+        nonlocal arrivals
+        arrivals += 1
+        if arrivals == 2:
+            both_verified.set()
+        await asyncio.wait_for(both_verified.wait(), timeout=5)
+        return PiVerifiedUser(uid="pi-concurrent-single-winner", username="sandbox-user")
+
+    monkeypatch.setattr("app.routers.pi_auth.verify_pi_access_token", verified)
+
+    async def run():
+        intent_response = await send(
+            "POST",
+            "/api/pi/auth/link-intent",
+            two_tenants["token_a"],
+        )
+        assert intent_response.status_code == 200, intent_response.text
+        intent = intent_response.json()["intent"]
+        payload = {
+            "intent": intent,
+            "accessToken": "synthetic-pi-sandbox-token",
+            "confirm": True,
+        }
+        first, second = await asyncio.gather(
+            send("POST", "/api/pi/auth/link", two_tenants["token_a"], json=payload),
+            send("POST", "/api/pi/auth/link", two_tenants["token_a"], json=payload),
+        )
+        assert sorted([first.status_code, second.status_code]) == [200, 409]
+
+        status_response = await send(
+            "GET",
+            "/api/pi/auth/link-status",
+            two_tenants["token_a"],
+        )
+        assert status_response.status_code == 200
+        assert status_response.json()["linked"] is True
+        assert status_response.json()["workspace_access"] is False
+
+    asyncio.run(run())
+
+    admin_engine = create_engine(PG_ADMIN_URL)
+    try:
+        with Session(admin_engine) as db:
+            links = db.scalars(
+                select(PiIdentityLink).where(
+                    PiIdentityLink.user_id == two_tenants["user_a"]
+                )
+            ).all()
+            events = db.scalars(
+                select(PiIdentityLinkAuditEvent).where(
+                    PiIdentityLinkAuditEvent.user_id == two_tenants["user_a"]
+                )
+            ).all()
+            assert len(links) == 1
+            assert links[0].pi_uid == "pi-concurrent-single-winner"
+            assert links[0].consumed_at is not None
+            assert sum(event.event_type == "pi.identity.linked" for event in events) == 1
+            assert sum(event.event_type == "pi.identity.link_failed" for event in events) == 1
+    finally:
         admin_engine.dispose()
