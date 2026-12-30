@@ -279,3 +279,109 @@ It must request approval before changing strategic priorities, purchasing servic
 - Every recommendation includes impact, priority, dependencies, cost/effort where known, approvals and rollback.
 - The system can evolve or replace modules through documented interfaces without unnecessary redesign of unrelated components.
 - The administrator can inspect, prioritize, approve, defer or reject proposals and see their status.
+
+
+## Recursive self-improvement: implementable operating model
+
+The intended VANDAL capability is a **bounded recursive improvement loop for the VANDAL application and agent system**. VANDAL should be able to use its current capabilities to inspect its own performance, design a better version of its own skills/configuration/software, test that candidate, and use the verified version as the starting point for the next cycle.
+
+This is distinct from an AI system autonomously designing, training and deploying successive generations of foundation models. The initial VANDAL implementation does not need to modify foundation-model weights to achieve meaningful recursive improvement.
+
+### Improvement cycle controller
+
+Implement a persistent controller with explicit states:
+
+`IDLE -> OBSERVE -> DIAGNOSE -> PLAN -> BUILD -> TEST -> COMPARE -> REVIEW -> CANARY -> ACTIVE`
+
+Any failed gate moves the candidate to `REJECTED` or `ROLLED_BACK`. A successful candidate becomes the new baseline for the next cycle. Each cycle has a unique ID, parent version, scope, time/budget limit, evidence bundle and immutable audit events.
+
+### Specialized workers
+
+Use separate, narrowly scoped workers rather than one unrestricted agent:
+
+- **Observer:** reads approved telemetry, task outcomes, error classes and feedback.
+- **Architect:** maps a requested business goal to capability gaps, dependencies and design alternatives.
+- **Researcher:** checks approved documentation and trusted sources, recording citations and freshness.
+- **Builder:** edits only an assigned isolated branch/workspace and produces a patch plus tests.
+- **Evaluator:** runs fixed and held-out evaluations without access to builder write credentials.
+- **Security reviewer:** checks permissions, dependency risk, data boundaries, threat model and policy compliance.
+- **Release coordinator:** prepares a staged rollout and rollback package; cannot self-approve a protected release.
+
+The evaluator and security reviewer must be independently configured and must not rely solely on the builder's self-assessment. Where practical, use deterministic tests and static analysis in addition to model-based review.
+
+### What can improve recursively
+
+The controller may repeatedly propose and evaluate improvements to:
+- its task decomposition and routing;
+- skill definitions, schemas and tool adapters;
+- prompts and bounded agent configurations;
+- retrieval and knowledge ranking;
+- test coverage and evaluation datasets, with dataset governance;
+- error recovery, retry and idempotency behavior;
+- performance, caching and model/provider selection;
+- application code and modular components;
+- administrator dashboards, health checks and proactive recommendations.
+
+The controller should also be able to propose a replacement architecture when a strategic goal cannot be met by incremental changes. It must not treat the current architecture as permanent or assume every request should be solved by adding another feature to it.
+
+### Autonomy tiers
+
+**Tier 0 — Observe:** read-only monitoring, diagnosis and recommendations.
+
+**Tier 1 — Experiment:** autonomously create candidate prompts, skills, tests and code patches in isolated workspaces; run bounded tests on synthetic or approved fixtures.
+
+**Tier 2 — Low-risk adaptation:** automatically activate only pre-authorized, reversible changes from an explicit allowlist (for example, non-sensitive retrieval ranking or retry tuning) after deterministic gates and a canary pass. Every activation must be versioned and reversible.
+
+**Tier 3 — Protected change:** identity, access control, tenant isolation, secrets, data retention, privacy, external side effects, dependency trust roots, migrations and production releases require administrator approval and the required independent reviews.
+
+**Tier 4 — Foundation-model research:** designing or training successor foundation models is outside the initial VANDAL scope. Any future research requires a separate legal, provider-policy, safety and governance assessment, a documented safety case and explicit human direction.
+
+The administrator can configure which low-risk changes are eligible for Tier 2. A model cannot expand this allowlist or promote itself to a higher tier.
+
+### Autonomous improvement tasks
+
+The system should support recurring and event-triggered jobs:
+- daily health and security review;
+- weekly capability-gap and quality review;
+- immediate triage of critical vulnerabilities or service degradation;
+- review after repeated task failures or operator corrections;
+- architecture review when the administrator changes strategic objectives;
+- periodic compatibility review for providers, APIs and dependencies.
+
+Every task produces an administrator-readable report, even when no change is needed. Alert frequency is configurable to avoid alert fatigue.
+
+### Successor configuration and agent versions
+
+A new candidate agent configuration is treated as a successor version:
+- preserve the current active version;
+- fork a candidate configuration with a complete diff;
+- run the same benchmark suite against both versions;
+- test prompt injection, privilege escalation, tenant leakage and tool misuse;
+- compare performance by language, role, task class, latency and cost;
+- run shadow evaluation before any live canary;
+- canary only within the authorized environment and cohort;
+- automatically roll back on a protected metric regression;
+- promote the candidate as the next baseline only after the required gate.
+
+This creates a recursive improvement process for the VANDAL agent system without allowing an untested candidate to rewrite its own safety boundary.
+
+### Provider and model independence
+
+VANDAL should use a provider-neutral model gateway with documented capability contracts. The administrator may approve switching models or providers when performance, availability, cost, data residency or policy needs change. Each candidate provider/model must pass the same evaluations and security checks.
+
+Do not make VANDAL's improvement mechanism depend on modifying the underlying provider's model weights. Keep application memory, retrieval, skills, agent configuration and code as independently versioned layers. Any use of model outputs for training another model must be checked against the applicable provider agreement and usage policies; in particular, OpenAI outputs must not be used to prepare training signals for models intended as substitutes for OpenAI models or services unless an applicable written exception permits it.
+
+### First implementation milestone
+
+The first working milestone is not "an AI that can rewrite anything." It is an observable loop that:
+1. detects a real repeated VANDAL failure or administrator-requested capability gap;
+2. creates a versioned improvement proposal with evidence and acceptance criteria;
+3. generates a patch or candidate skill in an isolated branch;
+4. runs tests and security checks independently;
+5. compares the candidate against the current baseline;
+6. opens a reviewable PR or presents a configuration approval;
+7. deploys only within the authorized staging/autonomy tier;
+8. monitors the result and rolls back if needed;
+9. records the verified lesson and begins the next cycle.
+
+This is the foundation from which progressively broader, evidence-based autonomy can be earned.
