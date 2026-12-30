@@ -68,9 +68,13 @@ jobs:
                   # pg_stat_ssl is not authoritative for the client socket.
                   # Inspect libpq/psycopg's negotiated TLS session instead.
                   driver_connection = connection.connection.driver_connection
-                  ssl_in_use = driver_connection.info.ssl_in_use
-                  tls_protocol = driver_connection.info.ssl_attribute("protocol")
-                  tls_cipher = driver_connection.info.ssl_attribute("cipher")
+                  # Psycopg exposes libpq TLS details on the underlying PGconn.
+                  pgconn = driver_connection.pgconn
+                  ssl_in_use = pgconn.ssl_in_use()
+                  protocol_bytes = pgconn.ssl_attribute(b"protocol")
+                  cipher_bytes = pgconn.ssl_attribute(b"cipher")
+                  tls_protocol = protocol_bytes.decode("ascii") if protocol_bytes else None
+                  tls_cipher = cipher_bytes.decode("ascii") if cipher_bytes else None
                   if ssl_in_use is not True or tls_protocol not in {"TLSv1.2", "TLSv1.3"}:
                       raise SystemExit("Migration target guard failed: client-side authenticated TLS is not active.")
                   if not tls_cipher:
