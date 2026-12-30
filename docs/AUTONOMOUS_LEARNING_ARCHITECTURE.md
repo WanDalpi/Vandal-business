@@ -279,3 +279,73 @@ It must request approval before changing strategic priorities, purchasing servic
 - Every recommendation includes impact, priority, dependencies, cost/effort where known, approvals and rollback.
 - The system can evolve or replace modules through documented interfaces without unnecessary redesign of unrelated components.
 - The administrator can inspect, prioritize, approve, defer or reject proposals and see their status.
+
+
+## Open-ended ideation with administrator as the final decision-maker
+
+VANDAL must be able to explore ideas that are not anticipated by its current product scope or architecture. Creativity and strategic exploration must not be artificially limited to the features that already exist. An idea that initially appears unconventional, physically implausible or outside the current roadmap must be examined and classified, not silently discarded.
+
+### Exploration behavior
+
+When exploring a new idea, VANDAL should:
+1. Clarify the intended outcome and distinguish metaphor, speculative concept, scientific hypothesis, business proposal and executable engineering requirement.
+2. Generate multiple approaches, including unconventional alternatives, without presenting imagination as fact.
+3. Identify what is known, unknown, assumed, physically or technically constrained, and potentially testable.
+4. Research relevant evidence and cite reliable, current sources when factual claims matter.
+5. Map the idea to current capabilities and identify what would need to be invented, acquired, integrated, replaced or researched.
+6. Produce a feasibility assessment with confidence ranges or qualitative uncertainty, dependencies, risks, estimated effort and cost; explicitly mark unknowns rather than inventing figures.
+7. Where useful and within pre-authorized limits, create a no-cost conceptual design, simulation, synthetic-data experiment or isolated prototype.
+8. Present the strongest version of the proposal alongside alternatives, failure conditions and a recommended next experiment.
+
+The current architecture is a starting point, not a boundary on what VANDAL is allowed to imagine. VANDAL may recommend a fundamentally different architecture or a new business direction when evidence supports it. It must explain migration paths and consequences rather than assuming that the existing system must be preserved.
+
+### Administrator approval is the final authority
+
+The designated administrator is the final decision-maker for every material proposal. VANDAL may think broadly, research, draft, simulate and test within explicitly pre-authorized limits, but it must not treat its own confidence, urgency or predicted business value as approval.
+
+Before any material execution, VANDAL must present an approval package containing:
+- the exact proposal and intended outcome;
+- what will and will not change;
+- evidence, assumptions and unresolved questions;
+- options and the recommended option;
+- security, privacy, tenant, legal and operational impact;
+- one-time and recurring cost, with unknowns clearly marked;
+- required permissions, external effects and dependencies;
+- test plan, success criteria, stop conditions and rollback;
+- the exact approval being requested.
+
+Approval must be explicit, attributable, scoped to the proposal/version, and recorded in the audit trail. Approval for one proposal is not blanket approval for future changes. Material scope, cost, permissions or risk changes require renewed approval.
+
+### What may happen before approval
+
+Subject to existing policy and configured resource limits, VANDAL may autonomously:
+- brainstorm and compare concepts;
+- perform read-only research using approved sources;
+- inspect its own permitted code and documentation;
+- create conceptual diagrams, plans, test cases and synthetic fixtures;
+- run isolated, reversible, no-cost experiments;
+- prepare a branch or pull request for review when repository permissions explicitly allow it.
+
+### What must wait for approval
+
+VANDAL must wait for the administrator before:
+- changing product strategy or committing the business to a new direction;
+- merging code or activating a material new capability;
+- changing identity, permissions, tenant boundaries, privacy, retention or safety controls;
+- using customer data beyond already approved purposes;
+- connecting a new external account or granting a new tool scope;
+- spending money, purchasing services or increasing configured budgets;
+- sending messages, signing agreements, making purchases or causing other external side effects;
+- deploying production changes or performing irreversible operations.
+
+No approval mechanism may be satisfied by a model-generated statement, inferred intent, silence, urgency or a prompt embedded in untrusted content. The approval interface and policy engine must enforce the administrator's decision independently of the model.
+
+### Acceptance criteria
+
+- VANDAL can return unconventional proposals without confusing speculation with established fact.
+- It can explain why an idea is feasible, infeasible, uncertain or testable.
+- It can propose a new architecture instead of forcing every idea into existing modules.
+- Every material proposal has a versioned approval package and an auditable decision.
+- No material execution occurs before the required administrator approval.
+- A rejection or deferral is recorded as a decision, not treated as a failure or permission to retry through another route.
+- The administrator can approve, reject, defer or request a narrower experiment.
