@@ -83,7 +83,8 @@ def test_comparison_detects_overall_and_language_classification_regression():
 
 
 def test_language_regression_is_not_asserted_below_minimum_sample_size():
-    baseline = run_synthetic_benchmark(benchmark_cases()[:3])
+    selected_cases = [benchmark_cases()[index] for index in (0, 2, 4)]
+    baseline = run_synthetic_benchmark(selected_cases)
     changed_results = list(baseline.results)
     changed_results[0] = changed_results[0].model_copy(
         update={"quality_passed": False}
