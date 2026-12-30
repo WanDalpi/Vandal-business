@@ -59,7 +59,8 @@ The backend derives the Pi UID only from its verified Pi Platform response. The 
 - A verified or linked Pi identity does **not** create a VANDAL account, app session, company, membership, role, or workspace permission.
 - No company data is accessible from the Pi prototype.
 - Successful Pi linking writes an append-only audit event atomically with the link. Rejected linking attempts write minimal, privacy-safe failure audit records on a best-effort basis; they do not store raw tokens, Pi UIDs, or intent values.
-- The AI draft form runs a deterministic local simulation using keyword rules and fixed multilingual templates; it does not call OpenAI, access business records, or send messages.
+- The AI draft form always includes a deterministic local simulation using keyword rules and fixed multilingual templates; it does not call OpenAI, access business records, or send messages.
+- An optional live AI draft path is available only when the operator explicitly sets `PI_APP_LIVE_AI_ENABLED=true` in the non-production environment. It uses the existing `/api/draft-reply` endpoint, requires an active company membership, and relies on the existing tenant authorization, company knowledge, memory, decision review, audit, and conversation-retention controls. The button makes no request while the flag is false. A live request can incur provider charges, so keep the flag false until the owner separately approves usage and spending limits. Live drafts remain unsent and require human review.
 - No Pi payment flow is implemented and no real payment can be made.
 - The Pi developer-console app registration and Sandbox URL must be configured by the account owner. Mainnet setup is not part of this prototype.
 - Do not use production customer data or production credentials in this prototype.
