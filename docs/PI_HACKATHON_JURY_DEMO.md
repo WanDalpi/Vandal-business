@@ -43,7 +43,7 @@ Say when live mode is disabled:
 
 Say when live mode has been separately approved and verified:
 
-> VANDAL prepares a real multilingual draft using the selected company’s authorized profile, approved knowledge and memory. Existing tenant permissions, quality review, audit and retention controls apply. The draft is saved for operator review; it is not sent automatically.
+> VANDAL prepares a real multilingual draft using the selected company’s authorized profile, approved knowledge and memory. Existing tenant permissions, quality review, audit and retention controls apply. The preview displays returned approved knowledge-source excerpts and quality-review issues or warnings. The draft is saved for operator review; it is not sent automatically.
 
 ### 2:10–2:45 — Trust and operator control
 
