@@ -9,7 +9,6 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException
 from openai import OpenAI
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app.agent.conversation import (
@@ -85,16 +84,6 @@ def general_conversation(
     api_key = os.getenv("OPENAI_API_KEY", "").strip()
     if not api_key:
         raise HTTPException(status_code=503, detail="AI provider is not configured.")
-
-    # Release the authenticated DB transaction before making the external model call.
-    try:
-        db.commit()
-    except SQLAlchemyError:
-        db.rollback()
-        raise HTTPException(
-            status_code=503,
-            detail="VANDAL could not safely start the conversation.",
-        ) from None
 
     try:
         answer = generate_general_reply(
