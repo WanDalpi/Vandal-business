@@ -51,6 +51,15 @@ def test_client_keys_hash_ip_and_separate_scopes():
     assert "198.51.100.10" not in invitation_key
     assert invitation_key != api_key
 
+def test_client_key_ignores_untrusted_forwarded_for_header():
+    direct = make_request(host="203.0.113.10")
+    spoofed = make_request(host="203.0.113.10")
+    spoofed.scope["headers"] = [(b"x-forwarded-for", b"198.51.100.77")]
+
+    assert rate_limit._client_key(direct, "pi_verify") == rate_limit._client_key(
+        spoofed, "pi_verify"
+    )
+
 
 def test_distributed_counter_allows_limit_then_returns_429(monkeypatch):
     fake = FakeRedis()
