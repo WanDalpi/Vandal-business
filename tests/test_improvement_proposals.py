@@ -1,6 +1,7 @@
 from uuid import uuid4
 
 import pytest
+from pydantic import ValidationError
 
 from app.services.improvement_observer import ImprovementFinding
 from app.services.improvement_proposals import build_improvement_proposals
@@ -65,3 +66,15 @@ def test_proposal_limit_and_input_bounds_are_enforced():
 
 def test_empty_findings_produce_no_proposals():
     assert build_improvement_proposals([]) == ()
+
+
+def test_rejects_inconsistent_failure_rate_and_duplicate_evidence():
+    source = finding().model_copy(update={"failure_rate": 0.9})
+    with pytest.raises(ValidationError, match="failure_rate"):
+        build_improvement_proposals([source])
+
+    source = finding()
+    duplicate_ids = (source.evidence_event_ids[0],) * source.failure_count
+    source = source.model_copy(update={"evidence_event_ids": duplicate_ids})
+    with pytest.raises(ValidationError, match="unique"):
+        build_improvement_proposals([source])
