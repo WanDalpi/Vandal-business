@@ -536,3 +536,31 @@ def test_pi_ui_reconciles_ambiguous_link_response_without_logging_payment_ids():
     assert 'linkStatus?.linked === true' in app_js
     assert 'payment?.identifier' not in app_js
     assert 'console.warn("Incomplete Pi payment' not in app_js
+
+
+def test_pi_live_ai_feature_flag_is_disabled_by_default_and_explicitly_opt_in(monkeypatch):
+    from app.routers.profile import public_config
+
+    monkeypatch.delenv("PI_APP_LIVE_AI_ENABLED", raising=False)
+    assert public_config()["pi_live_ai_enabled"] is False
+    monkeypatch.setenv("PI_APP_LIVE_AI_ENABLED", "true")
+    assert public_config()["pi_live_ai_enabled"] is True
+    monkeypatch.setenv("PI_APP_LIVE_AI_ENABLED", "1")
+    assert public_config()["pi_live_ai_enabled"] is True
+    monkeypatch.setenv("PI_APP_LIVE_AI_ENABLED", "yes")
+    assert public_config()["pi_live_ai_enabled"] is False
+
+
+def test_pi_ui_live_ai_requires_operator_flag_and_company_selection():
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[1]
+    app_js = (root / "pi_app" / "app.js").read_text(encoding="utf-8")
+    html = (root / "pi_app" / "index.html").read_text(encoding="utf-8")
+    assert "state.piLiveAiEnabled = state.config.pi_live_ai_enabled === true" in app_js
+    assert "if (!state.piLiveAiEnabled || !companySelect.value || !state.auth) return" in app_js
+    assert 'vandalApi("/api/me/companies", token)' in app_js
+    assert 'vandalApi("/api/draft-reply", token' in app_js
+    assert "PI_APP_LIVE_AI_ENABLED" in html
+    assert 'id="company-select"' in html
+    assert 'id="live-draft-submit"' in html
