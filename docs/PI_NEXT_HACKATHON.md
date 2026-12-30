@@ -39,7 +39,8 @@ The Pi app is a separate entry point and identity boundary. It must not reuse th
 - [x] Add server-side Pi access-token verification against the fixed Pi Platform `/v2/me` endpoint; reject invalid tokens and fail closed on upstream errors.
 - [x] Connect the Pi app login to the verification endpoint; client-supplied UID/username is not trusted and the access token is not persisted.
 - [ ] Add a secure app-session exchange and explicit account/company linking. Verified Pi identity alone grants no workspace or tenant access.
-- [ ] Connect one real VANDAL draft workflow under existing tenant authorization.
+- [x] Wire the Pi UI to the existing company-scoped `/api/draft-reply` workflow, including authenticated company selection, behind the default-off `PI_APP_LIVE_AI_ENABLED` operator flag.
+- [ ] Owner approves provider spend, enables the flag only in isolated non-production, and completes a live end-to-end draft verification using synthetic company data.
 - [ ] Add server-authoritative Pi payment lifecycle (create, approve, complete, cancel, incomplete-payment recovery).
 - [x] Add unit tests for valid, invalid, oversized, malformed and upstream-failure Pi tokens, plus route checks proving identity verification does not grant workspace access.
 - [ ] Add tests for account linking, tenant isolation, payment idempotency and human approval.
