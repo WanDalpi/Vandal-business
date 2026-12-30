@@ -197,3 +197,25 @@ def test_general_conversation_context_rejects_untrusted_roles(
 
     assert response.status_code == 422
     assert responses.calls == []
+
+
+def test_employee_can_use_general_conversation_without_connected_app_access(
+    general_conversation_client, monkeypatch
+):
+    client, company_id, _user_id, factory = general_conversation_client
+    with factory() as db:
+        membership = db.query(Membership).filter_by(company_id=company_id).one()
+        membership.role = "employee"
+        db.commit()
+
+    responses = FakeResponses(answer="Cześć, w czym pomóc?")
+    FakeOpenAI.responses = responses
+    monkeypatch.setattr(conversation_api, "OpenAI", FakeOpenAI)
+
+    response = client.post(
+        f"/api/companies/{company_id}/agent/conversation",
+        json={"message": "Cześć!"},
+    )
+
+    assert response.status_code == 200
+    assert response.json()["answer"] == "Cześć, w czym pomóc?"
