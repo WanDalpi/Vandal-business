@@ -247,15 +247,17 @@ def test_neon_identity_rejects_malformed_expected_ids():
     ],
 )
 def test_staging_resource_identity_rejects_unpinned_hosts(
-    database_url, migration_url, redis_url, expected_db, expected_redis
+    database_url, migration_url, redis_url, expected_db, expected_redis, monkeypatch
 ):
+    monkeypatch.setenv("APP_ENV", "staging")
     with pytest.raises(ValueError, match="does not match"):
         validation.verify_staging_resource_identity(
             database_url, migration_url, redis_url, expected_db, expected_redis
         )
 
 
-def test_staging_resource_identity_accepts_exact_pinned_hosts():
+def test_staging_resource_identity_accepts_exact_pinned_hosts(monkeypatch):
+    monkeypatch.setenv("APP_ENV", "staging")
     assert validation.verify_staging_resource_identity(
         "postgresql+psycopg://user:secret@DB.example.test./app?sslmode=verify-full",
         "postgresql+psycopg://migrator:secret@db.example.test/app?sslmode=verify-full",
@@ -265,7 +267,8 @@ def test_staging_resource_identity_accepts_exact_pinned_hosts():
     ) is None
 
 
-def test_staging_resource_identity_rejects_url_in_host_pin():
+def test_staging_resource_identity_rejects_url_in_host_pin(monkeypatch):
+    monkeypatch.setenv("APP_ENV", "staging")
     with pytest.raises(ValueError, match="hostnames only"):
         validation.verify_staging_resource_identity(
             "postgresql+psycopg://user:secret@db.example.test/app?sslmode=verify-full",
