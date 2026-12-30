@@ -81,7 +81,12 @@
                   <label>Reply language<select id="reply-language"><option value="de">German</option><option value="pl">Polish</option><option value="en">English</option><option value="tr">Turkish</option><option value="ar">Arabic</option><option value="uk">Ukrainian</option></select></label>
                 </div>
                 <div class="form-actions"><span>Local simulation · no network request or AI API call.</span><button class="button primary" id="draft-submit" type="submit">Run local demo</button></div>
-                <p id="draft-status" class="status-note" role="status">Synthetic example loaded. Run the local demo to see a simulated decision and reply.</p><section id="draft-result" class="card" hidden aria-live="polite"><div class="eyebrow">SIMULATED AI OUTPUT · LOCAL ONLY</div><h3 id="draft-category">Request classification</h3><p id="draft-summary"></p><label for="draft-reply">Suggested reply · human review required</label><textarea id="draft-reply" rows="5" readonly></textarea><p class="status-note">This is a deterministic demo template, not an AI-generated answer. Nothing was sent or saved.</p></section>
+                <div class="form-grid live-ai-controls">
+                  <label for="company-select">Business workspace<select id="company-select" disabled><option value="">Loading your companies…</option></select></label>
+                  <button class="button secondary" id="live-draft-submit" type="button" disabled>Generate live AI draft</button>
+                </div>
+                <p id="live-draft-status" class="status-note" role="status">Live AI generation is disabled until the operator explicitly enables PI_APP_LIVE_AI_ENABLED.</p>
+                <p id="draft-status" class="status-note" role="status">Synthetic example loaded. Run the local demo to see a simulated decision and reply.</p><section id="draft-result" class="card" hidden aria-live="polite"><div id="draft-result-label" class="eyebrow">SIMULATED AI OUTPUT · LOCAL ONLY</div><h3 id="draft-category">Request classification</h3><p id="draft-summary"></p><label for="draft-reply">Suggested reply · human review required</label><textarea id="draft-reply" rows="5" readonly></textarea><p id="draft-disclaimer" class="status-note">This is a deterministic demo template, not an AI-generated answer. Nothing was sent or saved.</p></section>
               </form>
             </article>
           </section>
