@@ -34,12 +34,16 @@ If live Pi setup is not available, show the UI flow and explain that the callbac
 
 1. Open **AI employee**.
 2. Use the prefilled synthetic German order-status message.
-3. Press **Run local demo**.
-4. Change the reply language and run again.
+3. If (and only if) the owner has explicitly approved provider spend and enabled `PI_APP_LIVE_AI_ENABLED=true` on an isolated non-production environment, select the synthetic company and press **Generate live AI draft**. Otherwise press **Run local demo**.
+4. Change the reply language and repeat using the same approved mode.
 
-Say:
+Say when live mode is disabled:
 
-> This panel is deliberately an offline deterministic simulation for the prototype. It uses keyword rules and fixed reply templates in German, Polish, English, Turkish, Arabic and Ukrainian. It does not call an LLM, query an order system, access customer records, or send a message. The point here is to show the intended interaction and multilingual direction without presenting mock output as live AI.
+> The prototype includes a deterministic offline simulation with keyword rules and fixed multilingual templates in German, Polish, English, Turkish, Arabic and Ukrainian. Live AI is wired to the existing VANDAL tenant-authorized draft workflow but is disabled by default to prevent unapproved API spend. No request is made unless the operator enables the feature and the signed-in user explicitly presses Generate live AI draft.
+
+Say when live mode has been separately approved and verified:
+
+> VANDAL prepares a real multilingual draft using the selected company’s authorized profile, approved knowledge and memory. Existing tenant permissions, quality review, audit and retention controls apply. The draft is saved for operator review; it is not sent automatically.
 
 ### 2:10–2:45 — Trust and operator control
 
