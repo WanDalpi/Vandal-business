@@ -205,7 +205,8 @@ def upgrade() -> None:
         DO $grants$
         BEGIN
             IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'vandal_app') THEN
-                GRANT SELECT, INSERT, UPDATE ON public.assistant_chat_threads TO vandal_app;
+                GRANT SELECT, INSERT ON public.assistant_chat_threads TO vandal_app;
+                GRANT UPDATE (title, last_sequence, updated_at) ON public.assistant_chat_threads TO vandal_app;
                 GRANT SELECT, INSERT ON public.assistant_chat_messages TO vandal_app;
                 REVOKE DELETE ON public.assistant_chat_threads, public.assistant_chat_messages FROM vandal_app;
                 REVOKE ALL ON public.assistant_chat_delete_audit FROM vandal_app;
