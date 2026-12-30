@@ -2311,6 +2311,7 @@ def test_decision_run_is_persisted_and_operator_review_is_audited():
 
 def test_public_config_requires_allowlisted_spa_client(monkeypatch):
     monkeypatch.setenv("VANDAL_PUBLIC_CLIENT_ID", "vandal-web-test")
+    monkeypatch.setenv("OIDC_ALLOWED_CLIENT_IDS", "vandal-web-test")
     response = request("GET", "/api/public-config", authenticate=False)
 
     assert response.status_code == 200
