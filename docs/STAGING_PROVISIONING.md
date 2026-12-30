@@ -61,6 +61,12 @@ The Blueprint defines `vandal-business-staging` in Frankfurt on Render's Free pl
 
 Create a separate OpenAI API project for staging and issue a dedicated API key. Set usage limits/budget alerts before enabling requests; ChatGPT subscriptions do not include API usage. Do not enable paid usage until the owner has reviewed and approved pricing and spending limits.
 
+Configure the verifier's non-secret hostname pins in the protected GitHub Environment named `staging`:
+- `vars.STAGING_DATABASE_HOST`: hostname-only pin for the dedicated staging Neon endpoint, independently checked against the Neon console;
+- `vars.STAGING_REDIS_HOST`: hostname-only pin for the dedicated staging Upstash endpoint, independently checked against the Upstash console.
+
+The read-only verifier refuses to connect unless runtime PostgreSQL, migration PostgreSQL, and Redis URLs all match these pins. The pins are defense in depth, not proof of provider resource ownership; verify the exact project/database identities in the provider consoles before setting them or running the workflow.
+
 Enter the following values only through Render's protected environment-variable interface:
 - `APP_ENV=staging`;
 - `DATABASE_URL`: dedicated Neon staging runtime-role URL with `sslmode=verify-full`;
