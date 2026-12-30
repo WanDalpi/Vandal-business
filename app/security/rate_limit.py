@@ -20,6 +20,7 @@ _LIMITS = {
     "invitation_accept": 10,
     "invitation_create": 10,
     "draft_generation": 20,
+    "conversation_generation": 20,
     "api": 120,
 }
 _INCREMENT_SCRIPT = """
@@ -55,6 +56,8 @@ def _scope_for(path: str) -> str:
         return "invitation_create"
     if path == "/api/draft-reply":
         return "draft_generation"
+    if path.endswith("/agent/conversation") and path.startswith("/api/companies/"):
+        return "conversation_generation"
     return "api"
 
 

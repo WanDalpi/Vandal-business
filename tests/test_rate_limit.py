@@ -38,6 +38,7 @@ def test_scopes_apply_stricter_limits_to_sensitive_endpoints():
     assert rate_limit._scope_for("/api/invitations/accept") == "invitation_accept"
     assert rate_limit._scope_for("/api/companies/123/invitations") == "invitation_create"
     assert rate_limit._scope_for("/api/draft-reply") == "draft_generation"
+    assert rate_limit._scope_for("/api/companies/123/agent/conversation") == "conversation_generation"
     assert rate_limit._scope_for("/api/companies/123") == "api"
 
 

@@ -45,6 +45,7 @@ from app.routers.memory import router as memory_router
 from app.routers.decision import router as decision_router
 from app.routers.integrations import router as integrations_router
 from app.routers.agent import router as agent_router
+from app.routers.general_conversation import router as general_conversation_router
 from app.routers.profile import router as profile_router
 from app.services.conversation_history import conversation_retention_days
 from app.schemas.knowledge import KnowledgeSearchHit
@@ -86,6 +87,7 @@ app.include_router(memory_router)
 app.include_router(decision_router)
 app.include_router(integrations_router)
 app.include_router(agent_router)
+app.include_router(general_conversation_router)
 app.include_router(profile_router)
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
