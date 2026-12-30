@@ -1,9 +1,15 @@
+import pytest
 from fastapi.testclient import TestClient
 
 from app.main import app
 
 
 client = TestClient(app)
+
+
+@pytest.fixture(autouse=True)
+def disable_rate_limiting(monkeypatch):
+    monkeypatch.setenv("RATE_LIMIT_ENABLED", "false")
 
 
 def test_public_config_exposes_only_allowlisted_spa_client(monkeypatch):
