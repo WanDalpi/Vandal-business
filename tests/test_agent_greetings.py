@@ -7,6 +7,7 @@ from app.routers.agent import _greeting_response
     ("question", "expected"),
     [
         ("Siema", "Hello! I'm VANDAL. How can I help you?"),
+        ("Siema byku\n\nPrepare the response in Polish.", "Cześć! Jestem VANDAL. W czym mogę Ci pomóc?"),
         ("Siema\n\nPrepare the response in German.", "Hallo! Ich bin VANDAL. Wobei kann ich dir helfen?"),
         ("Hallo!", "Hello! I'm VANDAL. How can I help you?"),
         ("Cześć\n\nPrepare the response in Polish.", "Cześć! Jestem VANDAL. W czym mogę Ci pomóc?"),
@@ -23,6 +24,7 @@ def test_greetings_do_not_require_connected_apps(question, expected):
         "Where is the latest customer invoice?",
         "Hallo, kannst du meine letzte E-Mail suchen?",
         "Siema, sprawdź status zamówienia.",
+        "Siema byku, sprawdź status zamówienia.",
         "",
     ],
 )
