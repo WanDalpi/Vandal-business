@@ -8,6 +8,7 @@ provider API check.
 import os
 import re
 import sys
+from urllib.parse import urlsplit
 
 from redis import Redis
 from sqlalchemy import create_engine, text
