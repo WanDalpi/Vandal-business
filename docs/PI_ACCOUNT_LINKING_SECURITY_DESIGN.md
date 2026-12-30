@@ -1,6 +1,6 @@
 # Pi account linking and session exchange — security design
 
-**Status:** isolated MVP backend account-linking API and first OIDC/Pi linking UI implemented; live callback/runtime verification, failure-outcome audit records, Pi-first session exchange, and AI demo remain pending.
+**Status:** isolated MVP backend account-linking API and first OIDC/Pi linking UI implemented; live callback/runtime verification, Pi-first session exchange, and AI demo remain pending.
 **Scope:** `hackathon/pi-next-vandal-business` only.
 **Isolation:** this document and all related code must not be copied into, merged into, or deployed with `main` without separate owner approval.
 
@@ -25,7 +25,7 @@ The account-linking MVP additionally requires an authenticated VANDAL user, a sh
 
 ## Explicitly not implemented
 
-- Successful Pi linking now writes an append-only `pi_identity_link_audit_events` row in the same transaction as the identity association. The record contains the VANDAL user ID, event type, outcome, provider, and timestamp; it deliberately excludes raw Pi UID, access token, and intent. Failed-attempt audit records remain pending.
+- Successful Pi linking now writes an append-only `pi_identity_link_audit_events` row in the same transaction as the identity association. The record contains the VANDAL user ID, event type, outcome, provider, and timestamp; it deliberately excludes raw Pi UID, access token, and intent. Failed link attempts record a minimal reason code (`reason_code`) without tokens, Pi UIDs, or exception text; audit persistence is best-effort on rejection paths, while successful link and success-audit writes remain atomic.
 - No Pi-first login or session-exchange protocol exists.
 - No Pi identity can create a VANDAL account, company, membership, role, or workspace permission.
 - No unlink endpoint or re-authentication flow exists.
@@ -66,7 +66,7 @@ The migration applies forced RLS and a user-scoped policy. Unique partial indexe
 6. Database constraints prevent duplicate or conflicting links. The operation does not create a new VANDAL session.
 7. The API returns a minimal linked status with `workspace_access=false`; the existing OIDC session remains the application session.
 
-Before this MVP is presented as release-ready, add a formal audit event in the same transaction and test rollback if audit persistence fails.
+Success-audit persistence is atomic with linking and rollback is covered by tests. Failure audit is best-effort after rejected attempts; a failure to persist a rejection audit does not change the original safe API response.
 
 ## Future protocol — not implemented
 
