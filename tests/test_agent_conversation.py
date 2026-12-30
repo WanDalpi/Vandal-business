@@ -106,3 +106,16 @@ def test_provider_failure_is_reported_as_safe_generation_error():
         generate_general_reply(client=client, user_message="Siema!")
 
     assert "private provider details" not in str(exc.value)
+
+
+def test_general_conversation_prompt_supports_open_ended_ideas_with_admin_gate():
+    client = FakeClient(intent_payload(), "Możemy zbadać tę koncepcję.")
+    generate_general_reply(client=client, user_message="A gdybyśmy całkowicie zmienili architekturę VANDAL-a?")
+
+    reply_call = client.responses.calls[1]
+    instructions = reply_call["instructions"]
+    assert "unconventional or imaginative concepts" in instructions
+    assert "current architecture or roadmap is permanent" in instructions
+    assert "authorized administrator is the final approver" in instructions
+    assert "Do not infer that the current speaker has administrator privileges" in instructions
+    assert "this conversation has no tools and cannot authorize actions" in instructions
