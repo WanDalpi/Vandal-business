@@ -50,6 +50,27 @@ def verify_client_postgres_tls(connection, label: str) -> None:
         )
 
 
+def verify_neon_identity(connection, expected_project_id: str, expected_branch_id: str) -> None:
+    """Fail closed unless this connection belongs to the explicitly approved Neon project and branch."""
+    if not re.fullmatch(r"[a-z0-9-]{1,60}", expected_project_id):
+        raise ValueError("STAGING_NEON_PROJECT_ID must be a valid Neon project ID.")
+    if not re.fullmatch(r"br-[a-z0-9-]{1,57}", expected_branch_id):
+        raise ValueError("STAGING_NEON_BRANCH_ID must be a valid Neon branch ID.")
+
+    identity = connection.execute(
+        text(
+            """
+            SELECT
+                current_setting('neon.project_id', true) AS project_id,
+                current_setting('neon.branch_id', true) AS branch_id
+            """
+        )
+    ).one()
+    if identity.project_id != expected_project_id or identity.branch_id != expected_branch_id:
+        raise RuntimeError("Staging PostgreSQL Neon project/branch identity mismatch.")
+    print("PostgreSQL Neon project and branch identity verified.")
+
+
 def verify_database_runtime_role(connection) -> None:
     """Reject privileged database identities on the application connection."""
     role = connection.execute(
@@ -123,7 +144,9 @@ def verify_database_migration_role(connection) -> None:
     print("PostgreSQL migration role is vandal_migrator with restricted privileges.")
 
 
-def verify_migration_database(migration_database_url: str) -> None:
+def verify_migration_database(
+    migration_database_url: str, expected_project_id: str, expected_branch_id: str
+) -> None:
     """Verify the separate Alembic connection without running migrations."""
     parsed = validate_database_transport(migration_database_url)
     engine = create_engine(
@@ -138,6 +161,7 @@ def verify_migration_database(migration_database_url: str) -> None:
     try:
         try:
             with engine.connect() as connection:
+                verify_neon_identity(connection, expected_project_id, expected_branch_id)
                 verify_database_migration_role(connection)
                 verify_client_postgres_tls(connection, "Migration PostgreSQL")
                 print(
@@ -195,9 +219,15 @@ def main() -> int:
     redis_url = os.getenv("REDIS_URL", "").strip()
     migration_database_url = os.getenv("MIGRATION_DATABASE_URL", "").strip()
     durability_attested = os.getenv("STAGING_REDIS_DURABILITY_ATTESTED", "")
+    expected_project_id = os.getenv("STAGING_NEON_PROJECT_ID", "").strip()
+    expected_branch_id = os.getenv("STAGING_NEON_BRANCH_ID", "").strip()
     if not database_url or not migration_database_url or not redis_url:
         raise ValueError(
             "Staging runtime database, migration database, and Redis secrets are required."
+        )
+    if not expected_project_id or not expected_branch_id:
+        raise ValueError(
+            "STAGING_NEON_PROJECT_ID and STAGING_NEON_BRANCH_ID must identify the approved staging database."
         )
 
     parsed = validate_database_transport(database_url)
@@ -218,6 +248,7 @@ def main() -> int:
     try:
         try:
             with engine.connect() as connection:
+                verify_neon_identity(connection, expected_project_id, expected_branch_id)
                 verify_database_runtime_role(connection)
                 verify_client_postgres_tls(connection, "Runtime PostgreSQL")
                 print(
@@ -230,7 +261,7 @@ def main() -> int:
     finally:
         engine.dispose()
 
-    verify_migration_database(migration_database_url)
+    verify_migration_database(migration_database_url, expected_project_id, expected_branch_id)
     verify_upstash_redis(redis_url, durability_attested)
     return 0
 

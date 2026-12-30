@@ -1,6 +1,6 @@
 # Isolated staging provisioning runbook — Frankfurt
 
-Status as of 2026-12-28: the operator workspace UI is merged to `main` (PR #107) and the assistant input limit fix is merged (PR #108). A Render staging service and a Neon staging branch exist, but the service still runs an older commit and no staging acceptance or deployment of the new panel has been completed.
+Status as of 2026-12-30: the operator workspace UI and assistant input limit fix are merged to `main`. A separate Neon staging project has now been created and verified in Frankfurt; Render deployment and live staging acceptance remain on hold until credentials, provider controls, and synthetic-only data gates are verified.
 
 ## Target architecture
 
@@ -26,7 +26,9 @@ The Render Blueprint in `render.yaml` defines only the application service. It d
 
 ## 1. Neon PostgreSQL
 
-Target a dedicated staging project in AWS Frankfurt (`aws-eu-central-1`); do not branch from or restore a production database. Current inventory has one Neon project with a default branch named `production` and a child branch named `vandal-staging`. The staging branch was created from its parent (`init_source=parent-data`). Both the parent branch named `production` and the `vandal-staging` branch were inspected without reading row contents: each currently has only the Neon Auth schema, no application tables, and zero rows in `neon_auth.user`, `neon_auth.organization`, `neon_auth.member`, and `neon_auth.session`. No production application records were found in either branch at this audit. Keep staging synthetic-only and repeat this check before introducing any non-test data.
+A separate Neon project was created on 2026-12-30 in AWS Frankfurt (`aws-eu-central-1`): project `vandal-business-staging` (ID `purple-shape-35373626`), with default branch `main` (ID `br-young-violet-bgmk58n1`). The branch has no parent, its initial database structure contains only the `public` schema (no application tables), and its usage counters were zero immediately after creation. This project is independent of the legacy project.
+
+The legacy project `my-neon-project` (ID `restless-scene-52519717`) still contains a default branch named `production` and a child branch named `vandal-staging` (ID `br-damp-surf-bhxisfep`) created from its parent. Treat that legacy staging branch as quarantined: do not connect the application to it, modify it, delete it, or copy data from it as part of this work. No production data is to be copied into the new project. Keep the new project synthetic-only.
 
 Use separate least-privilege roles:
 - runtime role for the API, with RLS enforced and no superuser or `BYPASSRLS`;
@@ -79,7 +81,7 @@ Account creation, email verification, and any provider-specific approvals must b
 
 After the infrastructure and credentials are deliberately provisioned, the acceptance gates are:
 
-1. Verify PostgreSQL TLS 1.2+ and the connected database/project identity.
+1. Verify PostgreSQL TLS 1.2+ and query the Neon-provided `current_setting('neon.project_id')` and `current_setting('neon.branch_id')` values on both runtime and migration connections; require exact matches to the protected GitHub Environment variables `STAGING_NEON_PROJECT_ID` and `STAGING_NEON_BRANCH_ID`.
 2. Verify Redis TLS, PING, Durable Storage and disabled Eviction; record that Free tier has no multi-zone redundancy/daily backup.
 3. Apply migrations with the migration-only role; verify RLS and tenant boundaries with synthetic tenants.
 4. Run the live Auth0 RFC 9068 validation with the dedicated non-production M2M client.
