@@ -272,8 +272,8 @@ class KnowledgeChunk(Base):
     chunk_index: Mapped[int] = mapped_column(nullable=False)
     content: Mapped[str] = mapped_column(Text, nullable=False)
     language: Mapped[str] = mapped_column(String(20), nullable=False, default="und")
-    embedding: Mapped[list[float]] = mapped_column(
-        Vector(1536).with_variant(JSON(), "sqlite"), nullable=False
+    embedding: Mapped[list[float] | None] = mapped_column(
+        Vector(1536).with_variant(JSON(), "sqlite"), nullable=True
     )
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utc_now)
 

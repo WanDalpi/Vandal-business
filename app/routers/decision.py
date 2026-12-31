@@ -86,6 +86,7 @@ def create_decision_plan(
                 excerpt=hit.excerpt,
                 similarity=hit.similarity,
                 chunk_index=hit.chunk_index,
+                retrieval_method=hit.retrieval_method,
             )
             for hit in hits
         ]

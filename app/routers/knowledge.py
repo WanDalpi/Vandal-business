@@ -32,6 +32,7 @@ from app.services.document_upload import (
 )
 from app.services.knowledge import (
     CHUNK_OVERLAP,
+    keyword_only_enabled,
     KnowledgeProviderError,
     KnowledgeProviderNotConfigured,
     embed_texts,
@@ -40,6 +41,16 @@ from app.services.knowledge import (
 )
 
 router = APIRouter()
+
+
+def _embed_texts_or_none(texts: list[str]) -> list[list[float] | None]:
+    """Use semantic vectors when configured; otherwise keep text keyword-searchable."""
+    if keyword_only_enabled():
+        return [None for _ in texts]
+    try:
+        return embed_texts(texts)
+    except KnowledgeProviderNotConfigured:
+        return [None for _ in texts]
 
 
 @router.post(
@@ -69,9 +80,7 @@ def create_knowledge_document(
         raise HTTPException(status_code=422, detail="Knowledge document contains no usable text.")
 
     try:
-        vectors = embed_texts(chunks)
-    except KnowledgeProviderNotConfigured:
-        raise HTTPException(status_code=503, detail="Knowledge embedding is not configured.") from None
+        vectors = _embed_texts_or_none(chunks)
     except KnowledgeProviderError:
         raise HTTPException(
             status_code=502,
@@ -127,7 +136,14 @@ def create_knowledge_document(
                 event_type="knowledge.document.created",
                 target_type="knowledge_document",
                 target_id=str(document.id),
-                details={"chunks_created": len(chunks), "source_type": "manual_text", "version_number": 1},
+                details={
+                    "chunks_created": len(chunks),
+                    "source_type": "manual_text",
+                    "version_number": 1,
+                    "embedding_mode": (
+                        "keyword_fallback" if any(vector is None for vector in vectors) else "semantic"
+                    ),
+                },
             )
         )
         db.commit()
@@ -465,7 +481,7 @@ def _store_knowledge_document_version(
     source_type: str = "manual_text",
     file_metadata: dict | None = None,
     file_bytes: bytes | None = None,
-    precomputed_vectors: list[list[float]] | None = None,
+    precomputed_vectors: list[list[float] | None] | None = None,
 ) -> KnowledgeDocumentVersionSummary:
     try:
         chunks = split_text(content)
@@ -476,12 +492,9 @@ def _store_knowledge_document_version(
         db.rollback()
         raise HTTPException(status_code=422, detail="Knowledge document contains no usable text.")
     try:
-        vectors = precomputed_vectors if precomputed_vectors is not None else embed_texts(chunks)
+        vectors = precomputed_vectors if precomputed_vectors is not None else _embed_texts_or_none(chunks)
         if len(vectors) != len(chunks):
             raise KnowledgeProviderError("Embedding count did not match chunk count.")
-    except KnowledgeProviderNotConfigured:
-        db.rollback()
-        raise HTTPException(status_code=503, detail="Knowledge embedding is not configured.") from None
     except KnowledgeProviderError:
         db.rollback()
         raise HTTPException(
@@ -540,7 +553,13 @@ def _store_knowledge_document_version(
                 for index, (chunk, vector) in enumerate(zip(chunks, vectors, strict=True))
             ]
         )
-        details = {"version_number": version_number, "content_sha256": content_hash}
+        details = {
+            "version_number": version_number,
+            "content_sha256": content_hash,
+            "embedding_mode": (
+                "keyword_fallback" if any(vector is None for vector in vectors) else "semantic"
+            ),
+        }
         if source_version_number is not None:
             details["source_version_number"] = source_version_number
         db.add(
@@ -776,9 +795,7 @@ async def upload_company_knowledge_document(
     if not chunks:
         raise HTTPException(status_code=422, detail="Uploaded file contains no usable text.")
     try:
-        vectors = await asyncio.to_thread(embed_texts, chunks)
-    except KnowledgeProviderNotConfigured:
-        raise HTTPException(status_code=503, detail="Knowledge embedding is not configured.") from None
+        vectors = await asyncio.to_thread(_embed_texts_or_none, chunks)
     except KnowledgeProviderError:
         raise HTTPException(status_code=502, detail="Knowledge embedding failed; no document was stored.") from None
 
@@ -840,6 +857,7 @@ async def upload_company_knowledge_document(
                     "source_type": "file_upload",
                     "file_sha256": metadata["file_sha256"],
                     "file_size_bytes": metadata["file_size_bytes"],
+                    "embedding_mode": "keyword_fallback" if any(vector is None for vector in vectors) else "semantic",
                 },
             )
         )
@@ -883,9 +901,7 @@ async def upload_knowledge_document_version(
     if not chunks:
         raise HTTPException(status_code=422, detail="Uploaded file contains no usable text.")
     try:
-        vectors = await asyncio.to_thread(embed_texts, chunks)
-    except KnowledgeProviderNotConfigured:
-        raise HTTPException(status_code=503, detail="Knowledge embedding is not configured.") from None
+        vectors = await asyncio.to_thread(_embed_texts_or_none, chunks)
     except KnowledgeProviderError:
         raise HTTPException(status_code=502, detail="Knowledge embedding failed; no version was stored.") from None
     document = db.scalar(

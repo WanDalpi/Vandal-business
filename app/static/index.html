@@ -98,7 +98,17 @@
           <section class="view-panel" data-panel="knowledge">
             <div class="page-heading"><div><div class="eyebrow">COMPANY MEMORY</div><h1>Firmenwissen</h1><p class="muted">Wichtige Informationen und Dokumente für VANDAL.</p></div><span class="secure-chip">TENANT ISOLATED</span></div>
             <div class="content-grid knowledge-layout">
-              <section class="panel"><div class="panel-heading"><div><div class="eyebrow">WISSENSBASIS</div><h2>Dokumente</h2><p class="muted">Nur Informationen deines Unternehmens.</p></div><button id="refresh-knowledge" class="button button-quiet" type="button">Aktualisieren</button></div><div id="knowledge-list" class="document-list"><p class="muted">Wissen wird geladen …</p></div><p id="knowledge-error" class="error-text" role="alert"></p></section>
+              <section class="panel"><div class="panel-heading"><div><div class="eyebrow">WISSENSBASIS</div><h2>Dokumente</h2><p class="muted">Nur Informationen deines Unternehmens.</p></div><button id="refresh-knowledge" class="button button-quiet" type="button">Aktualisieren</button></div><div id="knowledge-list" class="document-list"><p class="muted">Wissen wird geladen …</p></div><p id="knowledge-error" class="error-text" role="alert"></p>
+                <div class="knowledge-search">
+                  <div class="eyebrow">LOKALE WISSENSSUCHE</div><h3>In Firmenwissen suchen</h3>
+                  <form id="knowledge-search-form">
+                    <label class="field-label" for="knowledge-search-query">Suchbegriff oder Frage</label>
+                    <div class="knowledge-search-controls"><input id="knowledge-search-query" type="search" minlength="2" maxlength="2000" placeholder="z. B. Reklamation, Lieferbedingungen, Öffnungszeiten …" required><button id="knowledge-search-submit" class="button button-primary" type="submit">Suchen →</button></div>
+                  </form>
+                  <p id="knowledge-search-error" class="error-text" role="alert"></p>
+                  <div id="knowledge-search-results" class="knowledge-search-results" aria-live="polite"></div>
+                  <p class="review-note">KEYWORD = lokaler Wortabgleich ohne API. SEMANTIC = Vektorsuche, sofern aktiviert. Prüfe immer den Originaleintrag.</p>
+                </div></section>
               <section class="panel" id="knowledge-create-panel"><div class="eyebrow">NEUES WISSEN</div><h2>Information hinzufügen</h2><p class="muted">Lege geprüfte Firmeninformationen als durchsuchbares Wissen ab.</p><form id="knowledge-form"><label class="field-label" for="knowledge-title">Titel</label><input id="knowledge-title" type="text" maxlength="200" placeholder="z. B. Öffnungszeiten und Kontakt" required><label class="field-label" for="knowledge-language">Sprache</label><select id="knowledge-language"><option value="de">Deutsch</option><option value="pl">Polski</option><option value="en">English</option><option value="tr">Türkçe</option><option value="ar">العربية</option><option value="uk">Українська</option></select><label class="field-label" for="knowledge-content">Inhalt</label><textarea id="knowledge-content" rows="8" maxlength="100000" placeholder="Beschreibe Abläufe, Leistungen, Richtlinien oder häufige Kundenfragen …" required></textarea><button id="knowledge-save" class="button button-primary" type="submit">Wissen speichern →</button><p id="knowledge-form-error" class="error-text" role="alert"></p><p class="review-note">Das Speichern kann eine konfigurierte KI-Embedding-Verbindung erfordern.</p></form></section>
             </div>
           </section>

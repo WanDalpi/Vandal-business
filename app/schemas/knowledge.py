@@ -1,4 +1,5 @@
 from datetime import datetime
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -31,6 +32,7 @@ class KnowledgeSearchHit(BaseModel):
     excerpt: str
     similarity: float
     chunk_index: int
+    retrieval_method: Literal["semantic", "keyword"] = "semantic"
 
 
 

@@ -36,6 +36,7 @@ Start local PostgreSQL and Redis, then copy `.env.example` to an untracked `.env
 - `REDIS_URL`: shared Redis for distributed rate limiting and token revocation. Local development uses `redis://localhost`; Staging/Production require `rediss://` with certificate and hostname verification.
 - `OIDC_ISSUER`, `OIDC_AUDIENCE`, `OIDC_JWKS_URL`, and `OIDC_ALLOWED_CLIENT_IDS`: values from the chosen identity provider.
 - `OPENAI_API_KEY` and `OPENAI_MODEL` for draft generation.
+- `KNOWLEDGE_EMBEDDINGS_MODE=auto|keyword`: use semantic embeddings when configured (`auto`) or force local keyword retrieval and keyword-only ingestion (`keyword`).
 
 Production images should install only `requirements.txt`; local development and CI use `requirements-dev.txt`, which includes the runtime set plus patched test tooling. Never commit connection URLs, API keys, or credentials. In Staging/Production, PostgreSQL must use `sslmode=verify-full` and Redis must use `rediss://`; the application rejects weaker transport configuration. Local development may use loopback plaintext services.
 
@@ -158,7 +159,7 @@ release gates.
 
 ## Company knowledge (first increment)
 
-The company knowledge foundation uses PostgreSQL with pgvector. Authenticated owners/admins can manage company knowledge documents and versions, including supported text/PDF/DOCX uploads; active company members can retrieve relevant chunks within their authorized company. Documents, files and chunks are tenant-scoped with forced PostgreSQL RLS. Retrieved chunks are supplied to draft generation as untrusted reference material and returned with source metadata for operator review. OCR, URL crawling and general internet search remain out of scope. See [knowledge architecture](docs/KNOWLEDGE_BASE.md).
+The company knowledge foundation uses PostgreSQL with pgvector. Authenticated owners/admins can manage company knowledge documents and versions, including supported text/PDF/DOCX uploads; active company members can retrieve relevant chunks within their authorized company. Documents, files and chunks are tenant-scoped with forced PostgreSQL RLS. Retrieved chunks are supplied to draft generation as untrusted reference material and returned with source metadata for operator review. When no OpenAI embedding key is configured, VANDAL can still ingest knowledge and search locally by normalized keywords; this is a reduced-capability fallback, not semantic search. See [knowledge architecture](docs/KNOWLEDGE_BASE.md) and [offline operation](docs/OFFLINE_OPERATION.md).
 
 ## VANDAL web app
 

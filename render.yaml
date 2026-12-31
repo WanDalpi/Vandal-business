@@ -33,5 +33,7 @@ services:
         sync: false
       - key: OPENAI_API_KEY
         sync: false
+      - key: KNOWLEDGE_EMBEDDINGS_MODE
+        value: keyword
       - key: CONVERSATION_RETENTION_DAYS
         value: "30"

@@ -2,6 +2,7 @@
 import math
 import os
 import re
+import unicodedata
 from collections.abc import Sequence
 from uuid import UUID
 
@@ -51,6 +52,18 @@ def split_text(text: str) -> list[str]:
     return chunks
 
 
+def keyword_only_enabled() -> bool:
+    """Return whether keyword-only mode is explicitly selected."""
+    mode = os.getenv("KNOWLEDGE_EMBEDDINGS_MODE", "auto").strip().lower()
+    if mode == "keyword":
+        return True
+    if mode == "auto":
+        return False
+    raise KnowledgeProviderError(
+        "KNOWLEDGE_EMBEDDINGS_MODE must be either 'auto' or 'keyword'."
+    )
+
+
 def embed_texts(texts: Sequence[str]) -> list[list[float]]:
     api_key = os.getenv("OPENAI_API_KEY")
     if not api_key:
@@ -86,6 +99,92 @@ def _minimum_similarity() -> float:
     return value
 
 
+_KEYWORD_STOP_WORDS = frozenset({
+    # English
+    "the", "and", "for", "with", "that", "this", "what", "when", "where", "how",
+    "your", "you", "are", "our", "from", "have", "will", "please", "can", "could",
+    # German
+    "der", "die", "das", "den", "dem", "des", "ein", "eine", "einer", "einem",
+    "und", "oder", "für", "mit", "ist", "sind", "wie", "was", "wann", "wo",
+    "bitte", "ich", "wir", "sie", "mein", "meine", "möchte", "kann", "können",
+    # Polish
+    "czy", "jak", "gdzie", "kiedy", "jest", "są", "dla", "oraz", "proszę",
+    "można", "moje", "moja", "chcę", "mam", "ten", "ta", "to", "nie",
+    # Turkish
+    "bir", "ve", "ile", "için", "nedir", "nasıl", "hangi", "lütfen", "ben",
+    # Ukrainian
+    "що", "коли", "де", "це", "або", "будь", "ласка",
+    # Arabic
+    "من", "في", "على", "إلى", "عن", "هذا", "هذه", "ما", "كيف", "متى",
+})
+MAX_KEYWORD_CANDIDATES = 500
+DEFAULT_KEYWORD_MINIMUM_SCORE = 0.35
+
+
+def _keyword_terms(value: str) -> set[str]:
+    normalized = unicodedata.normalize("NFKC", value).casefold()
+    normalized = "".join(
+        character for character in normalized if unicodedata.category(character) != "Mn"
+    )
+    return {
+        token
+        for token in re.findall(r"[^\W_]{2,}", normalized)
+        if len(token) >= 3 and token not in _KEYWORD_STOP_WORDS
+    }
+
+
+def _retrieve_keyword_knowledge(
+    db: Session,
+    *,
+    company_id: UUID,
+    query: str,
+    limit: int,
+    only_missing_embeddings: bool = False,
+) -> list[KnowledgeSearchHit]:
+    """Bounded lexical retrieval; it never sends text to an external provider."""
+    query_terms = _keyword_terms(query)
+    if not query_terms:
+        return []
+
+    statement = (
+        select(KnowledgeChunk, KnowledgeDocument)
+        .join(KnowledgeDocument, KnowledgeDocument.id == KnowledgeChunk.document_id)
+        .where(
+            KnowledgeChunk.company_id == company_id,
+            KnowledgeDocument.company_id == company_id,
+            KnowledgeDocument.status == "active",
+            KnowledgeChunk.version_number == KnowledgeDocument.current_version_number,
+        )
+        .order_by(KnowledgeDocument.updated_at.desc(), KnowledgeChunk.chunk_index.asc())
+        .limit(MAX_KEYWORD_CANDIDATES)
+    )
+    if only_missing_embeddings:
+        statement = statement.where(KnowledgeChunk.embedding.is_(None))
+
+    rows = db.execute(statement).all()
+    ranked: list[tuple[float, KnowledgeSearchHit]] = []
+    for chunk, document in rows:
+        passage_terms = _keyword_terms(f"{document.title}\n{chunk.content}")
+        score = len(query_terms.intersection(passage_terms)) / len(query_terms)
+        if score < DEFAULT_KEYWORD_MINIMUM_SCORE:
+            continue
+        ranked.append(
+            (
+                score,
+                KnowledgeSearchHit(
+                    document_id=str(document.id),
+                    title=document.title,
+                    excerpt=chunk.content,
+                    similarity=round(score, 4),
+                    chunk_index=chunk.chunk_index,
+                    retrieval_method="keyword",
+                ),
+            )
+        )
+    ranked.sort(key=lambda item: (-item[0], item[1].title.casefold(), item[1].chunk_index))
+    return [hit for _score, hit in ranked[: max(1, min(limit, 10))]]
+
+
 def retrieve_knowledge(
     db: Session,
     *,
@@ -95,40 +194,57 @@ def retrieve_knowledge(
 ) -> list[KnowledgeSearchHit]:
     """Retrieve sufficiently relevant passages only from the authorized company.
 
-    The default relevance cutoff is a provisional, uncalibrated starting point, not a
-    production calibration claim. Tune it against a representative evaluation
-    set before enabling customer-facing use.
+    Without OPENAI_API_KEY, use bounded local keyword matching. When embeddings
+    are available, keep semantic ranking for embedded chunks and append lexical
+    matches from chunks that were stored without embeddings.
     """
-    minimum_similarity = _minimum_similarity()
+    embedding_provider_configured = (
+        not keyword_only_enabled() and bool(os.getenv("OPENAI_API_KEY", "").strip())
+    )
+    minimum_similarity = _minimum_similarity() if embedding_provider_configured else None
+    active_filters = (
+        KnowledgeChunk.company_id == company_id,
+        KnowledgeDocument.company_id == company_id,
+        KnowledgeDocument.status == "active",
+        KnowledgeChunk.version_number == KnowledgeDocument.current_version_number,
+    )
     active_chunk_count = db.scalar(
         select(func.count())
         .select_from(KnowledgeChunk)
         .join(KnowledgeDocument, KnowledgeDocument.id == KnowledgeChunk.document_id)
-        .where(
-            KnowledgeChunk.company_id == company_id,
-            KnowledgeDocument.company_id == company_id,
-            KnowledgeDocument.status == "active",
-            KnowledgeChunk.version_number == KnowledgeDocument.current_version_number,
-        )
+        .where(*active_filters)
     )
     if not active_chunk_count:
         return []
+
+    if not embedding_provider_configured:
+        return _retrieve_keyword_knowledge(
+            db, company_id=company_id, query=query, limit=limit
+        )
+
+    embedded_chunk_count = db.scalar(
+        select(func.count())
+        .select_from(KnowledgeChunk)
+        .join(KnowledgeDocument, KnowledgeDocument.id == KnowledgeChunk.document_id)
+        .where(*active_filters, KnowledgeChunk.embedding.is_not(None))
+    )
+    if not embedded_chunk_count:
+        return _retrieve_keyword_knowledge(
+            db, company_id=company_id, query=query, limit=limit
+        )
 
     query_vector = embed_texts([query])[0]
     distance = KnowledgeChunk.embedding.cosine_distance(query_vector)
     rows = db.execute(
         select(KnowledgeChunk, KnowledgeDocument, distance.label("distance"))
         .join(KnowledgeDocument, KnowledgeDocument.id == KnowledgeChunk.document_id)
-        .where(
-            KnowledgeChunk.company_id == company_id,
-            KnowledgeDocument.company_id == company_id,
-            KnowledgeDocument.status == "active",
-            KnowledgeChunk.version_number == KnowledgeDocument.current_version_number,
-        )
+        .where(*active_filters, KnowledgeChunk.embedding.is_not(None))
         .order_by(distance)
         .limit(max(1, min(limit, 10)))
     ).all()
 
+    if minimum_similarity is None:
+        raise KnowledgeProviderError("Semantic relevance threshold is unavailable.")
     hits: list[KnowledgeSearchHit] = []
     for chunk, document, distance_value in rows:
         similarity = 1.0 - float(distance_value)
@@ -141,6 +257,15 @@ def retrieve_knowledge(
                 excerpt=chunk.content,
                 similarity=round(similarity, 4),
                 chunk_index=chunk.chunk_index,
+                retrieval_method="semantic",
             )
         )
-    return hits
+
+    keyword_hits = _retrieve_keyword_knowledge(
+        db,
+        company_id=company_id,
+        query=query,
+        limit=limit,
+        only_missing_embeddings=True,
+    )
+    return (hits + keyword_hits)[: max(1, min(limit, 10))]

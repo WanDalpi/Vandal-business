@@ -93,6 +93,7 @@ def test_retrieve_knowledge_never_returns_a_closer_foreign_tenant_chunk(monkeypa
             ])
             admin.commit()
 
+        monkeypatch.setenv("OPENAI_API_KEY", "test-key")
         monkeypatch.setattr("app.services.knowledge.embed_texts", lambda _texts: [query_vector])
         with Session(app_engine) as app_db:
             app_db.execute(text("SELECT set_config('app.user_id', :value, true)"), {"value": str(user_a_id)})

@@ -1460,6 +1460,41 @@ def test_owner_can_add_company_knowledge(monkeypatch):
         assert event.details["source_type"] == "manual_text"
 
 
+
+def test_owner_can_create_and_search_knowledge_without_openai_api_key(monkeypatch):
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    title = "Cobalt bicycle bearing repair"
+    content = (
+        "VANDAL workshop protocol: cobalt bicycle bearing repair is available "
+        "in Berlin by appointment. Internal reference: workshop-token-73."
+    )
+
+    created = request(
+        "POST",
+        f"/api/companies/{TEST_COMPANY_ID}/knowledge/documents",
+        json={"title": title, "content": content, "language": "en"},
+    )
+    assert created.status_code == 201, created.text
+    payload = created.json()
+    assert payload["chunks_created"] == 1
+
+    searched = request(
+        "POST",
+        f"/api/companies/{TEST_COMPANY_ID}/knowledge/search",
+        json={"query": "cobalt bicycle bearing repair workshop-token-73", "limit": 5},
+    )
+    assert searched.status_code == 200, searched.text
+    hit = next(item for item in searched.json() if item["document_id"] == payload["document_id"])
+    assert hit["retrieval_method"] == "keyword"
+    assert hit["title"] == title
+
+    with TEST_SESSION_FACTORY() as db:
+        chunk = db.scalar(
+            select(KnowledgeChunk).where(KnowledgeChunk.document_id == UUID(payload["document_id"]))
+        )
+        assert chunk is not None
+        assert chunk.embedding is None
+
 def test_employee_cannot_add_company_knowledge(monkeypatch):
     employee_id = uuid4()
     with TEST_SESSION_FACTORY() as db:
@@ -1892,6 +1927,49 @@ def test_secure_text_upload_stores_private_file_and_downloads_as_attachment(monk
         assert stored is not None
         assert stored.content == raw
 
+
+
+def test_secure_text_upload_and_version_work_without_openai_api_key(monkeypatch):
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    monkeypatch.setattr("app.routers.knowledge.scan_with_clamav", lambda _data: None)
+
+    raw = b"Cobalt bicycle bearing repair workshop protocol 73."
+    uploaded = request(
+        "POST",
+        f"/api/companies/{TEST_COMPANY_ID}/knowledge/documents/upload",
+        files={"file": ("offline-workshop.txt", raw, "text/plain")},
+        data={"title": "Offline workshop file", "language": "en"},
+    )
+    assert uploaded.status_code == 201, uploaded.text
+    document_id = uploaded.json()["document_id"]
+
+    revised_raw = b"Cobalt bicycle bearing repair workshop protocol 74."
+    revised = request(
+        "POST",
+        f"/api/companies/{TEST_COMPANY_ID}/knowledge/documents/{document_id}/versions/upload",
+        files={"file": ("offline-workshop-v2.txt", revised_raw, "text/plain")},
+        data={"language": "en", "change_note": "Offline update"},
+    )
+    assert revised.status_code == 201, revised.text
+    assert revised.json()["version_number"] == 2
+
+    searched = request(
+        "POST",
+        f"/api/companies/{TEST_COMPANY_ID}/knowledge/search",
+        json={"query": "cobalt bicycle bearing repair protocol 74", "limit": 5},
+    )
+    assert searched.status_code == 200, searched.text
+    assert any(hit["document_id"] == document_id and hit["retrieval_method"] == "keyword" for hit in searched.json())
+
+    with TEST_SESSION_FACTORY() as db:
+        chunks = db.scalars(
+            select(KnowledgeChunk).where(
+                KnowledgeChunk.document_id == UUID(document_id),
+                KnowledgeChunk.version_number == 2,
+            )
+        ).all()
+        assert len(chunks) == 1
+        assert chunks[0].embedding is None
 
 def test_upload_fails_closed_when_malware_scanner_is_unavailable(monkeypatch):
     from app.services.document_upload import MalwareScannerUnavailable

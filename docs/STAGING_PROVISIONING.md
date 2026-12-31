@@ -74,7 +74,7 @@ Enter the following values only through Render's protected environment-variable 
 - `DATABASE_URL`: dedicated Neon staging runtime-role URL with `sslmode=verify-full`;
 - `REDIS_URL`: dedicated Upstash TLS URL;
 - `OIDC_ISSUER`, `OIDC_AUDIENCE`, `OIDC_JWKS_URL`, `OIDC_ALLOWED_CLIENT_IDS`: values from the non-production Auth0 tenant;
-- `OPENAI_API_KEY`: a dedicated staging-only secret, required for draft generation and knowledge embeddings. Never reuse a production key;
+- `OPENAI_API_KEY`: optional. Without it, generative draft replies are unavailable; deterministic task planning and local keyword knowledge search remain available. Knowledge embeddings are explicitly forced off in staging by `KNOWLEDGE_EMBEDDINGS_MODE=keyword`. Set a staging-only key and deliberately change the mode to `auto` only after a separate owner approval of API pricing, budget limits and spend alerts; never reuse a production key;
 - `CONVERSATION_RETENTION_DAYS=30` (declared explicitly by the Blueprint).
 
 The `/` health check is liveness only. It does not prove database connectivity, Redis readiness, authentication, or tenant isolation.

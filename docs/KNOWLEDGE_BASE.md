@@ -85,3 +85,13 @@ A DBA must provision the vector extension before applying the migration. The app
 ## Separation from conversation history and business memory
 
 Conversation messages, approved conversation summaries, and business-memory facts are separate from knowledge documents and are never indexed into the document vector-search/RAG collection. Draft generation receives approved summaries and facts through a separate, tenant-scoped path; summaries are continuity context only, while approved facts are secondary reference data. The verified company profile remains primary, and conflicts must be flagged for operator review.
+
+
+## Retrieval modes
+
+Semantic vector retrieval is used for chunks with embeddings when an embedding provider is configured. If no embedding key is configured, or the active corpus contains only chunks without vectors, retrieval uses the offline keyword fallback. When both types exist, semantic results are ranked first and keyword-only results are appended.
+
+The keyword method is deliberately explicit and bounded: normalized Unicode tokens, a multilingual stop-word list, a 500-chunk candidate limit and a minimum 0.35 query-term coverage score. The result schema exposes `retrieval_method` so clients can distinguish `keyword` from `semantic`. It does not implement stemming, synonyms, translation or free-form reasoning. See [offline operation](OFFLINE_OPERATION.md).
+
+Migration `0019_knowledge_optional` makes the embedding column nullable without removing the pgvector extension or HNSW index. Its downgrade refuses to make the column non-null while keyword-only chunks exist.
+
