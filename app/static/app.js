@@ -40,6 +40,13 @@
     generalSend: $("#general-send"),
     generalTranscript: $("#general-transcript"),
     generalError: $("#general-conversation-error"),
+    decisionForm: $("#decision-plan-form"),
+    decisionMessage: $("#decision-message"),
+    decisionSubmit: $("#decision-plan-submit"),
+    decisionPlanError: $("#decision-plan-error"),
+    decisionPlanResult: $("#decision-plan-result"),
+    decisionRunList: $("#decision-run-list"),
+    decisionRunError: $("#decision-run-error"),
   };
 
 
@@ -61,6 +68,7 @@
     });
     if (name === "knowledge") loadKnowledge();
     if (name === "history") loadHistory();
+    if (name === "tasks") loadDecisionRuns();
     if (name === "integrations") loadIntegrations().catch((error) => {
       elements.integrationError.textContent = error.message || "Verbindungen konnten nicht geladen werden.";
     });
@@ -552,6 +560,264 @@
     elements.generalTranscript.scrollTop = elements.generalTranscript.scrollHeight;
   }
 
+
+  const TASK_TYPE_LABELS = {
+    complaint: "Reklamation",
+    inquiry: "Kundenanfrage",
+    order: "Bestellung",
+    document: "Dokument",
+    employee_issue: "Personalangelegenheit",
+    appointment: "Termin",
+    other: "Manuelle Klärung",
+  };
+
+  const RUN_STATUS_LABELS = {
+    pending_review: "Wartet auf Prüfung",
+    approved: "Plan geprüft – nicht ausgeführt",
+    rejected: "Abgelehnt",
+    needs_info: "Weitere Informationen nötig",
+  };
+
+  function appendDecisionList(parent, headingText, values) {
+    if (!Array.isArray(values) || !values.length) return;
+    const section = document.createElement("section");
+    section.className = "decision-detail-section";
+    const heading = document.createElement("h4");
+    heading.textContent = headingText;
+    const list = document.createElement("ul");
+    list.className = "decision-list";
+    for (const value of values) {
+      const item = document.createElement("li");
+      item.textContent = typeof value === "string" ? value.replaceAll("_", " ") : String(value);
+      list.append(item);
+    }
+    section.append(heading, list);
+    parent.append(section);
+  }
+
+  function renderDecisionPlan(plan) {
+    const target = elements.decisionPlanResult;
+    if (!target || !plan) return;
+    target.replaceChildren();
+    target.hidden = false;
+
+    const card = document.createElement("article");
+    card.className = "decision-plan-card";
+    const heading = document.createElement("div");
+    heading.className = "decision-plan-heading";
+    const title = document.createElement("h3");
+    title.textContent = TASK_TYPE_LABELS[plan.task_type] || "Vorgang";
+    const status = document.createElement("span");
+    status.className = "read-only-pill";
+    status.textContent = RUN_STATUS_LABELS[plan.status] || "Prüfung erforderlich";
+    heading.append(title, status);
+    card.append(heading);
+
+    const facts = document.createElement("div");
+    facts.className = "decision-meta-grid";
+    const confidence = Number.isFinite(Number(plan.confidence))
+      ? `${Math.round(Number(plan.confidence) * 100)} %`
+      : "Nicht verfügbar";
+    const knowledgeLabels = {
+      available: "Firmenwissen verwendet",
+      empty: "Kein passender Wissenseintrag",
+      not_configured: "Semantische Suche ohne Embedding-Anbieter nicht aktiv",
+      unavailable: "Firmenwissen vorübergehend nicht verfügbar",
+    };
+    [
+      ["Konfidenz der Regelanalyse", confidence],
+      ["Verfahren", plan.procedure_code || "Nicht festgelegt"],
+      ["Algorithmus", plan.algorithm_version || "Unbekannt"],
+      ["Firmenwissen", knowledgeLabels[plan.knowledge_status] || "Status unbekannt"],
+    ].forEach(([labelText, valueText]) => {
+      const item = document.createElement("div");
+      item.className = "decision-meta";
+      const label = document.createElement("span");
+      label.textContent = labelText;
+      const value = document.createElement("strong");
+      value.textContent = String(valueText);
+      item.append(label, value);
+      facts.append(item);
+    });
+    card.append(facts);
+
+    appendDecisionList(card, "Erkannte Signale", plan.matched_signals);
+    appendDecisionList(card, "Noch benötigte Angaben", plan.missing_information);
+    appendDecisionList(card, "Bekannte Unternehmensbereiche", plan.known_company_context);
+    appendDecisionList(card, "Risikohinweise", plan.risk_flags);
+
+    if (Array.isArray(plan.steps) && plan.steps.length) {
+      const section = document.createElement("section");
+      section.className = "decision-detail-section";
+      const sectionHeading = document.createElement("h4");
+      sectionHeading.textContent = "Vorgeschlagene Arbeitsschritte";
+      const steps = document.createElement("ol");
+      steps.className = "decision-steps";
+      plan.steps.forEach((step) => {
+        const item = document.createElement("li");
+        const code = document.createElement("strong");
+        code.textContent = String(step.code || "Schritt").replaceAll("_", " ");
+        const description = document.createElement("p");
+        description.textContent = step.description || "";
+        item.append(code, description);
+        steps.append(item);
+      });
+      section.append(sectionHeading, steps);
+      card.append(section);
+    }
+
+    if (Array.isArray(plan.knowledge_sources) && plan.knowledge_sources.length) {
+      const section = document.createElement("section");
+      section.className = "decision-detail-section";
+      const sectionHeading = document.createElement("h4");
+      sectionHeading.textContent = "Verwendete Firmenquellen";
+      section.append(sectionHeading);
+      plan.knowledge_sources.forEach((source) => {
+        const item = document.createElement("article");
+        item.className = "decision-source";
+        const sourceTitle = document.createElement("strong");
+        sourceTitle.textContent = source.title || "Firmenwissen";
+        const excerpt = document.createElement("p");
+        excerpt.textContent = source.excerpt || "";
+        item.append(sourceTitle, excerpt);
+        section.append(item);
+      });
+      card.append(section);
+    }
+
+    if (plan.quality_review) {
+      const review = document.createElement("div");
+      review.className = plan.quality_review.passed ? "decision-quality passed" : "decision-quality failed";
+      const reviewTitle = document.createElement("strong");
+      reviewTitle.textContent = plan.quality_review.passed ? "Qualitätsprüfung bestanden" : "Qualitätsprüfung mit Hinweisen";
+      review.append(reviewTitle);
+      appendDecisionList(review, "Prüfprobleme", plan.quality_review.issues);
+      appendDecisionList(review, "Warnungen", plan.quality_review.warnings);
+      card.append(review);
+    }
+
+    const safety = document.createElement("p");
+    safety.className = "decision-safety-note";
+    safety.textContent = plan.external_actions_allowed === false
+      ? "Sicherheitsgrenze: Menschliche Prüfung erforderlich. Externe Aktionen sind deaktiviert."
+      : "Warnung: Der Plan meldet eine unerwartete Aktionsfreigabe. Nicht weiterverwenden.";
+    card.append(safety);
+    target.append(card);
+  }
+
+  function renderDecisionRuns(runs) {
+    const target = elements.decisionRunList;
+    if (!target) return;
+    target.replaceChildren();
+    if (!Array.isArray(runs) || !runs.length) {
+      const empty = document.createElement("p");
+      empty.className = "muted";
+      empty.textContent = "Noch keine gespeicherten Arbeitspläne.";
+      target.append(empty);
+      return;
+    }
+
+    for (const run of runs) {
+      const item = document.createElement("article");
+      item.className = "decision-run-card";
+      const title = document.createElement("strong");
+      title.textContent = TASK_TYPE_LABELS[run.task_type] || "Vorgang";
+      const status = document.createElement("span");
+      status.className = "status";
+      status.textContent = RUN_STATUS_LABELS[run.status] || run.status || "Status unbekannt";
+      const meta = document.createElement("p");
+      const createdAt = run.created_at ? new Date(run.created_at).toLocaleString() : "Datum unbekannt";
+      meta.className = "document-meta";
+      meta.textContent = `${run.procedure_code || "Ohne Verfahren"} · ${createdAt}`;
+      item.append(title, status, meta);
+
+      if (run.operator_decision) {
+        const note = document.createElement("p");
+        note.className = "decision-review-note";
+        note.textContent = run.operator_decision;
+        item.append(note);
+      }
+
+      if (["owner", "admin"].includes(state.companyRole) && run.status === "pending_review") {
+        const actions = document.createElement("div");
+        actions.className = "decision-review-actions";
+        actions.append(
+          makeButton("Plan freigeben", "button button-primary", () => reviewDecisionRun(run.run_id, "approved")),
+          makeButton("Info anfordern", "button button-quiet", () => reviewDecisionRun(run.run_id, "needs_info")),
+          makeButton("Ablehnen", "button button-quiet", () => reviewDecisionRun(run.run_id, "rejected")),
+        );
+        item.append(actions);
+      }
+      target.append(item);
+    }
+  }
+
+  async function loadDecisionRuns() {
+    if (!elements.decisionRunList || !state.companyId) return;
+    elements.decisionRunError.textContent = "";
+    elements.decisionRunList.replaceChildren();
+    const loading = document.createElement("p");
+    loading.className = "muted";
+    loading.textContent = "Arbeitspläne werden geladen …";
+    elements.decisionRunList.append(loading);
+    try {
+      const runs = await api(`/api/companies/${state.companyId}/decision-runs?limit=50`);
+      renderDecisionRuns(runs);
+    } catch (error) {
+      elements.decisionRunList.replaceChildren();
+      elements.decisionRunError.textContent = error.message || "Arbeitspläne konnten nicht geladen werden.";
+    }
+  }
+
+  async function createDecisionPlan(event) {
+    event.preventDefault();
+    const message = elements.decisionMessage.value.trim();
+    if (!message || !state.companyId) return;
+    elements.decisionPlanError.textContent = "";
+    elements.decisionPlanResult.hidden = true;
+    elements.decisionSubmit.disabled = true;
+    elements.decisionSubmit.textContent = "Plan wird erstellt …";
+    try {
+      const plan = await api("/api/decision-plan", {
+        method: "POST",
+        body: JSON.stringify({ customer_message: message, company_id: state.companyId }),
+      });
+      renderDecisionPlan(plan);
+      elements.decisionMessage.value = "";
+      await loadDecisionRuns();
+      showToast("Arbeitsplan wurde gespeichert und wartet auf Prüfung.");
+    } catch (error) {
+      elements.decisionPlanError.textContent = error.message || "Der Arbeitsplan konnte nicht erstellt werden.";
+    } finally {
+      elements.decisionSubmit.disabled = false;
+      elements.decisionSubmit.textContent = "Arbeitsplan erstellen →";
+    }
+  }
+
+  async function reviewDecisionRun(runId, status) {
+    const decisions = {
+      approved: "Plan freigeben",
+      needs_info: "Weitere Informationen anfordern",
+      rejected: "Plan ablehnen",
+    };
+    const action = decisions[status];
+    if (!action) return;
+    if (!window.confirm(`${action}? Dies bestätigt nur den Arbeitsplan und führt keine externe Aktion aus.`)) return;
+    const rationale = window.prompt("Kommentar für das Audit-Protokoll (optional):", "");
+    if (rationale === null) return;
+    elements.decisionRunError.textContent = "";
+    try {
+      await api(`/api/companies/${state.companyId}/decision-runs/${runId}/review`, {
+        method: "POST",
+        body: JSON.stringify({ status, operator_decision: rationale.trim() || null }),
+      });
+      showToast("Prüfentscheidung wurde protokolliert. Es wurde keine externe Aktion ausgeführt.");
+      await loadDecisionRuns();
+    } catch (error) {
+      elements.decisionRunError.textContent = error.message || "Die Prüfentscheidung konnte nicht gespeichert werden.";
+    }
+  }
+
   async function sendGeneralConversation(event) {
     event.preventDefault();
     const message = elements.generalMessage.value.trim();
@@ -688,7 +954,7 @@
     elements.answerPanel.hidden = true;
     try {
       await loadIntegrations();
-      await Promise.all([loadKnowledge(), loadHistory()]);
+      await Promise.all([loadKnowledge(), loadHistory(), loadDecisionRuns()]);
     } catch (error) {
       elements.integrationError.textContent = error.message || "Unternehmensdaten konnten nicht geladen werden.";
     }
@@ -696,6 +962,8 @@
 
   elements.askForm.addEventListener("submit", askVandal);
   elements.generalForm?.addEventListener("submit", sendGeneralConversation);
+  elements.decisionForm?.addEventListener("submit", createDecisionPlan);
+  $("#refresh-decision-runs")?.addEventListener("click", loadDecisionRuns);
   knowledgeForm?.addEventListener("submit", createKnowledgeDocument);
   $("#refresh-knowledge")?.addEventListener("click", loadKnowledge);
   $("#refresh-history")?.addEventListener("click", loadHistory);
