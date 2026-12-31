@@ -58,14 +58,14 @@ class InvitationAcceptedResponse(BaseModel):
 class PiInvitationCreateRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    pi_uid: str = Field(min_length=1, max_length=255, pattern=r"^\\S+$")
+    pi_uid: str = Field(min_length=1, max_length=255, pattern=r"^\S+$")
     role: InviteRole = "employee"
 
 
 class PiInvitationAcceptRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    token: str = Field(min_length=32, max_length=128, pattern=r"^\\S+$")
+    token: str = Field(min_length=32, max_length=128, pattern=r"^\S+$")
 
 
 class PiInvitationCreatedResponse(BaseModel):
