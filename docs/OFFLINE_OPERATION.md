@@ -17,7 +17,7 @@ This fallback does not provide stemming, synonyms, translation, intent inference
 
 ## When embeddings are configured
 
-When an embedding provider key is present, VANDAL continues to use semantic retrieval for chunks that have vectors. It also checks keyword-only chunks and can return them alongside semantic results. Existing keyword-only chunks are not silently re-embedded; a separate, controlled re-indexing process would be needed to create vectors later.
+Set `KNOWLEDGE_EMBEDDINGS_MODE=keyword` to force this mode even when an OpenAI key remains configured. In the default `auto` mode, when an embedding provider key is present, VANDAL continues to use semantic retrieval for chunks that have vectors. It also checks keyword-only chunks and can return them alongside semantic results. Existing keyword-only chunks are not silently re-embedded; a separate, controlled re-indexing process would be needed to create vectors later.
 
 ## File and database safeguards
 
