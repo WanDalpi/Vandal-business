@@ -270,7 +270,7 @@ def test_pi_link_requires_explicit_confirmation(monkeypatch):
         engine.dispose()
 
 
-def test_pi_app_has_memory_only_vandal_oidc_and_explicit_link_confirmation():
+def test_pi_app_uses_pi_only_sign_in_and_memory_only_vandal_session():
     from pathlib import Path
 
     root = Path(__file__).resolve().parents[1]
@@ -278,19 +278,19 @@ def test_pi_app_has_memory_only_vandal_oidc_and_explicit_link_confirmation():
     app_js = (root / "pi_app" / "app.js").read_text(encoding="utf-8")
     main_py = (root / "app" / "main.py").read_text(encoding="utf-8")
 
-    assert "https://cdn.auth0.com/js/auth0-spa-js/2.32/auth0-spa-js.production.js" in index_html
     assert "https://sdk.minepi.com/pi-sdk.js" in index_html
-    assert "cacheLocation: \"memory\"" in app_js
-    assert 'redirect_uri: `${window.location.origin}/pi-app/`' in app_js
-    assert '"/api/pi/auth/link-intent"' in app_js
-    assert '"/api/pi/auth/verify"' in app_js
-    assert '"/api/pi/auth/link"' in app_js
-    assert "confirm: true" in app_js
-    assert "if (!state.pendingPiAccessToken || !state.auth) return;" in app_js
-    assert "if (!state.pendingPiAccessToken || !state.linkIntent || !state.auth) return;" not in app_js
+    assert "cdn.auth0.com" not in index_html
+    assert "Sign in with Pi" in index_html
+    assert '"/api/pi/auth/session"' in app_js
+    assert "state.sessionToken = result.access_token" in app_js
+    assert "auth.accessToken" in app_js
+    assert "state.pendingPiAccessToken" not in app_js
+    assert "state.auth" not in app_js
     assert "localStorage" not in app_js
-    assert "https://cdn.auth0.com" in main_py
     assert "frame-ancestors https://app-cdn.minepi.com" in main_py
+    pi_csp = main_py.split('if is_pi_app:', 1)[1]
+    assert "cdn.auth0.com" not in pi_csp
+    assert "https://sdk.minepi.com" in pi_csp
 
 
 def test_pi_link_rejection_writes_privacy_safe_failure_audit(monkeypatch):
@@ -526,14 +526,15 @@ def test_pi_failure_audit_restores_authenticated_rls_context(monkeypatch):
 
 
 
-def test_pi_ui_reconciles_ambiguous_link_response_without_logging_payment_ids():
+def test_pi_ui_exchanges_provider_token_and_does_not_persist_it():
     from pathlib import Path
 
     root = Path(__file__).resolve().parents[1]
     app_js = (root / "pi_app" / "app.js").read_text(encoding="utf-8")
-    assert 'if (error?.status === 409 && state.auth)' in app_js
-    assert 'vandalApi("/api/pi/auth/link-status", statusToken)' in app_js
-    assert 'linkStatus?.linked === true' in app_js
+    assert 'fetch("/api/pi/auth/session"' in app_js
+    assert "state.sessionToken = result.access_token" in app_js
+    assert "state.pendingPiAccessToken" not in app_js
+    assert "localStorage" not in app_js
     assert 'payment?.identifier' not in app_js
     assert 'console.warn("Incomplete Pi payment' not in app_js
 
@@ -558,7 +559,7 @@ def test_pi_ui_live_ai_requires_operator_flag_and_company_selection():
     app_js = (root / "pi_app" / "app.js").read_text(encoding="utf-8")
     html = (root / "pi_app" / "index.html").read_text(encoding="utf-8")
     assert "state.piLiveAiEnabled = state.config.pi_live_ai_enabled === true" in app_js
-    assert "if (!state.piLiveAiEnabled || !companySelect.value || !state.auth) return" in app_js
+    assert "if (!state.piLiveAiEnabled || !companySelect.value || !state.sessionToken) return" in app_js
     assert 'vandalApi("/api/me/companies", token)' in app_js
     assert 'vandalApi("/api/draft-reply", token' in app_js
     assert "PI_APP_LIVE_AI_ENABLED" in html
