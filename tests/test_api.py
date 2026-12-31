@@ -10,16 +10,18 @@ from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 import jwt
 import pytest
+from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
 from fastapi import HTTPException
 from jwt.exceptions import PyJWKClientConnectionError, PyJWKClientError
 
 from app.agent.employee import EmployeeGenerationError, parse_employee_output
 from app.main import app
-from app.db.models import AuditEvent, Base, Company, Invitation, KnowledgeChunk, KnowledgeDocument, KnowledgeDocumentFile, KnowledgeDocumentVersion, Membership, User
+from app.db.models import AuditEvent, Base, Company, Invitation, PiInvitation, KnowledgeChunk, KnowledgeDocument, KnowledgeDocumentFile, KnowledgeDocumentVersion, Membership, User
 from app.db.session import get_db
 from app.schemas.company import CompanyContext
 from app.schemas.employee import EmployeeDraft
+from app.security.pi_session import PI_SESSION_ISSUER, create_pi_session_token
 
 
 TEST_ISSUER = "https://vandal-test.eu.auth0.com/"
@@ -2316,3 +2318,170 @@ def test_decision_run_is_persisted_and_operator_review_is_audited():
         json={"status": "rejected"},
     )
     assert duplicate.status_code == 409
+
+
+
+# Pi-only company invitation workflow
+
+def _create_pi_identity(pi_uid: str) -> UUID:
+    with TEST_SESSION_FACTORY() as db:
+        user = User(issuer=PI_SESSION_ISSUER, subject=pi_uid, status="active")
+        db.add(user)
+        db.commit()
+        return user.id
+
+
+def _pi_session_token(monkeypatch, user_id: UUID, pi_uid: str) -> str:
+    private_pem = _PRIVATE_KEY.private_bytes(
+        encoding=serialization.Encoding.PEM,
+        format=serialization.PrivateFormat.PKCS8,
+        encryption_algorithm=serialization.NoEncryption(),
+    ).decode()
+    public_pem = _PUBLIC_KEY.public_bytes(
+        encoding=serialization.Encoding.PEM,
+        format=serialization.PublicFormat.SubjectPublicKeyInfo,
+    ).decode()
+    monkeypatch.setenv("PI_SESSION_PRIVATE_KEY", private_pem)
+    monkeypatch.setenv("PI_SESSION_PUBLIC_KEY", public_pem)
+    monkeypatch.setenv("PI_SESSION_KEY_ID", "test-pi-session")
+    token, _expires = create_pi_session_token(str(user_id), pi_uid)
+    return token
+
+
+def test_owner_can_invite_verified_pi_identity_and_pi_user_accepts_once(monkeypatch):
+    pi_uid = "verified-pi-invitee-001"
+    pi_user_id = _create_pi_identity(pi_uid)
+    created = request(
+        "POST",
+        f"/api/companies/{TEST_COMPANY_ID}/pi-invitations",
+        json={"pi_uid": pi_uid, "role": "employee"},
+    )
+    assert created.status_code == 201
+    body = created.json()
+    assert body["pi_uid"] == pi_uid
+    assert body["role"] == "employee"
+    assert len(body["invitation_token"]) >= 32
+
+    with TEST_SESSION_FACTORY() as db:
+        invitation = db.get(PiInvitation, UUID(body["invitation_id"]))
+        assert invitation.token_hash == hashlib.sha256(body["invitation_token"].encode()).hexdigest()
+        assert body["invitation_token"] != invitation.token_hash
+        event = db.scalar(select(AuditEvent).where(
+            AuditEvent.event_type == "pi.invitation.created",
+            AuditEvent.target_id == str(invitation.id),
+        ))
+        assert event is not None
+        assert "pi_uid" not in event.details
+
+    token = _pi_session_token(monkeypatch, pi_user_id, pi_uid)
+    accepted = request(
+        "POST",
+        "/api/pi/invitations/accept",
+        token=token,
+        json={"token": body["invitation_token"]},
+    )
+    assert accepted.status_code == 201
+    assert accepted.json() == {
+        "company_id": str(TEST_COMPANY_ID),
+        "role": "employee",
+        "active": True,
+    }
+    with TEST_SESSION_FACTORY() as db:
+        membership = db.scalar(select(Membership).where(
+            Membership.company_id == TEST_COMPANY_ID,
+            Membership.user_id == pi_user_id,
+        ))
+        invitation = db.get(PiInvitation, UUID(body["invitation_id"]))
+        event = db.scalar(select(AuditEvent).where(
+            AuditEvent.event_type == "pi.invitation.accepted",
+            AuditEvent.target_id == str(invitation.id),
+        ))
+        assert membership is not None and membership.is_active is True
+        assert membership.role == "employee"
+        assert invitation.accepted_by_user_id == pi_user_id
+        assert invitation.accepted_at is not None
+        assert event is not None
+
+    replay = request(
+        "POST",
+        "/api/pi/invitations/accept",
+        token=token,
+        json={"token": body["invitation_token"]},
+    )
+    assert replay.status_code == 404
+
+
+def test_pi_invitation_cannot_be_claimed_by_another_pi_identity(monkeypatch):
+    intended_uid = "intended-pi-identity"
+    attacker_uid = "different-pi-identity"
+    _create_pi_identity(intended_uid)
+    attacker_id = _create_pi_identity(attacker_uid)
+    created = request(
+        "POST",
+        f"/api/companies/{TEST_COMPANY_ID}/pi-invitations",
+        json={"pi_uid": intended_uid, "role": "employee"},
+    )
+    token = _pi_session_token(monkeypatch, attacker_id, attacker_uid)
+    rejected = request(
+        "POST",
+        "/api/pi/invitations/accept",
+        token=token,
+        json={"token": created.json()["invitation_token"]},
+    )
+    assert rejected.status_code == 404
+    with TEST_SESSION_FACTORY() as db:
+        assert db.scalars(select(Membership).where(
+            Membership.company_id == TEST_COMPANY_ID,
+            Membership.user_id == attacker_id,
+        )).all() == []
+
+
+def test_admin_cannot_create_admin_pi_invitation():
+    with TEST_SESSION_FACTORY() as db:
+        actor = db.scalar(select(Membership).where(
+            Membership.company_id == TEST_COMPANY_ID,
+            Membership.user_id == TEST_USER_ID,
+        ))
+        actor.role = "admin"
+        db.commit()
+    employee = request(
+        "POST",
+        f"/api/companies/{TEST_COMPANY_ID}/pi-invitations",
+        json={"pi_uid": "pi-employee-uid", "role": "employee"},
+    )
+    admin = request(
+        "POST",
+        f"/api/companies/{TEST_COMPANY_ID}/pi-invitations",
+        json={"pi_uid": "pi-admin-uid", "role": "admin"},
+    )
+    assert employee.status_code == 201
+    assert admin.status_code == 403
+
+
+def test_duplicate_pending_pi_invitation_is_rejected():
+    payload = {"pi_uid": "same-pi-uid", "role": "employee"}
+    first = request("POST", f"/api/companies/{TEST_COMPANY_ID}/pi-invitations", json=payload)
+    second = request("POST", f"/api/companies/{TEST_COMPANY_ID}/pi-invitations", json=payload)
+    assert first.status_code == 201
+    assert second.status_code == 409
+
+
+def test_pi_invitation_owner_can_revoke_and_list_hides_token():
+    created = request(
+        "POST",
+        f"/api/companies/{TEST_COMPANY_ID}/pi-invitations",
+        json={"pi_uid": "pi-revoke-uid", "role": "employee"},
+    )
+    invitation_id = created.json()["invitation_id"]
+    listed = request("GET", f"/api/companies/{TEST_COMPANY_ID}/pi-invitations")
+    assert listed.status_code == 200
+    entry = next(item for item in listed.json() if item["invitation_id"] == invitation_id)
+    assert entry["status"] == "pending"
+    assert "token_hash" not in entry
+    assert "invitation_token" not in entry
+    revoked = request(
+        "POST",
+        f"/api/companies/{TEST_COMPANY_ID}/pi-invitations/{invitation_id}/revoke",
+    )
+    assert revoked.status_code == 200
+    assert revoked.json() == {"invitation_id": invitation_id, "revoked": True}
