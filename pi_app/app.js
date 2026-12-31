@@ -376,7 +376,9 @@
     piLogin.disabled = true;
     try {
       if (state.piSignInReady && typeof window.Pi.signIn === "function") {
-        const oauthState = window.crypto.randomUUID();
+        const stateBytes = new Uint8Array(32);
+        window.crypto.getRandomValues(stateBytes);
+        const oauthState = Array.from(stateBytes, (value) => value.toString(16).padStart(2, "0")).join("");
         window.sessionStorage.setItem("pi_oauth_state", oauthState);
         setStatus("Opening secure Pi Sign-in…");
         window.Pi.signIn({
