@@ -41,6 +41,7 @@
             <button class="nav-item active" type="button" data-view="overview"><span>⌂</span> Übersicht</button>
             <button class="nav-item" type="button" data-view="conversation"><span>✳</span> Unterhaltung</button>
             <button class="nav-item" type="button" data-view="assistant"><span>⌕</span> App-Suche</button>
+            <button class="nav-item" type="button" data-view="tasks"><span>▣</span> Aufgaben</button>
             <button class="nav-item" type="button" data-view="knowledge"><span>▤</span> Firmenwissen</button>
             <button class="nav-item" type="button" data-view="history"><span>◷</span> Verlauf</button>
             <button class="nav-item" type="button" data-view="integrations"><span>⌘</span> Integrationen</button>
@@ -65,7 +66,7 @@
               <article class="stat-card"><span class="stat-icon">◷</span><span class="stat-label">VERLAUF</span><strong id="history-count">–</strong><small>Aktive Unterhaltungen</small></article>
             </div>
             <div class="content-grid">
-              <article class="panel"><div class="panel-heading"><div><div class="eyebrow">QUICK ACCESS</div><h2>Direkt loslegen</h2></div></div><div class="quick-links"><button type="button" data-go="assistant"><b>✳</b><span><strong>VANDAL fragen</strong><small>Informationen aus verbundenen Apps finden</small></span><i>→</i></button><button type="button" data-go="knowledge"><b>▤</b><span><strong>Firmenwissen pflegen</strong><small>Interne Informationen zentral ablegen</small></span><i>→</i></button><button type="button" data-go="integrations"><b>⌘</b><span><strong>Apps verbinden</strong><small>Google Workspace und Microsoft 365</small></span><i>→</i></button></div></article>
+              <article class="panel"><div class="panel-heading"><div><div class="eyebrow">QUICK ACCESS</div><h2>Direkt loslegen</h2></div></div><div class="quick-links"><button type="button" data-go="assistant"><b>✳</b><span><strong>VANDAL fragen</strong><small>Informationen aus verbundenen Apps finden</small></span><i>→</i></button><button type="button" data-go="knowledge"><b>▤</b><span><strong>Firmenwissen pflegen</strong><small>Interne Informationen zentral ablegen</small></span><i>→</i></button><button type="button" data-go="integrations"><b>⌘</b><span><strong>Apps verbinden</strong><small>Google Workspace und Microsoft 365</small></span><i>→</i></button><button type="button" data-go="tasks"><b>▣</b><span><strong>Aufgabe planen</strong><small>Vorgang strukturieren und prüfen lassen</small></span><i>→</i></button></div></article>
               <article class="panel status-panel"><div class="eyebrow">KONTROLLE & SICHERHEIT</div><h2>Du behältst die Kontrolle.</h2><ul><li>Unternehmensdaten bleiben mandantengetrennt.</li><li>VANDAL greift lesend auf verbundene Daten zu; externe Inhalte werden nicht verändert.</li><li>Verbundene Apps werden nur mit freigegebenen Leserechten durchsucht.</li></ul><span class="read-only-pill">MENSCHLICHE FREIGABE</span></article>
             </div>
           </section>
@@ -93,6 +94,32 @@
               </form>
               <p id="general-conversation-error" class="error-text" role="alert"></p>
             </section>
+          </section>
+
+          <section class="view-panel" data-panel="tasks" id="tasks-view">
+            <div class="page-heading">
+              <div><div class="eyebrow">DETERMINISTIC WORKFLOW PLANNING</div><h1>Aufgaben planen</h1><p class="muted">VANDAL erkennt den Vorgang, sammelt offene Punkte und erstellt einen nachvollziehbaren Arbeitsplan.</p></div>
+              <span class="read-only-pill">OHNE OPENAI API</span>
+            </div>
+            <div class="content-grid decision-layout">
+              <section class="panel">
+                <div class="panel-heading"><div><div class="eyebrow">NEUER VORGANG</div><h2>Was ist passiert?</h2><p class="muted">Beschreibe eine Kundenanfrage, Bestellung, Reklamation, einen Termin oder ein internes Anliegen.</p></div></div>
+                <form id="decision-plan-form">
+                  <label class="field-label" for="decision-message">Vorgang beschreiben</label>
+                  <textarea id="decision-message" rows="6" maxlength="12000" placeholder="Zum Beispiel: Der Kunde meldet eine beschädigte Lieferung und bittet um Ersatz …" required></textarea>
+                  <div class="ask-actions"><span class="muted small">Mehrsprachige Regelanalyse · keine externen Aktionen</span><button id="decision-plan-submit" class="button button-primary" type="submit">Arbeitsplan erstellen →</button></div>
+                </form>
+                <p id="decision-plan-error" class="error-text" role="alert"></p>
+                <section id="decision-plan-result" class="decision-plan-result" hidden aria-live="polite"></section>
+                <p class="review-note">Die Analyse nutzt feste, überprüfbare Regeln. Firmenwissen aus Vektor-Suche wird ohne Embedding-Anbieter als nicht verfügbar markiert. Jeder Plan bleibt prüfpflichtig.</p>
+              </section>
+              <section class="panel">
+                <div class="panel-heading"><div><div class="eyebrow">ARBEITSWARTESCHLANGE</div><h2>Prüfung und Verlauf</h2><p class="muted">Gespeicherte Pläne dieses Unternehmens.</p></div><button id="refresh-decision-runs" class="button button-quiet" type="button">Aktualisieren</button></div>
+                <div id="decision-run-list" class="decision-run-list"><p class="muted">Aufgaben werden geladen …</p></div>
+                <p id="decision-run-error" class="error-text" role="alert"></p>
+              </section>
+            </div>
+            <p class="review-note">Wichtig: Die Freigabe bestätigt ausschließlich den Arbeitsplan. Sie startet keine Buchung, Nachricht, Zahlung, Änderung oder sonstige externe Aktion.</p>
           </section>
 
           <section class="view-panel" data-panel="knowledge">
