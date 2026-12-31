@@ -24,6 +24,8 @@ def test_public_config_exposes_only_allowlisted_https_oidc_values(monkeypatch):
         "client_id": "approved-spa-client",
         "auth_configured": True,
         "pi_live_ai_enabled": False,
+        "pi_signin_client_id": "",
+        "pi_signin_redirect_uri": "",
     }
 
 
