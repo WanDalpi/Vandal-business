@@ -33,6 +33,7 @@ def test_staging_postgres_uses_system_ca_bundle_and_keeps_verify_full(monkeypatc
     monkeypatch.setenv("STAGING_NEON_PROJECT_ID", "purple-shape-35373626")
     monkeypatch.setenv("STAGING_NEON_BRANCH_ID", "br-young-violet-bgmk58n1")
     monkeypatch.setenv("STAGING_DATABASE_HOST", "db.example.test")
+    monkeypatch.setenv("STAGING_MIGRATION_DATABASE_HOST", "db.example.test")
     monkeypatch.setenv("STAGING_REDIS_HOST", "cache.example.test")
     captured = {"engines": []}
 
@@ -265,6 +266,29 @@ def test_staging_resource_identity_accepts_exact_pinned_hosts():
         "db.example.test",
         "cache.example.test",
     ) is None
+
+
+def test_staging_resource_identity_accepts_distinct_runtime_and_migration_hosts():
+    assert validation.verify_staging_resource_identity(
+        "postgresql+psycopg://user:secret@pooler.example.test/app?sslmode=verify-full",
+        "postgresql+psycopg://migrator:secret@direct.example.test/app?sslmode=verify-full",
+        "rediss://default:token@cache.example.test:6379/0",
+        "pooler.example.test",
+        "cache.example.test",
+        "direct.example.test",
+    ) is None
+
+
+def test_staging_resource_identity_rejects_unpinned_migration_host():
+    with pytest.raises(ValueError, match="STAGING_MIGRATION_DATABASE_HOST"):
+        validation.verify_staging_resource_identity(
+            "postgresql+psycopg://user:secret@pooler.example.test/app?sslmode=verify-full",
+            "postgresql+psycopg://migrator:secret@wrong.example.test/app?sslmode=verify-full",
+            "rediss://default:token@cache.example.test:6379/0",
+            "pooler.example.test",
+            "cache.example.test",
+            "direct.example.test",
+        )
 
 
 def test_staging_resource_identity_rejects_url_in_host_pin():
