@@ -40,6 +40,11 @@
     generalSend: $("#general-send"),
     generalTranscript: $("#general-transcript"),
     generalError: $("#general-conversation-error"),
+    knowledgeSearchForm: $("#knowledge-search-form"),
+    knowledgeSearchQuery: $("#knowledge-search-query"),
+    knowledgeSearchSubmit: $("#knowledge-search-submit"),
+    knowledgeSearchError: $("#knowledge-search-error"),
+    knowledgeSearchResults: $("#knowledge-search-results"),
   };
 
 
@@ -123,6 +128,61 @@
       knowledgeList.replaceChildren();
       knowledgeError.textContent = error.message || "Firmenwissen konnte nicht geladen werden.";
       knowledgeCount.textContent = "–";
+    }
+  }
+
+
+  function renderKnowledgeSearchResults(results) {
+    const target = elements.knowledgeSearchResults;
+    if (!target) return;
+    target.replaceChildren();
+    if (!Array.isArray(results) || !results.length) {
+      const empty = document.createElement("p");
+      empty.className = "muted";
+      empty.textContent = "Keine passenden aktiven Wissenseinträge gefunden.";
+      target.append(empty);
+      return;
+    }
+    for (const result of results) {
+      const card = document.createElement("article");
+      card.className = "knowledge-search-result";
+      const top = document.createElement("div");
+      top.className = "knowledge-search-result-top";
+      const title = document.createElement("strong");
+      title.textContent = result.title || "Firmenwissen";
+      const method = document.createElement("span");
+      method.className = "read-only-pill";
+      method.textContent = result.retrieval_method === "semantic" ? "SEMANTIC" : "KEYWORD";
+      top.append(title, method);
+      const excerpt = document.createElement("p");
+      excerpt.textContent = result.excerpt || "";
+      const meta = document.createElement("span");
+      meta.className = "document-meta";
+      meta.textContent = `Abschnitt ${Number(result.chunk_index) + 1} · Quelle: ${result.document_id}`;
+      card.append(top, excerpt, meta);
+      target.append(card);
+    }
+  }
+
+  async function searchKnowledge(event) {
+    event.preventDefault();
+    const query = elements.knowledgeSearchQuery.value.trim();
+    if (!query || !state.companyId) return;
+    elements.knowledgeSearchError.textContent = "";
+    elements.knowledgeSearchResults.replaceChildren();
+    elements.knowledgeSearchSubmit.disabled = true;
+    elements.knowledgeSearchSubmit.textContent = "Suche …";
+    try {
+      const results = await api(`/api/companies/${state.companyId}/knowledge/search`, {
+        method: "POST",
+        body: JSON.stringify({ query, limit: 5 }),
+      });
+      renderKnowledgeSearchResults(results);
+    } catch (error) {
+      elements.knowledgeSearchError.textContent = error.message || "Wissenssuche fehlgeschlagen.";
+    } finally {
+      elements.knowledgeSearchSubmit.disabled = false;
+      elements.knowledgeSearchSubmit.textContent = "Suchen →";
     }
   }
 
@@ -686,6 +746,9 @@
     const knowledgeCreatePanel = $("#knowledge-create-panel");
     if (knowledgeCreatePanel) knowledgeCreatePanel.hidden = !canRead;
     elements.answerPanel.hidden = true;
+    elements.knowledgeSearchForm?.reset();
+    if (elements.knowledgeSearchResults) elements.knowledgeSearchResults.replaceChildren();
+    if (elements.knowledgeSearchError) elements.knowledgeSearchError.textContent = "";
     try {
       await loadIntegrations();
       await Promise.all([loadKnowledge(), loadHistory()]);
@@ -697,6 +760,7 @@
   elements.askForm.addEventListener("submit", askVandal);
   elements.generalForm?.addEventListener("submit", sendGeneralConversation);
   knowledgeForm?.addEventListener("submit", createKnowledgeDocument);
+  elements.knowledgeSearchForm?.addEventListener("submit", searchKnowledge);
   $("#refresh-knowledge")?.addEventListener("click", loadKnowledge);
   $("#refresh-history")?.addEventListener("click", loadHistory);
   $("#refresh-integrations")?.addEventListener("click", () => loadIntegrations().catch((error) => { elements.integrationError.textContent = error.message || "Verbindungen konnten nicht geladen werden."; }));
