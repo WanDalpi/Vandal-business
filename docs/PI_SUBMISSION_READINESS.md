@@ -35,7 +35,7 @@ This checklist separates repository implementation from owner-side provider setu
 ## Critical Mainnet compliance blockers
 
 - [ ] **Verify Pi-only sign-in end to end.** The code path now uses Pi Authentication as the sole Pioneer-facing login method, but it is not ready for Mainnet until the dedicated RSA keys are configured, migrations are applied in the isolated environment, the Pi Browser Sandbox flow passes manual verification, and the short-lived VANDAL session is proven to be revoked/expired correctly. Preserve tenant security by requiring an explicit invitation/membership flow; never grant a company role merely because a Pi identity authenticated.
-- [ ] **Implement and verify PiNet integration.** Pi Next lists PiNet integration as a required submission item; it is not currently verified in this prototype.
+- [ ] **Complete PiNet portal registration and verification.** The app now exposes a public preview before authentication so ordinary browsers can view its interface without Pi SDK access. Official PiNet setup is portal-side: the app must first be listed in the Ecosystem App, then its owner registers a PiNet subdomain under the verified app domain in Developer Portal. This cannot be completed in repository code and remains an owner-side gate.
 - [ ] Confirm whether the app offers any paid service or other transaction. If it does, every transaction must be Pi-only under Mainnet Listing Requirements. Pi payments are strongly aligned with Pi Next and should be implemented server-authoritatively if monetization is part of the submitted product; do not claim payments until end-to-end verified.
 
 ## Owner-side Pi and identity verification
@@ -67,7 +67,7 @@ This checklist separates repository implementation from owner-side provider setu
 - [ ] Finalize a concise, accurate English description focused on the utility available inside the Pi ecosystem.
 - [ ] Create and approve an original app logo; the current lettermark is only a UI placeholder.
 - [ ] Validate and publish the complete privacy policy; the current privacy page is a prototype notice.
-- [ ] Verify PiNet integration and the app’s actual Mainnet/Pi Browser navigation behavior.
+- [ ] After Ecosystem App listing, register the PiNet subdomain in Developer Portal and verify the ordinary-browser public preview plus Pi Browser deep-link/authentication behavior.
 - [ ] Capture current, genuine Pi Sandbox screenshots; do not use simulated screens as proof of live authentication.
 - [ ] Record and publish a public demo video of at most 3 minutes, following `PI_HACKATHON_JURY_DEMO.md`.
 - [ ] Recheck all listing fields, screenshots, links and app functionality in Pi Developer Web Console.
