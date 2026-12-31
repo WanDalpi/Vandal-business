@@ -52,7 +52,16 @@ def upgrade() -> None:
         CREATE POLICY pi_invitations_select_tenant ON pi_invitations
         FOR SELECT
         USING (
-            company_id = nullif(current_setting('app.company_id', true), '')::uuid
+            (
+                company_id = nullif(current_setting('app.company_id', true), '')::uuid
+                AND EXISTS (
+                    SELECT 1 FROM memberships AS m
+                    WHERE m.company_id = pi_invitations.company_id
+                      AND m.user_id = nullif(current_setting('app.user_id', true), '')::uuid
+                      AND m.is_active IS TRUE
+                      AND m.role IN ('owner', 'admin')
+                )
+            )
             OR (
                 nullif(current_setting('app.oidc_issuer', true), '') = '{PI_SESSION_ISSUER}'
                 AND pi_uid = nullif(current_setting('app.oidc_subject', true), '')
