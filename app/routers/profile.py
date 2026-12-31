@@ -58,7 +58,8 @@ def public_config():
         and len(pi_signin_client_id) <= 256
         and valid_https_url(app_parts)
         and valid_https_url(pi_redirect_parts)
-        and pi_redirect_parts.hostname == app_parts.hostname
+        and app_parts.path in {"", "/"}
+        and pi_redirect_parts.netloc == app_parts.netloc
         and pi_redirect_parts.path == "/signin/callback"
     )
     auth_configured = bool(
@@ -69,6 +70,7 @@ def public_config():
         and client_id in allowed_client_ids
         and audience not in allowed_client_ids
     )
+    pi_sandbox = os.getenv("PI_APP_SANDBOX", "true").strip().lower() in {"1", "true"}
     return {
         "issuer": issuer if valid_issuer else "",
         "domain": issuer_parts.hostname if valid_issuer else "",
@@ -77,6 +79,7 @@ def public_config():
         "auth_configured": auth_configured,
         "pi_signin_client_id": pi_signin_client_id if pi_signin_configured else "",
         "pi_signin_redirect_uri": pi_signin_redirect_uri if pi_signin_configured else "",
+        "pi_sandbox": pi_sandbox,
         "pi_live_ai_enabled": os.getenv("PI_APP_LIVE_AI_ENABLED", "false").strip().lower() in {"1", "true"},
     }
 
