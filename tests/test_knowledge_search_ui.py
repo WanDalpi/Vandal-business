@@ -43,3 +43,15 @@ def test_knowledge_search_has_small_screen_layout():
 
     assert ".knowledge-search-controls" in styles
     assert "@media(max-width:600px)" in styles
+
+
+
+def test_knowledge_search_drops_results_from_a_previous_company_request():
+    script = SCRIPT.read_text(encoding="utf-8")
+    search = script.split("async function searchKnowledge(event)", 1)[1].split(
+        "async function createKnowledgeDocument(event)", 1
+    )[0]
+
+    assert "const requestedCompanyId = state.companyId;" in search
+    assert "if (state.companyId !== requestedCompanyId) return;" in search
+    assert "if (state.companyId === requestedCompanyId)" in search
