@@ -306,8 +306,10 @@ def test_pi_app_uses_pi_only_sign_in_and_memory_only_vandal_session():
     assert 'id="team-nav"' in index_html
     assert 'id="show-pi-uid"' in index_html
     assert 'id="pi-invitation-form"' in index_html
+    assert 'id="pi-accept-form"' in index_html
     assert '"/api/pi/auth/me"' in app_js
-    assert '"/api/pi/invitations/accept"' not in app_js or '"/api/companies/"' in app_js
+    assert '"/api/pi/invitations/accept"' in app_js
+    assert '"/pi-invitations"' in app_js
     assert 'adminOption.disabled = selected.role !== "owner"' in app_js
     assert 'invitation_token' in app_js
 
