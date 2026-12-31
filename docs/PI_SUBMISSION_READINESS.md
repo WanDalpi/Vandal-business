@@ -1,0 +1,70 @@
+# Pi Next Hackathon — Submission Readiness
+
+**Workstream:** VANDAL Business Workspace  
+**Branch:** `hackathon/pi-next-vandal-business`  
+**Deadline recorded in the project plan:** 2027-01-06 08:59 Europe/Berlin  
+**Last reviewed:** 2026-12-31
+
+This checklist separates repository implementation from owner-side provider setup and manual evidence. A green CI run is not proof of a live Pi Browser flow.
+
+## Implemented in the isolated branch
+
+- [x] Pi-specific responsive workspace entry point at `/pi-app/`.
+- [x] Pi SDK initialization in Sandbox mode.
+- [x] Server-side Pi access-token verification against the fixed Pi Platform `/v2/me` endpoint.
+- [x] Explicit linking of a verified Pi identity to an already authenticated VANDAL account; no implicit account, company, role, session or workspace grant.
+- [x] Short-lived, single-use account-link intent, uniqueness constraints, tenant-safe persistence and privacy-conscious audit events.
+- [x] Existing tenant-authorized live draft endpoint wired behind the default-off `PI_APP_LIVE_AI_ENABLED` operator flag.
+- [x] Local multilingual deterministic demo, clearly labelled as a simulation.
+- [x] Complaint demo increment: classification, operator-review priority, missing-information checklist, safe internal steps, risk guardrail and multilingual draft.
+- [x] Jury demo script updated to distinguish local simulation from live AI.
+
+## Automated validation
+
+- [x] The previous branch head `9c71d521` had a successful GitHub Actions test run on 2026-12-31.
+- [ ] Wait for and verify GitHub Actions on the complaint-workflow commits and this checklist commit.
+- [ ] Review any failed browser-JavaScript, migration, PostgreSQL, security or dependency-audit step before proceeding.
+
+## Owner-side Pi and identity verification
+
+- [ ] Confirm Pi Developer Web Console app registration and the exact Sandbox URL.
+- [ ] Add the exact non-production `/pi-app/` callback and logout URLs plus the exact origin to Auth0; do not use wildcard URLs.
+- [ ] Open the app in Pi Browser/Sandbox and complete the full manual checklist in `PI_SANDBOX_MANUAL_VERIFICATION.md`.
+- [ ] Verify cancel, confirm, refresh, second-account isolation, duplicate-link rejection and failure recovery with synthetic accounts only.
+- [ ] Capture safe evidence: branch, commit, environment labels and pass/fail results only. Never capture tokens, secrets or raw Pi UIDs.
+
+## Live AI and end-to-end business workflow
+
+- [ ] Keep `PI_APP_LIVE_AI_ENABLED=false` unless the owner explicitly approves provider spend and a spending limit.
+- [ ] Provision a synthetic company and least-privilege test membership in the isolated non-production environment.
+- [ ] If spend is approved, run one live complaint draft through the tenant-authorized VANDAL workflow; verify company context, approved sources, quality warnings, saved draft, human approval state and `sent=false`.
+- [ ] Verify the operator can edit/reject/approve the draft and that no customer message is sent automatically.
+- [ ] Do not describe the local rules-based complaint demo as live AI or as connected to real order records.
+
+## Pi payments
+
+- [ ] No server-authoritative Pi payment lifecycle is implemented in this prototype yet.
+- [ ] Confirm whether a payment flow is actually required for this app's intended hackathon submission and whether a meaningful in-app Pi utility/payment is part of the final scope.
+- [ ] If included, implement server-side create/approve/complete/cancel and incomplete-payment recovery, provider verification, idempotency, audit and tests before enabling any real transaction.
+- [ ] Never trust client-side payment callbacks as proof of payment. Keep all payment secrets server-side and use Sandbox for verification.
+
+## Submission assets
+
+- [ ] Confirm final English app name: **VANDAL Business Workspace**.
+- [ ] Finalize a concise, accurate English description focused on the utility available inside the Pi ecosystem.
+- [ ] Create and approve an original app logo; the current lettermark is only a UI placeholder.
+- [ ] Validate and publish the complete privacy policy; the current privacy page is a prototype notice.
+- [ ] Capture current, genuine Pi Sandbox screenshots; do not use simulated screens as proof of live authentication.
+- [ ] Record and publish a public demo video of at most 3 minutes, following `PI_HACKATHON_JURY_DEMO.md`.
+- [ ] Recheck all listing fields, screenshots, links and app functionality in Pi Developer Web Console.
+
+## Release and safety boundaries
+
+- [x] Keep all hackathon work isolated from `main`.
+- [x] Render service `vandal-business-pi-testnet` is configured with auto-deploy disabled; pushing this branch does not automatically deploy it.
+- [ ] Do not trigger a Render deployment, change Auth0/Pi console settings, enable paid AI, make a real Pi payment, merge, or submit the application without the owner's separate approval.
+- [ ] Final submission is performed by the account owner after the checklist and demo evidence are reviewed.
+
+## Definition of ready to submit
+
+The app is ready only when the Pi Sandbox flow is manually verified, the demo tells the truth about simulated versus live behavior, required listing/privacy assets are complete, the public demo video is available, all relevant CI checks are green, and the account owner has reviewed the exact submission. A payment feature is not to be claimed unless it is implemented and verified end to end.
