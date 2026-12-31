@@ -106,7 +106,7 @@ _KEYWORD_STOP_WORDS = frozenset({
     "من", "في", "على", "إلى", "عن", "هذا", "هذه", "ما", "كيف", "متى",
 })
 MAX_KEYWORD_CANDIDATES = 500
-DEFAULT_KEYWORD_MINIMUM_SCORE = 0.25
+DEFAULT_KEYWORD_MINIMUM_SCORE = 0.35
 
 
 def _keyword_terms(value: str) -> set[str]:
