@@ -19,7 +19,7 @@ This checklist separates repository implementation from owner-side provider setu
 - [x] A dedicated RLS policy allows only the verified Pi issuer/subject to provision its own identity row.
 - [x] Company owners/admins can issue single-use, hashed invitations bound to a verified Pi UID; acceptance requires the matching Pi-only session and creates only the explicitly invited membership. Admin invitations remain owner-only.
 - [x] Existing tenant authorization and RLS continue to resolve the user from verified issuer/subject; Pi session user ID is cross-checked against the database row.
-- [x] Pi UID-bound invitation API: owner/admin creation, owner-only admin invitations, one-use hashed token, exact Pi UID matching, expiry/revocation/replay checks, tenant RLS and audit events. The Pi user can retrieve only their own verified UID. Owner-facing UI is not yet implemented.
+- [x] Pi UID-bound invitation API and UI: owner/admin creation, owner-only admin invitations, one-use hashed token, exact Pi UID matching, expiry/revocation/replay checks, tenant RLS and audit events. The Pioneer can retrieve only their own verified UID, accept a token from the intended Pi account, and view the assigned company role. Invitation lists are manager-only at both API and RLS layers.
 - [x] Existing Auth0 + Pi-link endpoints remain in the API for the non-Pi VANDAL surface but are not used by the Pioneer-facing Pi app.
 - [x] Existing tenant-authorized live draft endpoint wired behind the default-off `PI_APP_LIVE_AI_ENABLED` operator flag.
 - [x] Local multilingual deterministic demo, clearly labelled as a simulation.
@@ -31,6 +31,7 @@ This checklist separates repository implementation from owner-side provider setu
 
 - [x] GitHub Actions run `53016167009` for commit `d79461d0` completed successfully: **420 passed, 1 skipped**.
 - [x] GitHub Actions run `53021147227` for commit `b3a877e4` completed successfully: **436 passed, 1 skipped**, including browser JavaScript validation, migration graph, PostgreSQL migration upgrade/downgrade, least-privilege runtime grants and isolated PostgreSQL backup/restore.
+- [x] GitHub Actions run `53021901710` for commit `a887666e` completed successfully: **443 passed, 1 skipped**, including direct PostgreSQL RLS tests for Pi invitation visibility, manager-only creation, exact-UID acceptance, terminal state and employee denial, plus isolated backup/restore.
 - [x] GitHub Actions run `53021282157` for commit `4e7f83fa` completed successfully: **438 passed, 1 skipped**, including malformed invitation validation, disabled Pi identity rejection, and the requirement that non-Pi sessions cannot retrieve Pi UID data.
 - [x] Browser JavaScript validation, migration graph, PostgreSQL migration upgrade/downgrade, and isolated PostgreSQL backup/restore all passed on that run.
 - [x] Pi-only session, first-login provisioning, key mismatch/revocation, and unauthenticated PiNet public-preview assertions were included in the passing test suite.
