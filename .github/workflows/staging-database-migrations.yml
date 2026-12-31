@@ -21,7 +21,16 @@ jobs:
       MIGRATION_DATABASE_URL: ${{ secrets.STAGING_MIGRATION_DATABASE_URL }}
       EXPECTED_NEON_PROJECT_ID: ${{ vars.STAGING_NEON_PROJECT_ID }}
       EXPECTED_NEON_BRANCH_ID: ${{ vars.STAGING_NEON_BRANCH_ID }}
+      STAGING_DATABASE_SYNTHETIC_ONLY_ATTESTED: ${{ vars.STAGING_DATABASE_SYNTHETIC_ONLY_ATTESTED }}
     steps:
+      - name: Require independent synthetic-only staging attestation
+        shell: bash
+        run: |
+          if [ "$STAGING_DATABASE_SYNTHETIC_ONLY_ATTESTED" != "true" ]; then
+            echo "::error::Migration blocked. Independently verify this exact Neon staging branch contains synthetic-only data, has no production-derived parent or copied customer data, and set protected GitHub Environment variable STAGING_DATABASE_SYNTHETIC_ONLY_ATTESTED=true only after verification."
+            exit 1
+          fi
+
       - name: Check out main
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
