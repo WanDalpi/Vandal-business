@@ -220,6 +220,7 @@ async def logout(claims: dict = Depends(require_authenticated_operator)):
     return {"logged_out": True}
 
 
+@app.get("/signin/callback", include_in_schema=False)
 @app.get("/", include_in_schema=False)
 def serve_pi_workspace_root():
     """Serve the Pi workspace at the root domain required by Pi Developer Portal."""
