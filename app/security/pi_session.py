@@ -6,6 +6,8 @@ from datetime import datetime, timedelta, timezone
 from uuid import uuid4
 
 import jwt
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric.rsa import RSAPrivateKey, RSAPublicKey
 from fastapi import HTTPException, status
 
 
@@ -25,26 +27,22 @@ def _key_material() -> tuple[str, str, str]:
             headers={"Cache-Control": "no-store"},
         )
     try:
-        # Validate both configured keys before provisioning an account.
-        jwt.algorithms.RSAAlgorithm.from_jwk(
-            jwt.algorithms.RSAAlgorithm.to_jwk(
-                jwt.algorithms.RSAAlgorithm.from_jwk(
-                    jwt.algorithms.RSAAlgorithm.to_jwk(
-                        __import__("cryptography").hazmat.primitives.serialization.load_pem_public_key(
-                            public_key.encode("utf-8")
-                        )
-                    )
-                )
-            )
+        private_obj = serialization.load_pem_private_key(private_key.encode("utf-8"), password=None)
+        public_obj = serialization.load_pem_public_key(public_key.encode("utf-8"))
+        if not isinstance(private_obj, RSAPrivateKey) or not isinstance(public_obj, RSAPublicKey):
+            raise ValueError("RSA keys required")
+        # Ensure the configured public key is the matching verifier for the signer.
+        derived_public = private_obj.public_key().public_bytes(
+            encoding=serialization.Encoding.PEM,
+            format=serialization.PublicFormat.SubjectPublicKeyInfo,
         )
-        jwt.algorithms.RSAAlgorithm.from_jwk(
-            jwt.algorithms.RSAAlgorithm.to_jwk(
-                __import__("cryptography").hazmat.primitives.serialization.load_pem_private_key(
-                    private_key.encode("utf-8"), password=None
-                )
-            )
+        configured_public = public_obj.public_bytes(
+            encoding=serialization.Encoding.PEM,
+            format=serialization.PublicFormat.SubjectPublicKeyInfo,
         )
-    except Exception:
+        if derived_public != configured_public:
+            raise ValueError("Signing and verification keys do not match")
+    except (TypeError, ValueError):
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="Pi sign-in key configuration is invalid.",
@@ -61,7 +59,6 @@ def validate_pi_session_verifier_configuration() -> tuple[str, str]:
 def create_pi_session_token(user_id: str, pi_uid: str) -> tuple[str, int]:
     private_key, _public_key, key_id = _key_material()
     now = datetime.now(timezone.utc)
-    expires_at = now + PI_SESSION_TTL
     claims = {
         "iss": PI_SESSION_ISSUER,
         "aud": PI_SESSION_AUDIENCE,
@@ -70,7 +67,7 @@ def create_pi_session_token(user_id: str, pi_uid: str) -> tuple[str, int]:
         "token_use": "pi_session",
         "iat": int(now.timestamp()),
         "nbf": int(now.timestamp()),
-        "exp": int(expires_at.timestamp()),
+        "exp": int((now + PI_SESSION_TTL).timestamp()),
         "jti": str(uuid4()),
     }
     token = jwt.encode(
