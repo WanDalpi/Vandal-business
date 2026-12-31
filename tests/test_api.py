@@ -2374,6 +2374,9 @@ def test_owner_can_invite_verified_pi_identity_and_pi_user_accepts_once(monkeypa
         assert "pi_uid" not in event.details
 
     token = _pi_session_token(monkeypatch, pi_user_id, pi_uid)
+    identity = request("GET", "/api/pi/auth/me", token=token)
+    assert identity.status_code == 200
+    assert identity.json() == {"pi_uid": pi_uid}
     accepted = request(
         "POST",
         "/api/pi/invitations/accept",
@@ -2485,3 +2488,55 @@ def test_pi_invitation_owner_can_revoke_and_list_hides_token():
     )
     assert revoked.status_code == 200
     assert revoked.json() == {"invitation_id": invitation_id, "revoked": True}
+
+
+def test_pi_invitation_expired_and_revoked_tokens_are_rejected(monkeypatch):
+    pi_uid = "pi-expiry-revocation-user"
+    pi_user_id = _create_pi_identity(pi_uid)
+    expired = request(
+        "POST",
+        f"/api/companies/{TEST_COMPANY_ID}/pi-invitations",
+        json={"pi_uid": pi_uid, "role": "employee"},
+    )
+    revoked = request(
+        "POST",
+        f"/api/companies/{TEST_COMPANY_ID}/pi-invitations",
+        json={"pi_uid": pi_uid + "-revoked", "role": "employee"},
+    )
+    with TEST_SESSION_FACTORY() as db:
+        expired_row = db.get(PiInvitation, UUID(expired.json()["invitation_id"]))
+        expired_row.expires_at = datetime.now(timezone.utc) - timedelta(minutes=1)
+        revoked_row = db.get(PiInvitation, UUID(revoked.json()["invitation_id"]))
+        revoked_row.revoked_at = datetime.now(timezone.utc)
+        db.commit()
+    token = _pi_session_token(monkeypatch, pi_user_id, pi_uid)
+    expired_result = request(
+        "POST", "/api/pi/invitations/accept", token=token,
+        json={"token": expired.json()["invitation_token"]},
+    )
+    revoked_result = request(
+        "POST", "/api/pi/invitations/accept", token=token,
+        json={"token": revoked.json()["invitation_token"]},
+    )
+    assert expired_result.status_code == 404
+    assert revoked_result.status_code == 404
+
+
+def test_disabled_pi_identity_cannot_accept_invitation(monkeypatch):
+    pi_uid = "disabled-pi-identity"
+    with TEST_SESSION_FACTORY() as db:
+        user = User(issuer=PI_SESSION_ISSUER, subject=pi_uid, status="disabled")
+        db.add(user)
+        db.commit()
+        user_id = user.id
+    created = request(
+        "POST",
+        f"/api/companies/{TEST_COMPANY_ID}/pi-invitations",
+        json={"pi_uid": pi_uid, "role": "employee"},
+    )
+    token = _pi_session_token(monkeypatch, user_id, pi_uid)
+    response = request(
+        "POST", "/api/pi/invitations/accept", token=token,
+        json={"token": created.json()["invitation_token"]},
+    )
+    assert response.status_code == 403
