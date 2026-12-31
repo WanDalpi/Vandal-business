@@ -1,7 +1,5 @@
 from __future__ import annotations
 
-from datetime import datetime, timezone
-
 import jwt
 import pytest
 from cryptography.hazmat.primitives import serialization
@@ -67,3 +65,49 @@ def test_pi_session_requires_both_rsa_keys(monkeypatch):
     with pytest.raises(HTTPException) as exc:
         validate_pi_session_verifier_configuration()
     assert exc.value.status_code == 503
+
+
+
+def test_pi_session_verifier_checks_signature_kid_and_revocation(monkeypatch):
+    import asyncio
+
+    from fastapi import HTTPException
+    from app.security.oidc import _verify_pi_session
+
+    _private, public_pem = _configure_keys(monkeypatch)
+    monkeypatch.setattr("app.security.oidc.is_token_revoked", lambda _claims: _not_revoked())
+
+    async def verify_not_revoked():
+        return False
+
+    async def revoked():
+        return True
+
+    async def run_with_revocation(value):
+        monkeypatch.setattr("app.security.oidc.is_token_revoked", lambda _claims: value())
+        return await _verify_pi_session(token)
+
+    token, _ = create_pi_session_token("user-verified", "pi-user-verified")
+    claims = asyncio.run(_verify_pi_session(token))
+    assert claims["uid"] == "user-verified"
+    assert claims["token_use"] == "pi_session"
+
+    with pytest.raises(HTTPException) as exc:
+        asyncio.run(run_with_revocation(revoked))
+    assert exc.value.status_code == 401
+
+    header = jwt.get_unverified_header(token)
+    header["kid"] = "attacker-key"
+    tampered_header = jwt.encode(
+        jwt.decode(token, options={"verify_signature": False, "verify_exp": False}),
+        _private,
+        algorithm="RS256",
+        headers=header,
+    )
+    with pytest.raises(HTTPException) as exc:
+        asyncio.run(_verify_pi_session(tampered_header))
+    assert exc.value.status_code == 401
+
+
+async def _not_revoked():
+    return False
