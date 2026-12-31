@@ -1,69 +1,68 @@
 # Pi Sandbox — Manual Owner Verification
 
-This checklist is an owner-operated verification gate for the isolated hackathon prototype. It does not authorize a staging deployment, production deployment, main-branch change, or Auth0/Pi console change by an automated agent.
+This checklist is an owner-operated verification gate for the isolated hackathon prototype. It does not authorize a staging deployment, production deployment, main-branch change, or Pi Developer Console change by an automated agent.
 
 ## Safety preflight
 
 - [ ] Confirm the app is running only on an explicitly approved non-production origin.
-- [ ] Confirm the page shows `PI SANDBOX`, not a mainnet environment.
-- [ ] Use synthetic VANDAL and Pi test identities only.
-- [ ] Confirm the Auth0 SPA has the exact non-production `/pi-app/` callback and logout URLs and the origin in Allowed Web Origins.
-- [ ] Do not paste access tokens, client secrets, API keys, or raw Pi UID values into chat, screenshots, issue comments, or logs.
+- [ ] Confirm the page shows `PI SANDBOX`, not a Mainnet environment.
+- [ ] Use synthetic Pi identities only.
+- [ ] Confirm the dedicated `PI_SESSION_PRIVATE_KEY`, `PI_SESSION_PUBLIC_KEY` and `PI_SESSION_KEY_ID` are configured only in the isolated test service; never share their values.
+- [ ] Do not paste access tokens, private keys, or raw Pi UID values into chat, screenshots, issue comments, or logs.
 - [ ] Confirm the current branch and commit are `hackathon/pi-next-vandal-business` and the latest CI run for that commit is green.
 
 ## Browser flow
 
 1. Open `/pi-app/` in Pi Browser with the configured Sandbox app.
-2. Sign in with an existing synthetic VANDAL account.
-   - Expected: VANDAL sign-in succeeds independently of Pi SDK availability.
-   - Expected: no VANDAL account or workspace is created by Pi authentication.
-3. Press **Continue with Pi** and complete Pi Sandbox authentication.
-   - Expected: the server verifies the Pi token through the fixed Pi Platform `/v2/me` endpoint.
-   - Expected: the page displays the verified Pi username (or a generic verified identity label).
-   - Expected: the page explicitly says nothing is linked until confirmation.
-4. Press **Cancel**.
-   - Expected: the confirmation card closes and the identity remains unlinked.
-5. Repeat Pi authentication and press **Confirm and link**.
-   - Expected: the server creates a short-lived, single-use intent and links the verified Pi UID to the currently authenticated VANDAL user.
-   - Expected: the response explicitly reports `workspace_access=false`.
-   - Expected: the UI shows an identity-linked preview, not company data.
-6. Reload the page while signed in.
-   - Expected: the link status is restored for that same VANDAL account.
-   - Expected: the page still states that workspace access is not provisioned.
-7. Sign out and sign in with a second synthetic VANDAL account.
-   - Expected: the second account does not inherit the first account's Pi link.
-   - Expected: attempting to link the already-linked Pi identity is rejected with a generic conflict.
-8. Sign back into the original synthetic VANDAL account.
-   - Expected: the original linked state is restored.
+   - Expected: the Pioneer-facing app displays Pi as its only sign-in method; no Auth0 or email/password login is offered or loaded.
+2. Press **Sign in with Pi** and complete Pi Sandbox authentication.
+   - Expected: the browser sends the Pi SDK access token to `POST /api/pi/auth/session`.
+   - Expected: the backend verifies the token through the fixed Pi Platform `/v2/me` endpoint before creating or resolving a VANDAL user.
+   - Expected: the browser retains only the short-lived VANDAL session in memory; the raw Pi access token is not persisted.
+   - Expected: the app shows the authenticated Pi identity and states that company access is assigned separately.
+3. Refresh the page.
+   - Expected: the in-memory VANDAL session is gone and the app requires Pi authentication again; no localStorage/sessionStorage token remains.
+4. Sign in again with the same synthetic Pi identity.
+   - Expected: the same VANDAL user row is resolved from the verified Pi UID; a duplicate user is not created.
+5. Sign in with a second synthetic Pi identity.
+   - Expected: a different VANDAL user row is resolved; neither identity inherits the other's account.
+6. Confirm first-time Pi sign-in creates no company, membership, role, or workspace data.
+   - Expected: company list is empty until an owner/admin invitation or provisioning flow grants access.
+7. With an authorized synthetic company membership provisioned separately, test company selection and the tenant-authorized draft workflow.
+   - Expected: company access is limited to the explicit membership and role; cross-tenant access is rejected.
+8. Sign out.
+   - Expected: the current VANDAL session is revoked through the shared revocation store and the browser clears its in-memory token.
 
 ## Recovery and failure checks
 
-- [ ] If the link request response is interrupted after the server commits, reload or retry and confirm the UI reconciles using the authenticated `link-status` endpoint rather than creating a duplicate link.
-- [ ] If Pi Sandbox is unavailable, confirm VANDAL sign-in remains available and the page does not claim Pi verification succeeded.
-- [ ] If Auth0 callback configuration is wrong, stop; do not work around it by weakening callback validation or adding wildcard origins.
-- [ ] If Redis/API protection is unavailable, expect a fail-closed error (503), not a silent fallback.
-- [ ] If a test fails, record only the test name, timestamp, non-production environment, and safe error code. Never include tokens, secrets, or raw provider identifiers.
+- [ ] Missing, malformed or mismatched RSA keys cause Pi session exchange to fail closed with HTTP 503; no user row is created.
+- [ ] Invalid or expired Pi access tokens are rejected by the Pi Platform verifier.
+- [ ] Invalid signature, unexpected key ID, issuer, audience, token type or token-use claim is rejected.
+- [ ] Redis/revocation-store outage fails closed; no fallback to an unverified session is allowed.
+- [ ] A disabled VANDAL user cannot obtain a new Pi session.
+- [ ] If Pi Sandbox is unavailable, the UI must not claim authentication succeeded.
+- [ ] If a test fails, record only the test name, timestamp, non-production environment, and safe error code. Never include tokens, keys, or raw provider identifiers.
 
-## Automated coverage already expected
+## Automated coverage
 
-The branch CI covers migration upgrade/downgrade, PostgreSQL integration tests, isolated backup/restore, token verification behavior, explicit confirmation, replay rejection, expired intents, cross-user intent rejection, duplicate Pi identity rejection, privacy-safe audit behavior, and dedicated Pi endpoint rate limits.
+CI covers migration upgrade/downgrade, PostgreSQL integration tests, isolated backup/restore, Pi Platform token verification, dedicated RS256 session signing and verification, key mismatch rejection, Pi identity first-login provisioning without company membership, and UI assertions for Pi-only login. A green CI run does not replace the manual Pi Browser Sandbox test.
 
 ## Stop conditions
 
 Stop the manual run and do not retry repeatedly if:
-- a linked identity appears under the wrong VANDAL account;
-- any company/workspace data becomes visible from Pi linking alone;
+- a Pi identity resolves to the wrong VANDAL user;
+- any company/workspace data becomes visible from Pi authentication alone;
 - a raw access token or secret appears in browser or server logs;
-- a callback or origin mismatch would require wildcard configuration;
+- a user-controlled issuer, subject, redirect or verification URL is accepted;
 - the app is not clearly running in Sandbox/non-production mode.
 
 ## Evidence to retain
 
 Record only:
 - branch and commit SHA;
-- Auth0/Pi environment labels (not credentials);
+- Pi Sandbox environment label;
 - pass/fail for each numbered step;
 - safe HTTP status/error code where relevant;
-- whether the final UI still states `workspace_access=false`.
+- whether a first-login user has zero company memberships.
 
-Do not retain raw access tokens, intent values, Pi UIDs, or customer data.
+Do not retain raw access tokens, private keys, Pi UIDs, or customer data.
