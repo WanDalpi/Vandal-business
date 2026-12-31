@@ -186,17 +186,14 @@ async def add_security_headers(request: Request, call_next):
         response.headers["X-Frame-Options"] = "DENY"
     response.headers["Referrer-Policy"] = "no-referrer"
     if is_pi_app:
-        issuer = os.getenv("OIDC_ISSUER", "").strip()
-        auth_host = urlparse(issuer).hostname
-        auth_origin = f"https://{auth_host}" if auth_host else "'none'"
         response.headers["Content-Security-Policy"] = (
             "default-src 'self'; "
-            "script-src 'self' https://sdk.minepi.com https://cdn.auth0.com; "
+            "script-src 'self' https://sdk.minepi.com; "
             "style-src 'self' 'unsafe-inline'; "
             "img-src 'self' data:; "
-            f"connect-src 'self' https://api.minepi.com https://sdk.minepi.com {auth_origin}; "
-            f"frame-src https://sdk.minepi.com {auth_origin}; "
-            f"form-action 'self' {auth_origin}; base-uri 'self'; "
+            "connect-src 'self' https://api.minepi.com https://sdk.minepi.com; "
+            "frame-src https://sdk.minepi.com; "
+            "form-action 'self'; base-uri 'self'; "
             "frame-ancestors https://app-cdn.minepi.com; object-src 'none'"
         )
     if request.url.path.startswith("/api/"):
