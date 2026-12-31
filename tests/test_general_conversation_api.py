@@ -93,6 +93,7 @@ def general_conversation_client(monkeypatch):
     monkeypatch.setenv("APP_ENV", "test")
     monkeypatch.setenv("RATE_LIMIT_ENABLED", "false")
     monkeypatch.setenv("OPENAI_API_KEY", "test-key")
+    monkeypatch.setenv("VANDAL_AI_MODE", "auto")
     with TestClient(app) as client:
         yield client, company_id, user_id, factory
     app.dependency_overrides.clear()
@@ -206,6 +207,42 @@ def test_general_conversation_routes_business_task_to_offline_planner_without_mo
     assert "reklamacja" in response.json()["answer"]
     assert "Aufgaben" in response.json()["answer"]
     assert "nie wykona" in response.json()["answer"]
+
+
+
+def test_general_conversation_stays_offline_when_key_exists_but_mode_is_offline(
+    general_conversation_client, monkeypatch
+):
+    client, company_id, _user_id, _factory = general_conversation_client
+    monkeypatch.setenv("OPENAI_API_KEY", "synthetic-test-key")
+    monkeypatch.setenv("VANDAL_AI_MODE", "offline")
+
+    def unexpected_model_call(**_kwargs):
+        raise AssertionError("VANDAL_AI_MODE=offline must never instantiate OpenAI.")
+
+    monkeypatch.setattr(conversation_api, "OpenAI", unexpected_model_call)
+    response = client.post(
+        f"/api/companies/{company_id}/agent/conversation",
+        json={"message": "Cześć!"},
+    )
+
+    assert response.status_code == 200
+    assert response.json()["mode"] == "offline"
+    assert "trybie offline" in response.json()["answer"]
+
+
+def test_general_conversation_rejects_unknown_provider_mode(
+    general_conversation_client, monkeypatch
+):
+    client, company_id, _user_id, _factory = general_conversation_client
+    monkeypatch.setenv("VANDAL_AI_MODE", "invalid-mode")
+    response = client.post(
+        f"/api/companies/{company_id}/agent/conversation",
+        json={"message": "Cześć!"},
+    )
+
+    assert response.status_code == 503
+    assert "VANDAL_AI_MODE" in response.json()["detail"]
 
 
 def test_general_conversation_context_rejects_untrusted_roles(
