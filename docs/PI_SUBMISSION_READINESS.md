@@ -10,10 +10,10 @@ This checklist separates repository implementation from owner-side provider setu
 ## Implemented in the isolated branch
 
 - [x] Pi-specific responsive workspace entry point at `/pi-app/`.
-- [x] Pi SDK initialization with operator-controlled Sandbox/Mainnet mode (`PI_APP_SANDBOX`, default fail-safe to Sandbox).
-- [x] Pi Sign-in callback path for ordinary-browser visitors, with CSRF state validation, immediate fragment cleanup, server-side `/v2/me` verification and no retention of the Pi provider token. It remains disabled until the Developer Portal client ID and exact verified-domain redirect URI are configured.
+- [x] Pi Browser SDK authentication uses operator-controlled Sandbox/Mainnet mode (`PI_APP_SANDBOX`, default fail-safe to Sandbox); standard-browser Pi Sign-in initializes the SDK per Pi's documented OAuth helper.
+- [x] Pi Sign-in callback path for ordinary-browser visitors, with cryptographically random CSRF state, immediate fragment cleanup, server-side `/v2/me` verification and no retention of the Pi provider token. It remains disabled until the Developer Portal domain validation key, client ID and exact verified-domain redirect URI are configured.
 - [x] Server-side Pi access-token verification against the fixed Pi Platform `/v2/me` endpoint.
-- [x] Pi-only Pioneer sign-in in the Pi workspace; the Pi app UI no longer loads or offers Auth0.
+- [x] Public `/validation-key.txt` endpoint serves only the operator-provided Pi domain verification value; it returns 404 when unset and rejects multiline values.\n- [x] Pi-only Pioneer sign-in in the Pi workspace; the Pi app UI no longer loads or offers Auth0.
 - [x] Dedicated 10-minute first-party RS256 session with a separate issuer, audience, key ID and token-use claim; the verifier pins the configured RSA public key and checks revocation.
 - [x] First Pi sign-in provisions only a minimal VANDAL user row using the verified Pi UID; no email/profile matching, company, membership, role or workspace grant.
 - [x] A dedicated RLS policy allows only the verified Pi issuer/subject to provision its own identity row.
