@@ -13,6 +13,7 @@
     piLiveAiEnabled: false,
     companies: [],
     currentDecisionRunId: null,
+    currentDecisionCompanyId: null,
   };
 
   const welcome = $("#welcome");
@@ -33,6 +34,7 @@
   const operatorComment = $("#operator-comment");
   const recordOperatorDecision = $("#record-operator-decision");
   const operatorDecisionStatus = $("#operator-decision-status");
+  const operatorReviewNote = $("#operator-review-note");
 
   function setStatus(message) {
     authStatus.textContent = message;
@@ -346,6 +348,9 @@
       return;
     }
     liveDraftButton.disabled = true;
+    state.currentDecisionRunId = null;
+    state.currentDecisionCompanyId = null;
+    operatorReview.hidden = true;
     liveDraftStatus.textContent = "VANDAL is preparing a company-grounded draft. Nothing will be sent.";
     try {
       const token = await getVandalAccessToken();
@@ -395,11 +400,19 @@
         : "Quality review unavailable. Human review remains required.";
       $("#draft-workflow").hidden = true;
       state.currentDecisionRunId = result.decision_run_id;
+      state.currentDecisionCompanyId = companySelect.value;
+      const reviewCompany = state.companies.find((company) => company.id === state.currentDecisionCompanyId);
+      const canReview = Boolean(reviewCompany && ["owner", "admin"].includes(reviewCompany.role));
       operatorReview.hidden = false;
-      operatorDecision.disabled = false;
-      operatorComment.disabled = false;
-      recordOperatorDecision.disabled = false;
-      operatorDecisionStatus.textContent = "Pending operator review · run " + result.decision_run_id;
+      operatorDecision.disabled = !canReview;
+      operatorComment.disabled = !canReview;
+      recordOperatorDecision.disabled = !canReview;
+      operatorReviewNote.textContent = canReview
+        ? "This saved decision is awaiting your review. Recording a decision does not send the customer reply."
+        : "The draft is saved for review. Only a company owner or admin can record the decision; the customer reply remains unsent.";
+      operatorDecisionStatus.textContent = canReview
+        ? "Pending operator review · run " + result.decision_run_id
+        : "Awaiting review by a company owner or admin.";
       operatorDecisionStatus.dataset.recorded = "false";
       $("#draft-reply").value = result.suggested_reply;
       $("#draft-result-label").textContent = "LIVE AI OUTPUT · HUMAN REVIEW REQUIRED";
@@ -415,7 +428,7 @@
   });
 
   recordOperatorDecision.addEventListener("click", async () => {
-    if (!state.currentDecisionRunId || !companySelect.value || !state.auth) {
+    if (!state.currentDecisionRunId || !state.currentDecisionCompanyId || !state.auth) {
       operatorDecisionStatus.textContent = "No live decision run is available to review.";
       return;
     }
@@ -425,7 +438,7 @@
     operatorDecisionStatus.textContent = "Recording the operator decision…";
     try {
       const token = await getVandalAccessToken();
-      const reviewPath = "/api/companies/" + encodeURIComponent(companySelect.value)
+      const reviewPath = "/api/companies/" + encodeURIComponent(state.currentDecisionCompanyId)
         + "/decision-runs/" + encodeURIComponent(state.currentDecisionRunId) + "/review";
       const result = await vandalApi(reviewPath, token, {
         method: "POST",
@@ -498,6 +511,7 @@
       uk: "Дякуємо за ваше повідомлення. Ми отримали запит і перевіримо деталі. Ми відповімо, щойно матимемо підтверджену інформацію. Дякуємо за терпіння.",
     };
     state.currentDecisionRunId = null;
+    state.currentDecisionCompanyId = null;
     operatorReview.hidden = true;
     $("#draft-result-label").textContent = "SIMULATED AI OUTPUT · LOCAL ONLY";
     $("#draft-disclaimer").textContent = "This is a deterministic demo template, not an AI-generated answer. Nothing was sent or saved.";
