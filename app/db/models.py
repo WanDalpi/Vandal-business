@@ -122,6 +122,36 @@ class Invitation(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utc_now)
 
 
+class PiInvitation(Base):
+    """Single-use company invitation bound to a server-verified Pi UID."""
+
+    __tablename__ = "pi_invitations"
+    __table_args__ = (
+        CheckConstraint("role IN ('admin', 'employee')", name="ck_pi_invitations_role"),
+        CheckConstraint("length(pi_uid) BETWEEN 1 AND 255", name="ck_pi_invitations_uid_length"),
+        CheckConstraint("length(token_hash) = 64", name="ck_pi_invitations_token_hash_length"),
+        CheckConstraint(
+            "(accepted_at IS NULL) = (accepted_by_user_id IS NULL)",
+            name="ck_pi_invitations_acceptance_actor_consistency",
+        ),
+        CheckConstraint("accepted_at IS NULL OR revoked_at IS NULL", name="ck_pi_invitations_not_accepted_and_revoked"),
+        UniqueConstraint("token_hash", name="uq_pi_invitations_token_hash"),
+        Index("ix_pi_invitations_company_uid", "company_id", "pi_uid"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    company_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), ForeignKey("companies.id", ondelete="RESTRICT"), nullable=False, index=True)
+    invited_by_user_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), ForeignKey("users.id", ondelete="RESTRICT"), nullable=False)
+    accepted_by_user_id: Mapped[uuid.UUID | None] = mapped_column(Uuid(as_uuid=True), ForeignKey("users.id", ondelete="RESTRICT"), nullable=True)
+    pi_uid: Mapped[str] = mapped_column(String(255), nullable=False)
+    role: Mapped[str] = mapped_column(String(16), nullable=False)
+    token_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    accepted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utc_now)
+
+
 class OperatorAuditEvent(Base):
     __tablename__ = "operator_audit_events"
     __table_args__ = (
