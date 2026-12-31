@@ -75,6 +75,7 @@ def test_pi_live_ai_flag_remains_explicit_opt_in(monkeypatch):
 
 def test_public_config_exposes_pi_signin_only_for_verified_https_app_host(monkeypatch):
     monkeypatch.setenv("PI_SIGNIN_CLIENT_ID", "public-pi-oauth-client")
+    monkeypatch.setenv("PI_DOMAIN_VALIDATION_KEY", "synthetic-domain-verification-key")
     monkeypatch.setenv("PUBLIC_APP_URL", "https://vandal.example.test")
     monkeypatch.setenv("PI_SIGNIN_REDIRECT_URI", "https://vandal.example.test/signin/callback")
     payload = public_config()
@@ -95,6 +96,7 @@ def test_public_config_exposes_pi_signin_only_for_verified_https_app_host(monkey
 )
 def test_public_config_hides_pi_signin_for_untrusted_redirects(monkeypatch, public_url, redirect_uri):
     monkeypatch.setenv("PI_SIGNIN_CLIENT_ID", "public-pi-oauth-client")
+    monkeypatch.setenv("PI_DOMAIN_VALIDATION_KEY", "synthetic-domain-verification-key")
     monkeypatch.setenv("PUBLIC_APP_URL", public_url)
     monkeypatch.setenv("PI_SIGNIN_REDIRECT_URI", redirect_uri)
     payload = public_config()
@@ -109,3 +111,13 @@ def test_pi_sandbox_mode_is_explicit_and_defaults_to_sandbox(monkeypatch):
     assert public_config()["pi_sandbox"] is False
     monkeypatch.setenv("PI_APP_SANDBOX", "yes")
     assert public_config()["pi_sandbox"] is False
+
+
+def test_public_config_keeps_pi_signin_disabled_until_domain_key_is_configured(monkeypatch):
+    monkeypatch.setenv("PI_SIGNIN_CLIENT_ID", "public-pi-oauth-client")
+    monkeypatch.setenv("PUBLIC_APP_URL", "https://vandal.example.test")
+    monkeypatch.setenv("PI_SIGNIN_REDIRECT_URI", "https://vandal.example.test/signin/callback")
+    monkeypatch.delenv("PI_DOMAIN_VALIDATION_KEY", raising=False)
+    payload = public_config()
+    assert payload["pi_signin_client_id"] == ""
+    assert payload["pi_signin_redirect_uri"] == ""
