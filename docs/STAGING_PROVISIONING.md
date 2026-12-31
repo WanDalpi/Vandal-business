@@ -23,7 +23,7 @@ The Render Blueprint in `render.yaml` defines only the application service. It d
 6. The web service receives only the database runtime-role URL. Migration, backup, bootstrap, operator, and retention-worker credentials must remain separate.
 7. No paid resource is to be created until the owner has reviewed the provider's current price and explicitly approved the spend.
 8. No production environment, domain, database, or secret is modified by this blueprint.
-8. Account registration, email verification, MFA, and acceptance of provider terms must be completed by the account owner. Never share passwords or one-time codes in chat.
+9. Account registration, email verification, MFA, and acceptance of provider terms must be completed by the account owner. Never share passwords or one-time codes in chat.
 
 ## 1. Neon PostgreSQL
 
