@@ -152,6 +152,7 @@ def test_archived_only_corpus_skips_embedding_and_returns_empty(monkeypatch):
 
 @pytest.mark.parametrize("invalid", ["not-a-number", "-0.1", "1.1", "nan", "inf"])
 def test_invalid_relevance_cutoff_fails_closed(monkeypatch, invalid):
+    monkeypatch.setenv("OPENAI_API_KEY", "test-key")
     monkeypatch.setenv("KNOWLEDGE_MINIMUM_SIMILARITY", invalid)
 
     class EmptySession:
@@ -169,6 +170,7 @@ def test_default_relevance_cutoff_is_explicit():
 
 def test_keyword_retrieval_uses_local_terms_without_openai(monkeypatch):
     from app.db.models import KnowledgeChunk, KnowledgeDocument
+    monkeypatch.setenv("KNOWLEDGE_MINIMUM_SIMILARITY", "invalid-semantic-threshold")
 
     company_id = uuid.uuid4()
     document = KnowledgeDocument(
