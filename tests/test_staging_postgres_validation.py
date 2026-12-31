@@ -24,6 +24,7 @@ def test_database_error_diagnostic_redacts_uri_credentials():
 
 def test_staging_postgres_uses_system_ca_bundle_and_keeps_verify_full(monkeypatch):
     monkeypatch.setenv("APP_ENV", "staging")
+    monkeypatch.setenv("STAGING_DATABASE_SYNTHETIC_ONLY_ATTESTED", "true")
     monkeypatch.setenv(
         "DATABASE_URL",
         "postgresql+psycopg://user:secret@db.example.test/app?sslmode=verify-full",
