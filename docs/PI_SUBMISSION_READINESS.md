@@ -15,7 +15,7 @@ This checklist separates repository implementation from owner-side provider setu
 - [x] Pi-only Pioneer sign-in in the Pi workspace; the Pi app UI no longer loads or offers Auth0.
 - [x] Dedicated 10-minute first-party RS256 session with a separate issuer, audience, key ID and token-use claim; the verifier pins the configured RSA public key and checks revocation.
 - [x] First Pi sign-in provisions only a minimal VANDAL user row using the verified Pi UID; no email/profile matching, company, membership, role or workspace grant.
-- [x] A dedicated RLS policy allows only the verified Pi issuer/subject to provision its own identity row.
+- [x] A dedicated RLS policy allows only the verified Pi issuer/subject to provision its own identity row.\n- [x] Company owners/admins can issue single-use, hashed invitations bound to a verified Pi UID; acceptance requires the matching Pi-only session and creates only the explicitly invited membership. Admin invitations remain owner-only.
 - [x] Existing tenant authorization and RLS continue to resolve the user from verified issuer/subject; Pi session user ID is cross-checked against the database row.
 - [x] Existing Auth0 + Pi-link endpoints remain in the API for the non-Pi VANDAL surface but are not used by the Pioneer-facing Pi app.
 - [x] Existing tenant-authorized live draft endpoint wired behind the default-off `PI_APP_LIVE_AI_ENABLED` operator flag.
@@ -35,19 +35,19 @@ This checklist separates repository implementation from owner-side provider setu
 
 ## Critical Mainnet compliance blockers
 
-- [ ] **Verify Pi-only sign-in end to end.** The code path now uses Pi Authentication as the sole Pioneer-facing login method, but it is not ready for Mainnet until the dedicated RSA keys are configured, migrations are applied in the isolated environment, the Pi Browser Sandbox flow passes manual verification, and the short-lived VANDAL session is proven to be revoked/expired correctly. Preserve tenant security by requiring an explicit invitation/membership flow; never grant a company role merely because a Pi identity authenticated.
+- [ ] **Verify Pi-only sign-in and invitation flow end to end.** The code path now uses Pi Authentication as the sole Pioneer-facing login method, but it is not ready for Mainnet until the dedicated RSA keys are configured, migrations are applied in the isolated environment, the Pi Browser Sandbox flow passes manual verification, and the short-lived VANDAL session is proven to be revoked/expired correctly. Preserve tenant security by requiring an explicit invitation/membership flow; never grant a company role merely because a Pi identity authenticated.
 - [ ] **Complete PiNet portal registration and verification.** The app now exposes a public preview before authentication so ordinary browsers can view its interface without Pi SDK access. Official PiNet setup is portal-side: the app must first be listed in the Ecosystem App, then its owner registers a PiNet subdomain under the verified app domain in Developer Portal. This cannot be completed in repository code and remains an owner-side gate.
 - [ ] Confirm whether the app offers any paid service or other transaction. If it does, every transaction must be Pi-only under Mainnet Listing Requirements. Pi payments are strongly aligned with Pi Next and should be implemented server-authoritatively if monetization is part of the submitted product; do not claim payments until end-to-end verified.
 
 ## Owner-side Pi and identity verification
 
-- [ ] Confirm Pi Developer Web Console app registration and the exact Sandbox URL.\n- [x] Prepare the factual app listing copy and owner-completion privacy-policy checklist in `PI_LISTING_ASSETS_DRAFT.md`.
+- [ ] Confirm Pi Developer Web Console app registration and the exact Sandbox URL.\n- [ ] In Sandbox, verify `/api/pi/auth/me` returns only the caller's own Pi UID; use that verified UID for a company-owner invitation; accept with the same Pi account; reject a different Pi account, expired/revoked/replayed tokens, and admin-role escalation.\n- [x] Prepare the factual app listing copy and owner-completion privacy-policy checklist in `PI_LISTING_ASSETS_DRAFT.md`.
 - [ ] Confirm all team members have individually registered for Pi Next in Developer Web Console; only one team member submits the app.
 - [ ] Open the app in Pi Browser/Sandbox and complete the full manual checklist in `PI_SANDBOX_MANUAL_VERIFICATION.md`.
 - [ ] Verify cancel, confirm, refresh, second-account isolation, duplicate-link rejection and failure recovery with synthetic accounts only.
 - [ ] Capture safe evidence: branch, commit, environment labels and pass/fail results only. Never capture tokens, secrets or raw Pi UIDs.
 
-## Live AI and end-to-end business workflow
+## Pi identity-bound company invitations\n\n- A Pi user can retrieve only their own verified UID from `GET /api/pi/auth/me`.\n- An owner/admin creates an invitation with `POST /api/companies/{company_id}/pi-invitations`, supplying that UID and the requested role. The raw invitation token is returned once; only its SHA-256 hash is stored.\n- The intended Pioneer accepts with `POST /api/pi/invitations/accept` while authenticated using the matching Pi identity. The token is one-use and expires after 72 hours.\n- Admin invitations are owner-only. Acceptance never grants any additional role beyond the exact role in the invitation.\n- The current implementation is API-level; an owner-facing UI and Pi Browser manual verification remain outstanding. Share the UID and invitation token only through a trusted channel.\n\n## Live AI and end-to-end business workflow
 
 - [ ] Keep `PI_APP_LIVE_AI_ENABLED=false` unless the owner explicitly approves provider spend and a spending limit.
 - [ ] Provision a synthetic company and least-privilege test membership in the isolated non-production environment.
