@@ -15,7 +15,7 @@ This checklist is an owner-operated verification gate for the isolated hackathon
 
 1. Open the PiNet URL in an ordinary browser (after the app has been listed and its PiNet subdomain registered).
    - Expected: the public workspace preview is visible without Pi authentication or Pi SDK access.
-   - Expected: the sign-in button is disabled outside Pi Browser; local-only demo preview remains available.
+   - Expected: Pi authentication is not invoked automatically. If the Pi SDK is unavailable, the sign-in control stays disabled; otherwise authentication starts only after an explicit click. The local-only demo preview remains available.
    - Expected: no company data, live AI request, or protected action is available without a valid VANDAL session.
 2. Open `/pi-app/` in Pi Browser with the configured Sandbox app.
    - Expected: the Pioneer-facing app displays Pi as its only sign-in method; no Auth0 or email/password login is offered or loaded.
