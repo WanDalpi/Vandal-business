@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Demonstrate the isolated VANDAL Business Pi prototype honestly and safely. This script distinguishes implemented identity/security flows from the local synthetic AI preview. It is not a production-readiness claim.
+Demonstrate the isolated VANDAL Business Pi prototype honestly and safely. This script distinguishes implemented identity/security flows from the local synthetic AI preview. It is not a production-readiness claim. **Important:** the current two-step Auth0 + Pi-link prototype is not yet compliant with Pi Mainnet Listing Requirements, which specify Pi Authentication only. Do not present this prototype as Mainnet-ready until Pi-only Pioneer sign-in and PiNet integration have been implemented and verified.
 
 ## Three-minute walkthrough
 
@@ -16,7 +16,7 @@ Show the welcome screen and the two-step sign-in sequence.
 
 ### 0:25–1:15 — Identity boundary
 
-If Auth0 callback and Pi Sandbox have been configured and live-tested by the owner:
+Until the Pi-only sign-in migration is complete, this is a development-only identity-boundary demonstration, not the final Mainnet sign-in flow. If the current Auth0 callback and Pi Sandbox have been configured and live-tested by the owner:
 
 1. Sign in with an existing VANDAL account.
 2. Authenticate with Pi inside Pi Browser/Sandbox.
@@ -59,7 +59,7 @@ Say:
 
 Say:
 
-> The prototype demonstrates the Pi identity-linking security boundary and the direction of a multilingual business employee. The next gates are live Pi Sandbox verification, owner-managed Auth0 callback configuration, and a separately approved integration of real AI and business systems.
+> The prototype demonstrates an early Pi identity-linking security boundary and the direction of a multilingual business employee. It is not Mainnet-listing-ready yet. The next gates are Pi-only app authentication, PiNet integration, live Pi Sandbox verification, and a separately approved integration of real AI and business systems.
 
 ## Implemented controls to describe
 
@@ -85,7 +85,8 @@ Say:
 
 - [ ] Confirm the exact branch and commit being demonstrated.
 - [ ] Confirm latest CI run for that commit is green.
-- [ ] If demonstrating live Pi, verify Auth0 callback/logout/web-origin settings for the exact non-production host.
+- [ ] Do not claim Mainnet readiness while the app still requires Auth0 as a Pioneer login.
+- [ ] Verify Pi-only authentication and PiNet integration before recording the final submission demo.
 - [ ] Complete the live flow in Pi Browser/Sandbox using synthetic accounts only.
 - [ ] Confirm the Pi link state survives refresh and remains scoped to the signed-in VANDAL account.
 - [ ] Run the local demo and show the explicit simulation label.
