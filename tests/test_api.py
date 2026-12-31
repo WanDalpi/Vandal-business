@@ -16,7 +16,7 @@ from jwt.exceptions import PyJWKClientConnectionError, PyJWKClientError
 
 from app.agent.employee import EmployeeGenerationError, parse_employee_output
 from app.main import app
-from app.db.models import AuditEvent, Base, Company, Invitation, KnowledgeChunk, KnowledgeDocument, KnowledgeDocumentFile, KnowledgeDocumentVersion, Membership, User
+from app.db.models import AuditEvent, Base, Company, ConversationMessage, Invitation, KnowledgeChunk, KnowledgeDocument, KnowledgeDocumentFile, KnowledgeDocumentVersion, Membership, User
 from app.db.session import get_db
 from app.schemas.company import CompanyContext
 from app.schemas.employee import EmployeeDraft
@@ -263,15 +263,91 @@ def test_logout_fails_closed_when_revocation_store_is_unavailable(monkeypatch):
     assert response.json()["detail"] == "Logout could not be completed. Please retry."
 
 
-def test_draft_reply_requires_openai_key(monkeypatch):
+def test_draft_reply_uses_safe_offline_template_without_openai_key(monkeypatch):
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+
+    def unexpected_generation(**_kwargs):
+        raise AssertionError("Offline draft mode must not call the generative employee service.")
+
+    monkeypatch.setattr("app.main.create_employee_draft", unexpected_generation)
+    response = request(
+        "POST",
+        "/api/draft-reply",
+        json={
+            "customer_message": "Moja dostawa jest uszkodzona, chcę złożyć reklamację.",
+            "reply_language": "pl",
+            "operator_language": "pl",
+        },
+    )
+
+    assert response.status_code == 200, response.text
+    payload = response.json()
+    assert payload["generation_mode"] == "offline"
+    assert payload["requires_human_approval"] is True
+    assert payload["sent"] is False
+    assert payload["decision_status"] == "pending_review"
+    assert payload["decision_quality_review"]["passed"] is True
+    assert payload["answer_quality_review"]["passed"] is True
+    assert "Dziękujemy za zgłoszenie" in payload["suggested_reply"]
+    assert "nie oznacza uznania reklamacji" in payload["suggested_reply"]
+    assert payload["missing_information"]
+    assert payload["risk_flags"]
+    assert payload["decision_run_id"]
+    assert payload["conversation_id"]
+
+    with TEST_SESSION_FACTORY() as db:
+        message = db.scalar(
+            select(ConversationMessage).where(
+                ConversationMessage.thread_id == UUID(payload["conversation_id"]),
+                ConversationMessage.sender_type == "assistant",
+            )
+        )
+        assert message is not None
+        assert message.metadata_json["generation_mode"] == "offline"
+        audit = db.scalar(
+            select(AuditEvent).where(AuditEvent.event_type == "decision.draft_generated")
+        )
+        assert audit is not None
+        assert audit.details["generation_mode"] == "offline"
+
+
+def test_draft_reply_continues_offline_when_knowledge_provider_is_unconfigured(monkeypatch):
+    from app.services.knowledge import KnowledgeProviderNotConfigured
+
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+
+    def unavailable_knowledge(*_args, **_kwargs):
+        raise KnowledgeProviderNotConfigured()
+
+    monkeypatch.setattr("app.main.retrieve_knowledge", unavailable_knowledge)
+    response = request(
+        "POST",
+        "/api/draft-reply",
+        json={
+            "customer_message": "Wann kann ein Termin vereinbart werden?",
+            "reply_language": "de",
+            "operator_language": "de",
+        },
+    )
+
+    assert response.status_code == 200, response.text
+    assert response.json()["generation_mode"] == "offline"
+    assert response.json()["sent"] is False
+    assert "noch nicht gebucht oder bestätigt" in response.json()["suggested_reply"]
+
+
+def test_draft_reply_rejects_unsupported_offline_template_language(monkeypatch):
     monkeypatch.delenv("OPENAI_API_KEY", raising=False)
     response = request(
         "POST",
         "/api/draft-reply",
-        json={"customer_message": "Hallo"},
+        json={
+            "customer_message": "Hallo",
+            "reply_language": "fr",
+            "operator_language": "de",
+        },
     )
-    assert response.status_code == 503
-    assert "AI provider is not configured" in response.json()["detail"]
+    assert response.status_code == 422
 
 
 def test_draft_reply_rejects_missing_bearer_token():
@@ -479,6 +555,7 @@ def test_api_marks_generated_draft_as_pending_human_approval(monkeypatch):
     )
 
     assert response.status_code == 200
+    assert response.json()["generation_mode"] == "generative"
     assert response.json()["requires_human_approval"] is True
     assert response.json()["sent"] is False
     assert response.json()["decision_quality_review"]["passed"] is True
@@ -2308,3 +2385,38 @@ def test_decision_run_is_persisted_and_operator_review_is_audited():
         json={"status": "rejected"},
     )
     assert duplicate.status_code == 409
+
+
+
+def test_draft_reply_stays_offline_when_key_exists_but_provider_mode_is_offline(monkeypatch):
+    monkeypatch.setenv("OPENAI_API_KEY", "synthetic-test-key")
+    monkeypatch.setenv("VANDAL_AI_MODE", "offline")
+
+    def unexpected_generation(**_kwargs):
+        raise AssertionError("VANDAL_AI_MODE=offline must never call OpenAI.")
+
+    monkeypatch.setattr("app.main.create_employee_draft", unexpected_generation)
+    response = request(
+        "POST",
+        "/api/draft-reply",
+        json={
+            "customer_message": "Die Lieferung ist beschädigt. Ich möchte reklamieren.",
+            "reply_language": "de",
+            "operator_language": "de",
+        },
+    )
+
+    assert response.status_code == 200, response.text
+    assert response.json()["generation_mode"] == "offline"
+    assert response.json()["sent"] is False
+
+
+def test_draft_reply_rejects_unknown_ai_provider_mode(monkeypatch):
+    monkeypatch.setenv("VANDAL_AI_MODE", "unexpected")
+    response = request(
+        "POST",
+        "/api/draft-reply",
+        json={"customer_message": "Hallo", "reply_language": "de", "operator_language": "de"},
+    )
+    assert response.status_code == 503
+    assert "VANDAL_AI_MODE" in response.json()["detail"]

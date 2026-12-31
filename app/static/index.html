@@ -40,6 +40,7 @@
           <nav class="side-nav" aria-label="Hauptnavigation">
             <button class="nav-item active" type="button" data-view="overview"><span>⌂</span> Übersicht</button>
             <button class="nav-item" type="button" data-view="conversation"><span>✳</span> Unterhaltung</button>
+            <button class="nav-item" type="button" data-view="drafts"><span>✎</span> Antwortentwurf</button>
             <button class="nav-item" type="button" data-view="assistant"><span>⌕</span> App-Suche</button>
             <button class="nav-item" type="button" data-view="knowledge"><span>▤</span> Firmenwissen</button>
             <button class="nav-item" type="button" data-view="history"><span>◷</span> Verlauf</button>
@@ -93,6 +94,35 @@
               </form>
               <p id="general-conversation-error" class="error-text" role="alert"></p>
             </section>
+          </section>
+
+          <section class="view-panel" data-panel="drafts" id="drafts-view">
+            <div class="page-heading"><div><div class="eyebrow">CUSTOMER COMMUNICATION</div><h1>Antwortentwurf</h1><p class="muted">VANDAL erstellt einen kontrollierten Antwortvorschlag. Jeder Entwurf bleibt ungeprüft, wird nicht versendet und muss von einem Menschen geprüft werden.</p></div><span class="read-only-pill">MANUELLE FREIGABE</span></div>
+            <div class="content-grid decision-layout">
+              <section class="panel">
+                <div class="panel-heading"><div><div class="eyebrow">KUNDENANLIEGEN</div><h2>Nachricht vorbereiten</h2><p class="muted">Füge die Kundennachricht ein. VANDAL verwendet Firmenkontext und aktive Wissensquellen, sofern verfügbar.</p></div></div>
+                <form id="draft-reply-form">
+                  <label class="field-label" for="draft-customer-message">Nachricht des Kunden</label>
+                  <textarea id="draft-customer-message" rows="7" maxlength="12000" placeholder="Zum Beispiel: Meine Lieferung ist beschädigt. Wie können wir das klären? …" required></textarea>
+                  <div class="draft-language-grid">
+                    <label class="field-label" for="draft-reply-language">Sprache der Kundenantwort
+                      <select id="draft-reply-language"><option value="de">Deutsch</option><option value="pl">Polski</option><option value="en">English</option><option value="tr">Türkçe</option><option value="uk">Українська</option><option value="ar">العربية</option></select>
+                    </label>
+                    <label class="field-label" for="draft-operator-language">Sprache der internen Hinweise
+                      <select id="draft-operator-language"><option value="pl" selected>Polski</option><option value="de">Deutsch</option><option value="en">English</option><option value="tr">Türkçe</option><option value="uk">Українська</option><option value="ar">العربية</option></select>
+                    </label>
+                  </div>
+                  <div class="ask-actions"><span class="muted small">Bez wysyłki · wymagana kontrola człowieka</span><button id="draft-reply-submit" class="button button-primary" type="submit">Przygotuj szkic →</button></div>
+                </form>
+                <p id="draft-reply-error" class="error-text" role="alert"></p>
+              </section>
+              <section class="panel">
+                <div class="panel-heading"><div><div class="eyebrow">WYNIK</div><h2>Weryfikacja szkicu</h2><p class="muted">Tryb generowania, odpowiedź, braki i ryzyka.</p></div></div>
+                <section id="draft-reply-result" class="draft-reply-result" hidden aria-live="polite"></section>
+                <p id="draft-reply-empty" class="muted">Tutaj pojawi się szkic. Tryb offline korzysta z kontrolowanych szablonów, nie udaje odpowiedzi generatywnej AI.</p>
+              </section>
+            </div>
+            <p class="review-note">VANDAL nie wysyła wiadomości, nie potwierdza rezerwacji, nie zatwierdza zwrotów ani nie składa wiążących obietnic. Sprawdź treść, uzupełnij brakujące dane i wyślij ręcznie dopiero po zatwierdzeniu.</p>
           </section>
 
           <section class="view-panel" data-panel="knowledge">

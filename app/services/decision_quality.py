@@ -62,7 +62,7 @@ def review_employee_answer(
     draft,
     knowledge_sources: Sequence[DecisionKnowledgeSource] = (),
 ) -> DecisionQualityReview:
-    """Check a generated customer reply independently before operator delivery."""
+    """Check a customer reply draft independently before operator delivery."""
     import re
 
     reply = (getattr(draft, "suggested_reply", "") or "").strip()
