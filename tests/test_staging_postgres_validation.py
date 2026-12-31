@@ -276,3 +276,30 @@ def test_staging_resource_identity_rejects_url_in_host_pin():
             "https://db.example.test",
             "cache.example.test",
         )
+
+
+
+def test_staging_verifier_requires_synthetic_only_attestation_before_connections(monkeypatch):
+    monkeypatch.setenv("APP_ENV", "staging")
+    monkeypatch.delenv("STAGING_DATABASE_SYNTHETIC_ONLY_ATTESTED", raising=False)
+
+    def unexpected_connection(*_args, **_kwargs):
+        raise AssertionError("Database connections must not start before provenance attestation.")
+
+    monkeypatch.setattr(validation, "create_engine", unexpected_connection)
+
+    with pytest.raises(RuntimeError, match="provenance is not attested"):
+        validation.main()
+
+
+def test_staging_verifier_rejects_non_true_provenance_attestation(monkeypatch):
+    monkeypatch.setenv("APP_ENV", "staging")
+    monkeypatch.setenv("STAGING_DATABASE_SYNTHETIC_ONLY_ATTESTED", "yes")
+
+    def unexpected_connection(*_args, **_kwargs):
+        raise AssertionError("Database connections must not start before provenance attestation.")
+
+    monkeypatch.setattr(validation, "create_engine", unexpected_connection)
+
+    with pytest.raises(RuntimeError, match="provenance is not attested"):
+        validation.main()
