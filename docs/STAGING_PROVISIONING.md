@@ -16,12 +16,13 @@ The Render Blueprint in `render.yaml` defines only the application service. It d
 ## Safety gates
 
 1. Use synthetic users, companies, and customer messages only. Never copy production data or backups into staging.
-2. Do not reuse production Auth0 clients, client secrets, database credentials, Redis credentials, or API keys.
-3. Render automatic deployment is disabled. A service deployment must be a deliberate owner action after reviewing the commit and protected environment variables.
-4. Do not put credentials in Git, pull requests, issues, chat, logs, or CI output.
-5. The web service receives only the database runtime-role URL. Migration, backup, bootstrap, operator, and retention-worker credentials must remain separate.
-6. No paid resource is to be created until the owner has reviewed the provider's current price and explicitly approved the spend.
-7. No production environment, domain, database, or secret is modified by this blueprint.
+2. Before any staging migration or live infrastructure validation, independently verify the exact Neon project and branch in the provider console. Confirm that the branch has no production-derived parent, no copied production data, and only synthetic staging records. Only then set the protected GitHub Environment variable `STAGING_DATABASE_SYNTHETIC_ONLY_ATTESTED=true`. The workflows fail closed when this attestation is missing. This is an operator attestation, not an automated proof of data provenance.
+3. Do not reuse production Auth0 clients, client secrets, database credentials, Redis credentials, or API keys.
+4. Render automatic deployment is disabled. A service deployment must be a deliberate owner action after reviewing the commit and protected environment variables.
+5. Do not put credentials in Git, pull requests, issues, chat, logs, or CI output.
+6. The web service receives only the database runtime-role URL. Migration, backup, bootstrap, operator, and retention-worker credentials must remain separate.
+7. No paid resource is to be created until the owner has reviewed the provider's current price and explicitly approved the spend.
+8. No production environment, domain, database, or secret is modified by this blueprint.
 8. Account registration, email verification, MFA, and acceptance of provider terms must be completed by the account owner. Never share passwords or one-time codes in chat.
 
 ## 1. Neon PostgreSQL
