@@ -1,6 +1,6 @@
 # Deterministic offline reply templates
 
-VANDAL can prepare a structured first-response draft when no generative AI key is configured. This is a fixed-template workflow, not a local language model.
+VANDAL can prepare a structured first-response draft when no generative AI key is configured. This is a fixed-template workflow, not a local language model. The runtime flag ` + "`VANDAL_AI_MODE=offline`" + ` disables generative provider calls even when a key is present; ` + "`VANDAL_AI_MODE=auto`" + ` uses OpenAI only when ` + "`OPENAI_API_KEY`" + ` is configured. Staging defaults to ` + "`offline`" + `.
 
 ## Supported languages
 
