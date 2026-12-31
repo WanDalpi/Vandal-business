@@ -34,7 +34,7 @@ This checklist is an owner-operated verification gate for the isolated hackathon
    - Expected: company list is empty until an owner/admin invitation or provisioning flow grants access.
 8. With an authorized synthetic company membership provisioned separately, test company selection and the tenant-authorized draft workflow.
    - Expected: company access is limited to the explicit membership and role; cross-tenant access is rejected.
-9. Sign out.
+9. From the signed-in Pi session, call `GET /api/pi/auth/me` and verify it returns only that account's own Pi UID.\n10. Have a synthetic company owner create a Pi invitation bound to that UID, then accept it with the same Pi account.\n11. Try the invitation with a different Pi account, replay the token, and verify all are rejected.\n12. Sign out.
    - Expected: the current VANDAL session is revoked through the shared revocation store and the browser clears its in-memory token.
 
 ## Recovery and failure checks
