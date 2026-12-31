@@ -140,7 +140,7 @@ def _retrieve_keyword_knowledge(
             KnowledgeDocument.status == "active",
             KnowledgeChunk.version_number == KnowledgeDocument.current_version_number,
         )
-        .order_by(KnowledgeChunk.chunk_index.asc())
+        .order_by(KnowledgeDocument.updated_at.desc(), KnowledgeChunk.chunk_index.asc())
         .limit(MAX_KEYWORD_CANDIDATES)
     )
     if only_missing_embeddings:
