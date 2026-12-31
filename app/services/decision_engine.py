@@ -18,7 +18,9 @@ SIGNALS: dict[TaskType, tuple[str, ...]] = {
         "beschwerde", "reklamation", "unzufrieden", "kaputt", "defekt",
         "beschädigt", "problem mit", "refund", "complaint", "damaged",
         "broken", "unhappy", "not satisfied", "complain", "complaining", "reklamacja", "skarga",
-        "uszkodzony", "zepsuty", "niezadowolony", "şikayet", "hasarlı",
+        "uszkodzony", "uszkodzona", "uszkodzone", "uszkodzenie",
+        "zepsuty", "zepsuta", "zepsute", "niezadowolony", "nie działa",
+        "nie dziala", "reklamację", "reklamacje", "şikayet", "hasarlı",
         "bozuk", "شكوى", "تالف", "жалоба", "пошкоджено", "зламан",
     ),
     TaskType.ORDER: (
