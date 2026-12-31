@@ -2385,3 +2385,38 @@ def test_decision_run_is_persisted_and_operator_review_is_audited():
         json={"status": "rejected"},
     )
     assert duplicate.status_code == 409
+
+
+
+def test_draft_reply_stays_offline_when_key_exists_but_provider_mode_is_offline(monkeypatch):
+    monkeypatch.setenv("OPENAI_API_KEY", "synthetic-test-key")
+    monkeypatch.setenv("VANDAL_AI_MODE", "offline")
+
+    def unexpected_generation(**_kwargs):
+        raise AssertionError("VANDAL_AI_MODE=offline must never call OpenAI.")
+
+    monkeypatch.setattr("app.main.create_employee_draft", unexpected_generation)
+    response = request(
+        "POST",
+        "/api/draft-reply",
+        json={
+            "customer_message": "Die Lieferung ist beschädigt. Ich möchte reklamieren.",
+            "reply_language": "de",
+            "operator_language": "de",
+        },
+    )
+
+    assert response.status_code == 200, response.text
+    assert response.json()["generation_mode"] == "offline"
+    assert response.json()["sent"] is False
+
+
+def test_draft_reply_rejects_unknown_ai_provider_mode(monkeypatch):
+    monkeypatch.setenv("VANDAL_AI_MODE", "unexpected")
+    response = request(
+        "POST",
+        "/api/draft-reply",
+        json={"customer_message": "Hallo", "reply_language": "de", "operator_language": "de"},
+    )
+    assert response.status_code == 503
+    assert "VANDAL_AI_MODE" in response.json()["detail"]
