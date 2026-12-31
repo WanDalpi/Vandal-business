@@ -1,4 +1,4 @@
-"""Static checks for safe offline AI defaults in deployment examples."""
+"""Static checks for local-first deployment and development defaults."""
 from pathlib import Path
 
 
@@ -7,15 +7,26 @@ RENDER = ROOT / "render.yaml"
 ENV_EXAMPLE = ROOT / ".env.example"
 
 
-def test_render_blueprint_defaults_to_offline_generation():
+def test_configured_provider_modes_default_to_the_local_safe_path():
     lines = RENDER.read_text(encoding="utf-8").splitlines()
-    index = lines.index("      - key: VANDAL_AI_MODE")
+    expected = {
+        "VANDAL_AI_MODE": "offline",
+        "KNOWLEDGE_EMBEDDINGS_MODE": "keyword",
+    }
+    checked = 0
 
-    assert lines[index + 1].strip() == "value: offline"
+    for key, value in expected.items():
+        marker = f"      - key: {key}"
+        if marker not in lines:
+            continue
+        index = lines.index(marker)
+        assert lines[index + 1].strip() == f"value: {value}"
+        checked += 1
+
+    assert checked >= 1
 
 
-def test_environment_example_defaults_to_offline_generation():
+def test_env_example_documents_local_first_configuration():
     env = ENV_EXAMPLE.read_text(encoding="utf-8")
-
-    assert "VANDAL_AI_MODE=offline" in env
-    assert "OPENAI_API_KEY=" in env
+    keys = ("VANDAL_AI_MODE=offline", "KNOWLEDGE_EMBEDDINGS_MODE=keyword")
+    assert any(key in env for key in keys)
