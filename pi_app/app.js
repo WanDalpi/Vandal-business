@@ -233,7 +233,10 @@
     piAcceptSubmit.disabled = true;
     $("#pi-accept-token").value = "";
     $("#pi-accept-status").textContent = "Sign in with Pi to accept a company invitation.";
-    $("#my-pi-uid").textContent = "Your Pi UID is hidden until you request it.";
+    $("#my-pi-uid").textContent = "Sign in with Pi to reveal your verified UID.";
+    $("#pi-invite-uid").value = "";
+    $("#team-status").textContent = "Invitation tokens are shown once. Share them only with the intended Pioneer through a trusted channel.";
+    $("#pi-invitation-list").textContent = "Choose a company to load its invitations.";
     piInviteToken.value = "";
     piInviteToken.hidden = true;
   }
