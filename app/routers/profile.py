@@ -27,6 +27,9 @@ def public_config():
     audience = os.getenv("OIDC_AUDIENCE", "").strip()
     jwks_url = os.getenv("OIDC_JWKS_URL", "").strip()
     client_id = os.getenv("VANDAL_PUBLIC_CLIENT_ID", "").strip()
+    pi_signin_client_id = os.getenv("PI_SIGNIN_CLIENT_ID", "").strip()
+    pi_signin_redirect_uri = os.getenv("PI_SIGNIN_REDIRECT_URI", "").strip()
+    public_app_url = os.getenv("PUBLIC_APP_URL", "").strip()
     allowed_client_ids = {
         item.strip()
         for item in os.getenv("OIDC_ALLOWED_CLIENT_IDS", "").split(",")
@@ -46,8 +49,18 @@ def public_config():
             and not parts.fragment
         )
 
+    app_parts = urlparse(public_app_url)
+    pi_redirect_parts = urlparse(pi_signin_redirect_uri)
     valid_issuer = valid_https_url(issuer_parts)
     valid_jwks = valid_https_url(jwks_parts)
+    pi_signin_configured = bool(
+        pi_signin_client_id
+        and len(pi_signin_client_id) <= 256
+        and valid_https_url(app_parts)
+        and valid_https_url(pi_redirect_parts)
+        and pi_redirect_parts.hostname == app_parts.hostname
+        and pi_redirect_parts.path == "/signin/callback"
+    )
     auth_configured = bool(
         valid_issuer
         and valid_jwks
@@ -62,6 +75,8 @@ def public_config():
         "audience": audience if auth_configured else "",
         "client_id": client_id if auth_configured else "",
         "auth_configured": auth_configured,
+        "pi_signin_client_id": pi_signin_client_id if pi_signin_configured else "",
+        "pi_signin_redirect_uri": pi_signin_redirect_uri if pi_signin_configured else "",
         "pi_live_ai_enabled": os.getenv("PI_APP_LIVE_AI_ENABLED", "false").strip().lower() in {"1", "true"},
     }
 
