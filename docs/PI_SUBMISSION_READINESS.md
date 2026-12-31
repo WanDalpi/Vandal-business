@@ -10,15 +10,15 @@ This checklist separates repository implementation from owner-side provider setu
 ## Implemented in the isolated branch
 
 - [x] Pi-specific responsive workspace entry point at `/pi-app/`.
-- [x] Pi SDK initialization in Sandbox mode.
-- [x] Pi Sign-in callback path for ordinary-browser visitors, with state validation, immediate fragment cleanup, server-side `/v2/me` verification and no retention of the Pi provider token. It remains disabled until the Developer Portal client ID and exact verified-domain redirect URI are configured.
+- [x] Pi SDK initialization with operator-controlled Sandbox/Mainnet mode (`PI_APP_SANDBOX`, default fail-safe to Sandbox).
+- [x] Pi Sign-in callback path for ordinary-browser visitors, with CSRF state validation, immediate fragment cleanup, server-side `/v2/me` verification and no retention of the Pi provider token. It remains disabled until the Developer Portal client ID and exact verified-domain redirect URI are configured.
 - [x] Server-side Pi access-token verification against the fixed Pi Platform `/v2/me` endpoint.
 - [x] Pi-only Pioneer sign-in in the Pi workspace; the Pi app UI no longer loads or offers Auth0.
 - [x] Dedicated 10-minute first-party RS256 session with a separate issuer, audience, key ID and token-use claim; the verifier pins the configured RSA public key and checks revocation.
 - [x] First Pi sign-in provisions only a minimal VANDAL user row using the verified Pi UID; no email/profile matching, company, membership, role or workspace grant.
 - [x] A dedicated RLS policy allows only the verified Pi issuer/subject to provision its own identity row.
 - [x] Company owners/admins can issue single-use, hashed invitations bound to a verified Pi UID; acceptance requires the matching Pi-only session and creates only the explicitly invited membership. Admin invitations remain owner-only.
-- [x] Existing tenant authorization and RLS continue to resolve the user from verified issuer/subject; Pi session user ID is cross-checked against the database row.
+- [x] Existing tenant authorization and RLS continue to resolve the user from verified issuer/subject; Pi session user ID is cross-checked against the database row.\n- [x] Pi UID-bound invitation API: owner/admin creation, owner-only admin invitations, one-use hashed token, exact Pi UID matching, expiry/revocation/replay checks, tenant RLS and audit events. The Pi user can retrieve only their own verified UID. Owner-facing UI is not yet implemented.
 - [x] Existing Auth0 + Pi-link endpoints remain in the API for the non-Pi VANDAL surface but are not used by the Pioneer-facing Pi app.
 - [x] Existing tenant-authorized live draft endpoint wired behind the default-off `PI_APP_LIVE_AI_ENABLED` operator flag.
 - [x] Local multilingual deterministic demo, clearly labelled as a simulation.
@@ -28,7 +28,7 @@ This checklist separates repository implementation from owner-side provider setu
 
 ## Automated validation
 
-- [x] GitHub Actions run `53016167009` for commit `d79461d0` completed successfully: **420 passed, 1 skipped**.
+- [x] GitHub Actions run `53016167009` for commit `d79461d0` completed successfully: **420 passed, 1 skipped**.\n- [x] GitHub Actions run `53021147227` for commit `b3a877e4` completed successfully: **436 passed, 1 skipped**, including browser JavaScript validation, migration graph, PostgreSQL migration upgrade/downgrade, least-privilege runtime grants and isolated PostgreSQL backup/restore.\n- [ ] Verify follow-up test-only commits for malformed invitation values and non-Pi identity access.
 - [x] Browser JavaScript validation, migration graph, PostgreSQL migration upgrade/downgrade, and isolated PostgreSQL backup/restore all passed on that run.
 - [x] Pi-only session, first-login provisioning, key mismatch/revocation, and unauthenticated PiNet public-preview assertions were included in the passing test suite.
 - [x] GitHub Actions run `53016258141` for the PiNet manual-verification checklist update completed successfully.
