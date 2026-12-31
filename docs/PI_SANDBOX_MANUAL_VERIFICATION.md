@@ -13,24 +13,28 @@ This checklist is an owner-operated verification gate for the isolated hackathon
 
 ## Browser flow
 
-1. Open `/pi-app/` in Pi Browser with the configured Sandbox app.
+1. Open the PiNet URL in an ordinary browser (after the app has been listed and its PiNet subdomain registered).
+   - Expected: the public workspace preview is visible without Pi authentication or Pi SDK access.
+   - Expected: the sign-in button is disabled outside Pi Browser; local-only demo preview remains available.
+   - Expected: no company data, live AI request, or protected action is available without a valid VANDAL session.
+2. Open `/pi-app/` in Pi Browser with the configured Sandbox app.
    - Expected: the Pioneer-facing app displays Pi as its only sign-in method; no Auth0 or email/password login is offered or loaded.
-2. Press **Sign in with Pi** and complete Pi Sandbox authentication.
+3. Press **Sign in with Pi** and complete Pi Sandbox authentication.
    - Expected: the browser sends the Pi SDK access token to `POST /api/pi/auth/session`.
    - Expected: the backend verifies the token through the fixed Pi Platform `/v2/me` endpoint before creating or resolving a VANDAL user.
    - Expected: the browser retains only the short-lived VANDAL session in memory; the raw Pi access token is not persisted.
    - Expected: the app shows the authenticated Pi identity and states that company access is assigned separately.
-3. Refresh the page.
+4. Refresh the page.
    - Expected: the in-memory VANDAL session is gone and the app requires Pi authentication again; no localStorage/sessionStorage token remains.
-4. Sign in again with the same synthetic Pi identity.
+5. Sign in again with the same synthetic Pi identity.
    - Expected: the same VANDAL user row is resolved from the verified Pi UID; a duplicate user is not created.
-5. Sign in with a second synthetic Pi identity.
+6. Sign in with a second synthetic Pi identity.
    - Expected: a different VANDAL user row is resolved; neither identity inherits the other's account.
-6. Confirm first-time Pi sign-in creates no company, membership, role, or workspace data.
+7. Confirm first-time Pi sign-in creates no company, membership, role, or workspace data.
    - Expected: company list is empty until an owner/admin invitation or provisioning flow grants access.
-7. With an authorized synthetic company membership provisioned separately, test company selection and the tenant-authorized draft workflow.
+8. With an authorized synthetic company membership provisioned separately, test company selection and the tenant-authorized draft workflow.
    - Expected: company access is limited to the explicit membership and role; cross-tenant access is rejected.
-8. Sign out.
+9. Sign out.
    - Expected: the current VANDAL session is revoked through the shared revocation store and the browser clears its in-memory token.
 
 ## Recovery and failure checks
