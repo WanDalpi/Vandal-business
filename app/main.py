@@ -224,8 +224,7 @@ def serve_pi_workspace_root():
     index_path = PI_APP_DIR / "index.html"
     html = index_path.read_text(encoding="utf-8")
     # Keep the existing /pi-app/ asset paths and OAuth callback valid at the root URL.
-    html = html.replace("<head>", `<head>
-  <base href="/pi-app/">`, 1)
+    html = html.replace("<head>", '<head>\\n  <base href="/pi-app/">', 1)
     return HTMLResponse(content=html, headers={"Cache-Control": "no-store"})
 
 
