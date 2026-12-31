@@ -299,6 +299,8 @@ def test_pi_app_uses_pi_only_sign_in_and_memory_only_vandal_session():
     initialize_block = app_js.split("async function initialize() {", 1)[1].split("initialize();", 1)[0]
     assert "Pi.authenticate" not in initialize_block
     assert "Pi.signIn" in app_js
+    assert "if (!state.piSignInReady)" in app_js
+    assert "sdkOptions.sandbox = state.config.pi_sandbox !== false" in app_js
     assert "pi_oauth_state" in app_js
     assert "window.crypto.getRandomValues(stateBytes)" in app_js
     assert "history.replaceState(null, \"\", window.location.pathname)" in app_js
