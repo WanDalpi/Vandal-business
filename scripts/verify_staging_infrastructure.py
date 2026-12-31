@@ -245,6 +245,13 @@ def verify_upstash_redis(redis_url: str, durability_attested: str) -> None:
 def main() -> int:
     if application_environment() != "staging":
         raise ValueError("This validation is restricted to APP_ENV=staging.")
+    if os.getenv("STAGING_DATABASE_SYNTHETIC_ONLY_ATTESTED", "").strip().lower() != "true":
+        raise RuntimeError(
+            "Staging database provenance is not attested. Independently verify that the exact "
+            "Neon project/branch contains synthetic-only data and no production-derived records, "
+            "then set the protected GitHub Environment variable "
+            "STAGING_DATABASE_SYNTHETIC_ONLY_ATTESTED=true."
+        )
 
     database_url = os.getenv("DATABASE_URL", "").strip()
     redis_url = os.getenv("REDIS_URL", "").strip()

@@ -24,6 +24,7 @@ def test_database_error_diagnostic_redacts_uri_credentials():
 
 def test_staging_postgres_uses_system_ca_bundle_and_keeps_verify_full(monkeypatch):
     monkeypatch.setenv("APP_ENV", "staging")
+    monkeypatch.setenv("STAGING_DATABASE_SYNTHETIC_ONLY_ATTESTED", "true")
     monkeypatch.setenv(
         "DATABASE_URL",
         "postgresql+psycopg://user:secret@db.example.test/app?sslmode=verify-full",
@@ -276,3 +277,30 @@ def test_staging_resource_identity_rejects_url_in_host_pin():
             "https://db.example.test",
             "cache.example.test",
         )
+
+
+
+def test_staging_verifier_requires_synthetic_only_attestation_before_connections(monkeypatch):
+    monkeypatch.setenv("APP_ENV", "staging")
+    monkeypatch.delenv("STAGING_DATABASE_SYNTHETIC_ONLY_ATTESTED", raising=False)
+
+    def unexpected_connection(*_args, **_kwargs):
+        raise AssertionError("Database connections must not start before provenance attestation.")
+
+    monkeypatch.setattr(validation, "create_engine", unexpected_connection)
+
+    with pytest.raises(RuntimeError, match="provenance is not attested"):
+        validation.main()
+
+
+def test_staging_verifier_rejects_non_true_provenance_attestation(monkeypatch):
+    monkeypatch.setenv("APP_ENV", "staging")
+    monkeypatch.setenv("STAGING_DATABASE_SYNTHETIC_ONLY_ATTESTED", "yes")
+
+    def unexpected_connection(*_args, **_kwargs):
+        raise AssertionError("Database connections must not start before provenance attestation.")
+
+    monkeypatch.setattr(validation, "create_engine", unexpected_connection)
+
+    with pytest.raises(RuntimeError, match="provenance is not attested"):
+        validation.main()
