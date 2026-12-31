@@ -300,6 +300,7 @@ def test_pi_app_uses_pi_only_sign_in_and_memory_only_vandal_session():
     assert "Pi.authenticate" not in initialize_block
     assert "Pi.signIn" in app_js
     assert "pi_oauth_state" in app_js
+    assert "window.crypto.getRandomValues(stateBytes)" in app_js
     assert "history.replaceState(null, \"\", window.location.pathname)" in app_js
     assert "params.get(\"state\") !== expectedState" in app_js
     assert 'data-view="team"' in index_html
