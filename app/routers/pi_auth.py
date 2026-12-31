@@ -138,8 +138,8 @@ async def create_pi_session(
         # A concurrent first login may have inserted the same verified Pi UID.
         db.rollback()
         try:
-            db.execute(select(func.set_config("app.oidc_issuer", PI_SESSION_ISSUER, True)))
-            db.execute(select(func.set_config("app.oidc_subject", pi_user.uid, True)))
+            _set_rls_context(db, setting="app.oidc_issuer", value=PI_SESSION_ISSUER)
+            _set_rls_context(db, setting="app.oidc_subject", value=pi_user.uid)
             user = db.scalar(
                 select(User).where(User.issuer == PI_SESSION_ISSUER, User.subject == pi_user.uid)
             )
