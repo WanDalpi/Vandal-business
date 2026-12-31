@@ -283,7 +283,8 @@ def test_pi_app_uses_pi_only_sign_in_and_memory_only_vandal_session():
     assert "Sign in with Pi" in index_html
     assert '"/api/pi/auth/session"' in app_js
     assert "state.sessionToken = result.access_token" in app_js
-    assert "auth.accessToken" in app_js
+    assert "auth?.accessToken" in app_js
+    assert "exchangePiAccessToken(accessToken)" in app_js
     assert "state.pendingPiAccessToken" not in app_js
     assert "state.auth" not in app_js
     assert "localStorage" not in app_js
