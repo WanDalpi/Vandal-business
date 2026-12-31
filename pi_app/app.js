@@ -81,6 +81,25 @@
     }
   }
 
+  function showPublicPreview() {
+    clearSession();
+    welcome.hidden = true;
+    workspace.hidden = false;
+    piLogin.hidden = false;
+    logoutButton.hidden = true;
+    $("#pi-username").textContent = "Public preview";
+    $("#pi-state").textContent = "Preview mode";
+    $("#verification-banner").textContent =
+      "Public PiNet preview. You can explore the product without signing in; Pi authentication is required only for personalized company data and protected actions.";
+    companySelect.disabled = true;
+    liveDraftButton.disabled = true;
+    operatorReview.hidden = true;
+    openPanel("overview");
+    setStatus(state.piReady
+      ? "Explore the public preview. Sign in with Pi when you want to access protected company features."
+      : "Explore the public preview in this browser. Open the app in Pi Browser to sign in and use protected features.");
+  }
+
   function showWorkspace(user) {
     $("#pi-username").textContent = user?.username ? `@${user.username}` : "Pi Pioneer";
     $("#pi-state").textContent = "Pi authenticated";
@@ -88,6 +107,8 @@
       "Signed in with a server-verified Pi identity. Company membership and roles are provisioned separately; this sign-in does not grant workspace access.";
     welcome.hidden = true;
     workspace.hidden = false;
+    piLogin.hidden = true;
+    logoutButton.hidden = false;
     openPanel("overview");
     void loadCompanies();
   }
@@ -135,23 +156,27 @@
   }
 
   async function initializeVandalAuth() {
-    const response = await fetch("/api/public-config", { cache: "no-store" });
-    if (!response.ok) throw new Error("VANDAL configuration is unavailable.");
-    state.config = await response.json();
-    state.piLiveAiEnabled = state.config.pi_live_ai_enabled === true;
+    try {
+      const response = await fetch("/api/public-config", { cache: "no-store" });
+      if (!response.ok) throw new Error("Configuration unavailable.");
+      state.config = await response.json();
+      state.piLiveAiEnabled = state.config.pi_live_ai_enabled === true;
+    } catch (_error) {
+      // Public preview and Pi sign-in remain available if optional workspace config is down.
+      state.config = {};
+      state.piLiveAiEnabled = false;
+    }
     liveDraftStatus.textContent = state.piLiveAiEnabled
       ? "Live AI is enabled by the operator. A request is made only when you press Generate live AI draft."
       : "Live AI generation is disabled until the operator explicitly enables PI_APP_LIVE_AI_ENABLED.";
-    // The Pi workspace intentionally does not initialize Auth0 or offer another login method.
-    logoutButton.hidden = true;
     piLogin.disabled = !state.piReady;
-    setStatus("Sign in with your Pi account. Company access is granted separately by an authorized company owner.");
+    logoutButton.hidden = true;
   }
 
   async function initializePi() {
     if (!window.Pi || typeof window.Pi.init !== "function") {
       runtimeLabel.textContent = "OPEN IN PI BROWSER";
-      setStatus("Open this page in Pi Browser to sign in with Pi. No alternative login method is available.");
+      setStatus("Public preview is available in this browser. Open the app in Pi Browser to sign in with Pi.");
       return;
     }
     await window.Pi.init({ version: "2.0", sandbox: true });
@@ -217,12 +242,9 @@
       return;
     }
     clearSession();
-    workspace.hidden = true;
-    welcome.hidden = false;
-    logoutButton.hidden = true;
     logoutButton.disabled = false;
-    piLogin.disabled = !state.piReady;
-    setStatus("Signed out. Your VANDAL session was revoked.");
+    showPublicPreview();
+    setStatus("Signed out. Your VANDAL session was revoked. The public preview remains available.");
   });
 
   companySelect.addEventListener("change", () => {
@@ -422,21 +444,16 @@
   });
 
   async function initialize() {
-    // Pi authentication is the only sign-in method in the Pioneer-facing app.
+    // The public preview is available outside Pi Browser; protected actions require Pi sign-in.
     try {
       await initializePi();
     } catch (_error) {
       state.piReady = false;
       runtimeLabel.textContent = "PI SDK UNAVAILABLE";
-      setStatus("Open this page in Pi Browser to sign in. No alternative login method is available in this app.");
-    }
-    try {
-      await initializeVandalAuth();
-      if (!state.piReady) piLogin.disabled = true;
-    } catch (_error) {
-      setStatus("VANDAL workspace configuration could not be loaded. Please retry later.");
       piLogin.disabled = true;
     }
+    await initializeVandalAuth();
+    showPublicPreview();
   }
 
   initialize();
