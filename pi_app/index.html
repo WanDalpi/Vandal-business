@@ -40,6 +40,7 @@
             <button class="nav" data-panel="assistant" type="button">AI employee</button>
             <button class="nav" data-panel="knowledge" type="button">Company knowledge</button>
             <button class="nav" data-panel="activity" type="button">Activity & approvals</button>
+            <button class="nav" id="team-nav" data-panel="team" type="button" hidden>Team & access</button>
           </nav>
           <div class="sidebar-foot">Your data. Your decisions.</div>
         </aside>
@@ -86,6 +87,32 @@
           <section class="panel-view" data-view="activity">
             <div class="page-head"><div><div class="eyebrow">CONTROL CENTER</div><h2>Activity & approvals</h2><p>Review proposed work before anything leaves your workspace.</p></div><span class="pill">AUDIT TRAIL</span></div>
             <article class="card"><h3>Nothing awaiting approval</h3><p>When VANDAL prepares a draft, it will appear here with its sources, risk flags and approval controls.</p><div class="empty-state">No live actions are enabled in preview mode.</div></article>
+          </section>
+          <section class="panel-view" data-view="team">
+            <div class="page-head"><div><div class="eyebrow">COMPANY ACCESS</div><h2>Team & access</h2><p>Invite a Pioneer to a company with an explicit role. Sign-in alone never grants company access.</p></div><span class="pill">OWNER / ADMIN</span></div>
+            <article class="card">
+              <h3>Your verified Pi identity</h3>
+              <p>Share your Pi UID only when another company owner needs to invite this account. This value comes from the server-verified Pi identity.</p>
+              <button class="button secondary" id="show-pi-uid" type="button">Show my Pi UID</button>
+              <p id="my-pi-uid" class="status-note" role="status">Your Pi UID is hidden until you request it.</p>
+            </article>
+            <article class="card">
+              <h3>Create a Pi invitation</h3>
+              <p>Ask the intended Pioneer to share the Pi UID shown in their own signed-in VANDAL workspace. The invitation is bound to that exact UID and expires after 72 hours.</p>
+              <label for="team-company-select">Company workspace<select id="team-company-select"><option value="">Choose a company</option></select></label>
+              <form id="pi-invitation-form">
+                <label for="pi-invite-uid">Invited Pioneer Pi UID<input id="pi-invite-uid" type="text" maxlength="255" autocomplete="off" required placeholder="Verified Pi UID"></label>
+                <label for="pi-invite-role">Company role<select id="pi-invite-role"><option value="employee">Employee</option><option value="admin">Admin</option></select></label>
+                <button class="button primary" id="pi-invite-submit" type="submit">Create invitation</button>
+              </form>
+              <p id="team-status" class="status-note" role="status">Invitation tokens are shown once. Share them only with the intended Pioneer through a trusted channel.</p>
+              <label for="pi-invite-token">One-time invitation token</label>
+              <textarea id="pi-invite-token" rows="3" readonly hidden></textarea>
+            </article>
+            <article class="card">
+              <div class="page-head"><div><h3>Company Pi invitations</h3><p>Review pending, accepted, expired and revoked invitations.</p></div><button class="button secondary" id="refresh-pi-invitations" type="button">Refresh</button></div>
+              <div id="pi-invitation-list" class="empty-state">Choose a company to load its invitations.</div>
+            </article>
           </section>
         </div>
       </section>
