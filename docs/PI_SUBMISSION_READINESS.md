@@ -12,8 +12,12 @@ This checklist separates repository implementation from owner-side provider setu
 - [x] Pi-specific responsive workspace entry point at `/pi-app/`.
 - [x] Pi SDK initialization in Sandbox mode.
 - [x] Server-side Pi access-token verification against the fixed Pi Platform `/v2/me` endpoint.
-- [x] Explicit linking of a verified Pi identity to an already authenticated VANDAL account; no implicit account, company, role, session or workspace grant.
-- [x] Short-lived, single-use account-link intent, uniqueness constraints, tenant-safe persistence and privacy-conscious audit events.
+- [x] Pi-only Pioneer sign-in in the Pi workspace; the Pi app UI no longer loads or offers Auth0.
+- [x] Dedicated 10-minute first-party RS256 session with a separate issuer, audience, key ID and token-use claim; the verifier pins the configured RSA public key and checks revocation.
+- [x] First Pi sign-in provisions only a minimal VANDAL user row using the verified Pi UID; no email/profile matching, company, membership, role or workspace grant.
+- [x] A dedicated RLS policy allows only the verified Pi issuer/subject to provision its own identity row.
+- [x] Existing tenant authorization and RLS continue to resolve the user from verified issuer/subject; Pi session user ID is cross-checked against the database row.
+- [x] Existing Auth0 + Pi-link endpoints remain in the API for the non-Pi VANDAL surface but are not used by the Pioneer-facing Pi app.
 - [x] Existing tenant-authorized live draft endpoint wired behind the default-off `PI_APP_LIVE_AI_ENABLED` operator flag.
 - [x] Local multilingual deterministic demo, clearly labelled as a simulation.
 - [x] Complaint demo increment: classification, operator-review priority, missing-information checklist, safe internal steps, risk guardrail and multilingual draft.
@@ -24,12 +28,13 @@ This checklist separates repository implementation from owner-side provider setu
 
 - [x] The previous branch head `9c71d521` had a successful GitHub Actions test run on 2026-12-31.
 - [x] GitHub Actions completed successfully for the complaint-workflow UI and checklist commits.
-- [ ] Verify GitHub Actions for the operator-review UI commit and its documentation update.
+- [ ] Verify the new Pi-only session flow tests and the latest GitHub Actions run; earlier intermediate commits failed because repository UI tests still expected the old Auth0 + Pi-link flow.
 - [ ] Review any failed browser-JavaScript, migration, PostgreSQL, security or dependency-audit step before proceeding.
+- [ ] Generate a dedicated RSA key pair and configure `PI_SESSION_PRIVATE_KEY`, `PI_SESSION_PUBLIC_KEY` and `PI_SESSION_KEY_ID` in the isolated test environment; see `PI_SESSION_KEY_SETUP.md`. No keys are committed to the repository.
 
 ## Critical Mainnet compliance blockers
 
-- [ ] **Replace the current two-step Auth0 + Pi-link sign-in with Pi Authentication as the sole app login method.** The current prototype first requires VANDAL/Auth0 and only then links Pi; that is not compliant with the published Mainnet Listing Requirements, which specify Pi Authentication only. Preserve tenant security by mapping the verified Pi UID to a VANDAL user and requiring an explicit invitation/membership flow; never grant a company role merely because a Pi identity authenticated.
+- [ ] **Verify Pi-only sign-in end to end.** The code path now uses Pi Authentication as the sole Pioneer-facing login method, but it is not ready for Mainnet until the dedicated RSA keys are configured, migrations are applied in the isolated environment, the Pi Browser Sandbox flow passes manual verification, and the short-lived VANDAL session is proven to be revoked/expired correctly. Preserve tenant security by requiring an explicit invitation/membership flow; never grant a company role merely because a Pi identity authenticated.
 - [ ] **Implement and verify PiNet integration.** Pi Next lists PiNet integration as a required submission item; it is not currently verified in this prototype.
 - [ ] Confirm whether the app offers any paid service or other transaction. If it does, every transaction must be Pi-only under Mainnet Listing Requirements. Pi payments are strongly aligned with Pi Next and should be implemented server-authoritatively if monetization is part of the submitted product; do not claim payments until end-to-end verified.
 
