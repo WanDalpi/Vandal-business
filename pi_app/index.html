@@ -59,6 +59,12 @@
               <article class="card"><div class="eyebrow">QUICK START</div><h3>Start with a customer request</h3><p>Paste a message, choose the reply language and let VANDAL prepare a draft.</p><button class="text-button" data-open="assistant" type="button">Open AI employee →</button></article>
               <article class="card"><div class="eyebrow">CONTROL & TRUST</div><h3>You stay in charge.</h3><ul><li>No automatic messages sent.</li><li>Company data stays separated.</li><li>Important actions need approval.</li></ul></article>
             </div>
+            <article class="card">
+              <h3>Your verified Pi identity</h3>
+              <p>Share your Pi UID with a company owner or admin when you want to be invited to their workspace. This value is fetched from the server-verified Pi identity.</p>
+              <button class="button secondary" id="show-pi-uid" type="button">Show my Pi UID</button>
+              <p id="my-pi-uid" class="status-note" role="status">Sign in with Pi to reveal your verified UID.</p>
+            </article>
           </section>
           <section class="panel-view" data-view="assistant">
             <div class="page-head"><div><div class="eyebrow">AI WORKSPACE</div><h2>Ask VANDAL</h2><p>Prepare a customer reply in the language you choose.</p></div><span class="pill">HUMAN REVIEW</span></div>
@@ -90,12 +96,6 @@
           </section>
           <section class="panel-view" data-view="team">
             <div class="page-head"><div><div class="eyebrow">COMPANY ACCESS</div><h2>Team & access</h2><p>Invite a Pioneer to a company with an explicit role. Sign-in alone never grants company access.</p></div><span class="pill">OWNER / ADMIN</span></div>
-            <article class="card">
-              <h3>Your verified Pi identity</h3>
-              <p>Share your Pi UID only when another company owner needs to invite this account. This value comes from the server-verified Pi identity.</p>
-              <button class="button secondary" id="show-pi-uid" type="button">Show my Pi UID</button>
-              <p id="my-pi-uid" class="status-note" role="status">Your Pi UID is hidden until you request it.</p>
-            </article>
             <article class="card">
               <h3>Create a Pi invitation</h3>
               <p>Ask the intended Pioneer to share the Pi UID shown in their own signed-in VANDAL workspace. The invitation is bound to that exact UID and expires after 72 hours.</p>
