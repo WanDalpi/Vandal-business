@@ -8,7 +8,7 @@ from datetime import datetime, timedelta, timezone
 from uuid import UUID, uuid4
 
 from fastapi import Depends, FastAPI, HTTPException, Query, Request, status
-from fastapi.responses import FileResponse, HTMLResponse
+from fastapi.responses import FileResponse, HTMLResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import func, select
@@ -218,6 +218,19 @@ async def logout(claims: dict = Depends(require_authenticated_operator)):
             headers={"Cache-Control": "no-store", "Retry-After": "5"},
         ) from None
     return {"logged_out": True}
+
+
+@app.get("/validation-key.txt", include_in_schema=False)
+def pi_domain_validation_key():
+    # Pi Developer Portal provides this public verification value after app-domain setup.
+    # It is deliberately supplied by the operator and never hard-coded in the repository.
+    validation_key = os.getenv("PI_DOMAIN_VALIDATION_KEY", "").strip()
+    if not validation_key or "\n" in validation_key or "\r" in validation_key or len(validation_key) > 4096:
+        raise HTTPException(status_code=404, detail="Pi domain verification is not configured.")
+    return PlainTextResponse(
+        validation_key,
+        headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"},
+    )
 
 
 @app.get("/signin/callback", include_in_schema=False)
