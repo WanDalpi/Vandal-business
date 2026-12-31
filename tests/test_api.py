@@ -286,6 +286,8 @@ def test_draft_reply_uses_safe_offline_template_without_openai_key(monkeypatch):
     assert payload["requires_human_approval"] is True
     assert payload["sent"] is False
     assert payload["decision_status"] == "pending_review"
+    assert payload["decision_quality_review"]["passed"] is True
+    assert payload["answer_quality_review"]["passed"] is True
     assert "Dziękujemy za zgłoszenie" in payload["suggested_reply"]
     assert "nie oznacza uznania reklamacji" in payload["suggested_reply"]
     assert payload["missing_information"]
