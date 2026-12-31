@@ -183,7 +183,8 @@ def retrieve_knowledge(
     are available, keep semantic ranking for embedded chunks and append lexical
     matches from chunks that were stored without embeddings.
     """
-    minimum_similarity = _minimum_similarity()
+    embedding_provider_configured = bool(os.getenv("OPENAI_API_KEY", "").strip())
+    minimum_similarity = _minimum_similarity() if embedding_provider_configured else None
     active_filters = (
         KnowledgeChunk.company_id == company_id,
         KnowledgeDocument.company_id == company_id,
@@ -199,7 +200,7 @@ def retrieve_knowledge(
     if not active_chunk_count:
         return []
 
-    if not os.getenv("OPENAI_API_KEY", "").strip():
+    if not embedding_provider_configured:
         return _retrieve_keyword_knowledge(
             db, company_id=company_id, query=query, limit=limit
         )
@@ -225,6 +226,8 @@ def retrieve_knowledge(
         .limit(max(1, min(limit, 10)))
     ).all()
 
+    if minimum_similarity is None:
+        raise KnowledgeProviderError("Semantic relevance threshold is unavailable.")
     hits: list[KnowledgeSearchHit] = []
     for chunk, document, distance_value in rows:
         similarity = 1.0 - float(distance_value)
