@@ -158,7 +158,7 @@ release gates.
 
 ## Company knowledge (first increment)
 
-The company knowledge foundation uses PostgreSQL with pgvector. Authenticated owners/admins can manage company knowledge documents and versions, including supported text/PDF/DOCX uploads; active company members can retrieve relevant chunks within their authorized company. Documents, files and chunks are tenant-scoped with forced PostgreSQL RLS. Retrieved chunks are supplied to draft generation as untrusted reference material and returned with source metadata for operator review. OCR, URL crawling and general internet search remain out of scope. See [knowledge architecture](docs/KNOWLEDGE_BASE.md).
+The company knowledge foundation uses PostgreSQL with pgvector. Authenticated owners/admins can manage company knowledge documents and versions, including supported text/PDF/DOCX uploads; active company members can retrieve relevant chunks within their authorized company. Documents, files and chunks are tenant-scoped with forced PostgreSQL RLS. Retrieved chunks are supplied to draft generation as untrusted reference material and returned with source metadata for operator review. When no OpenAI embedding key is configured, VANDAL can still ingest knowledge and search locally by normalized keywords; this is a reduced-capability fallback, not semantic search. See [knowledge architecture](docs/KNOWLEDGE_BASE.md) and [offline operation](docs/OFFLINE_OPERATION.md).
 
 ## VANDAL web app
 
