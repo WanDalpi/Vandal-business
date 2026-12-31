@@ -61,7 +61,7 @@ def test_pi_session_creates_stable_user_without_company_membership(monkeypatch):
                 issuer=PI_SESSION_ISSUER,
                 audience=PI_SESSION_AUDIENCE,
             )
-            assert first.workspace_access is False
+            assert first.authenticated is True
             assert first.expires_in == 600
             assert claims["sub"] == "verified-pi-uid"
             user = db.scalar(
