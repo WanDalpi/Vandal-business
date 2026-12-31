@@ -83,6 +83,7 @@ def test_retrieval_abstains_when_all_passages_are_below_relevance_cutoff(monkeyp
             return FakeResult()
 
     monkeypatch.setenv("OPENAI_API_KEY", "test-key")
+    monkeypatch.setattr("app.services.knowledge._retrieve_keyword_knowledge", lambda *_args, **_kwargs: [])
     monkeypatch.setattr("app.services.knowledge.embed_texts", lambda _texts: [[0.0] * 1536])
     assert retrieve_knowledge(
         FakeSession(), company_id=company_id, query="What is your refund policy?"
@@ -123,6 +124,7 @@ def test_retrieval_keeps_relevant_hits_and_discards_low_similarity(monkeypatch):
             return FakeResult()
 
     monkeypatch.setenv("OPENAI_API_KEY", "test-key")
+    monkeypatch.setattr("app.services.knowledge._retrieve_keyword_knowledge", lambda *_args, **_kwargs: [])
     monkeypatch.setattr("app.services.knowledge.embed_texts", lambda _texts: [[0.0] * 1536])
     hits = retrieve_knowledge(
         FakeSession(), company_id=company_id, query="When are you open?"
