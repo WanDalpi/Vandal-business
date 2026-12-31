@@ -186,7 +186,7 @@ async def add_security_headers(request: Request, call_next):
         for name, value in getattr(request.state, "rate_limit_headers", {}).items():
             response.headers[name] = value
     response.headers["X-Content-Type-Options"] = "nosniff"
-    is_pi_app = request.url.path in {"/", "/pi-app"} or request.url.path.startswith("/pi-app/")
+    is_pi_app = request.url.path in {"/", "/pi-app", "/signin/callback"} or request.url.path.startswith("/pi-app/")
     if not is_pi_app:
         response.headers["X-Frame-Options"] = "DENY"
     response.headers["Referrer-Policy"] = "no-referrer"
