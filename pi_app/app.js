@@ -40,6 +40,7 @@
   }
 
   function syncTeamAccess() {
+    const previousSelection = teamCompanySelect.value;
     const manageable = state.companies.filter((company) =>
       company && ["owner", "admin"].includes(company.role)
     );
@@ -59,8 +60,7 @@
       option.textContent = company.name + " · " + company.role;
       teamCompanySelect.append(option);
     }
-    const selected = manageable.find((company) => company.id === teamCompanySelect.value)
-      || manageable[0];
+    const selected = manageable.find((company) => company.id === previousSelection) || manageable[0];
     teamCompanySelect.value = selected.id;
     const adminOption = piInviteRole.querySelector('option[value="admin"]');
     adminOption.disabled = selected.role !== "owner";
@@ -192,6 +192,7 @@
     workspace.hidden = false;
     piLogin.hidden = false;
     logoutButton.hidden = true;
+    $("#show-pi-uid").disabled = true;
     $("#pi-username").textContent = "Public preview";
     $("#pi-state").textContent = "Preview mode";
     $("#verification-banner").textContent =
@@ -214,6 +215,7 @@
     workspace.hidden = false;
     piLogin.hidden = true;
     logoutButton.hidden = false;
+    $("#show-pi-uid").disabled = false;
     openPanel("overview");
     void loadCompanies();
   }
@@ -226,6 +228,7 @@
     state.currentDecisionCompanyId = null;
     teamNav.hidden = true;
     teamCompanySelect.replaceChildren();
+    $("#show-pi-uid").disabled = true;
     $("#my-pi-uid").textContent = "Your Pi UID is hidden until you request it.";
     piInviteToken.value = "";
     piInviteToken.hidden = true;
