@@ -40,6 +40,14 @@
     generalSend: $("#general-send"),
     generalTranscript: $("#general-transcript"),
     generalError: $("#general-conversation-error"),
+    draftForm: $("#draft-reply-form"),
+    draftMessage: $("#draft-customer-message"),
+    draftSubmit: $("#draft-reply-submit"),
+    draftError: $("#draft-reply-error"),
+    draftResult: $("#draft-reply-result"),
+    draftEmpty: $("#draft-reply-empty"),
+    draftReplyLanguage: $("#draft-reply-language"),
+    draftOperatorLanguage: $("#draft-operator-language"),
   };
 
 
@@ -552,6 +560,125 @@
     elements.generalTranscript.scrollTop = elements.generalTranscript.scrollHeight;
   }
 
+
+  function appendDraftSection(parent, headingText, values) {
+    if (!Array.isArray(values) || !values.length) return;
+    const section = document.createElement("section");
+    section.className = "draft-result-section";
+    const heading = document.createElement("h4");
+    heading.textContent = headingText;
+    const list = document.createElement("ul");
+    for (const value of values) {
+      const item = document.createElement("li");
+      item.textContent = typeof value === "string" ? value : String(value);
+      list.append(item);
+    }
+    section.append(heading, list);
+    parent.append(section);
+  }
+
+  function appendDraftText(parent, headingText, value) {
+    const section = document.createElement("section");
+    section.className = "draft-copy-block";
+    const heading = document.createElement("h4");
+    heading.textContent = headingText;
+    const body = document.createElement("p");
+    body.textContent = typeof value === "string" ? value : "";
+    section.append(heading, body);
+    parent.append(section);
+  }
+
+  function renderDraftReply(result) {
+    const target = elements.draftResult;
+    if (!target) return;
+    target.replaceChildren();
+    target.hidden = false;
+    elements.draftEmpty.hidden = true;
+
+    const header = document.createElement("div");
+    header.className = "draft-result-heading";
+    const mode = document.createElement("span");
+    mode.className = "read-only-pill";
+    mode.textContent = result.generation_mode === "offline" ? "OFFLINE · VORLAGE" : "GENERATIVE KI";
+    const status = document.createElement("span");
+    status.className = "status";
+    status.textContent = "Wartet auf menschliche Prüfung";
+    header.append(mode, status);
+    target.append(header);
+
+    appendDraftText(target, "Einordnung", result.understanding);
+    const reply = document.createElement("section");
+    reply.className = "draft-reply-copy";
+    const heading = document.createElement("h4");
+    heading.textContent = "Antwortvorschlag";
+    const text = document.createElement("p");
+    text.className = "draft-reply-text";
+    text.textContent = result.suggested_reply || "";
+    const copy = makeButton("Antwort kopieren", "button button-quiet", async () => {
+      try {
+        await navigator.clipboard.writeText(result.suggested_reply || "");
+        showToast("Antwortvorschlag kopiert. Noch nicht versendet.");
+      } catch {
+        elements.draftError.textContent = "Kopieren ist in diesem Browser nicht verfügbar.";
+      }
+    });
+    reply.append(heading, text, copy);
+    target.append(reply);
+
+    appendDraftText(target, "Hinweis für den Mitarbeiter", result.operator_note);
+    appendDraftSection(target, "Noch benötigte Angaben", result.missing_information);
+    appendDraftSection(target, "Risiken und Kontrollhinweise", result.risk_flags);
+    if (result.answer_quality_review) {
+      const quality = document.createElement("p");
+      quality.className = result.answer_quality_review.passed ? "decision-quality passed" : "decision-quality failed";
+      quality.textContent = result.answer_quality_review.passed
+        ? "Automatische Qualitätsprüfung bestanden. Die menschliche Prüfung bleibt erforderlich."
+        : "Qualitätsprüfung nicht bestanden. Diesen Entwurf nicht verwenden.";
+      target.append(quality);
+      appendDraftSection(target, "Qualitätswarnungen", result.answer_quality_review.warnings);
+      appendDraftSection(target, "Qualitätsprobleme", result.answer_quality_review.issues);
+    }
+    appendDraftSection(target, "Nachweise aus Firmenwissen",
+      (result.knowledge_sources || []).map((source) => `${source.title}: ${source.excerpt}`));
+    const note = document.createElement("p");
+    note.className = "draft-final-note";
+    note.textContent = result.sent === false
+      ? "Nicht versendet. Der Entwurf wurde gespeichert und wartet auf eine manuelle Prüfung."
+      : "Unerwarteter Versandstatus. Bitte prüfe das Audit-Protokoll.";
+    target.append(note);
+  }
+
+  async function prepareDraftReply(event) {
+    event.preventDefault();
+    const message = elements.draftMessage.value.trim();
+    if (!message || !state.companyId) return;
+    elements.draftError.textContent = "";
+    elements.draftResult.hidden = true;
+    elements.draftEmpty.hidden = false;
+    elements.draftSubmit.disabled = true;
+    elements.draftSubmit.textContent = "Wird vorbereitet …";
+    try {
+      const result = await api("/api/draft-reply", {
+        method: "POST",
+        body: JSON.stringify({
+          customer_message: message,
+          reply_language: elements.draftReplyLanguage.value,
+          operator_language: elements.draftOperatorLanguage.value,
+          company_id: state.companyId,
+        }),
+      });
+      renderDraftReply(result);
+      showToast(result.generation_mode === "offline"
+        ? "Offline-Vorlage gespeichert. Nicht versendet."
+        : "Antwortentwurf gespeichert. Nicht versendet.");
+    } catch (error) {
+      elements.draftError.textContent = error.message || "Antwortentwurf konnte nicht vorbereitet werden.";
+    } finally {
+      elements.draftSubmit.disabled = false;
+      elements.draftSubmit.textContent = "Przygotuj szkic →";
+    }
+  }
+
   async function sendGeneralConversation(event) {
     event.preventDefault();
     const message = elements.generalMessage.value.trim();
@@ -696,6 +823,7 @@
 
   elements.askForm.addEventListener("submit", askVandal);
   elements.generalForm?.addEventListener("submit", sendGeneralConversation);
+  elements.draftForm?.addEventListener("submit", prepareDraftReply);
   knowledgeForm?.addEventListener("submit", createKnowledgeDocument);
   $("#refresh-knowledge")?.addEventListener("click", loadKnowledge);
   $("#refresh-history")?.addEventListener("click", loadHistory);
