@@ -2499,8 +2499,10 @@ def test_pi_invitation_owner_can_revoke_and_list_hides_token():
 
 
 def test_pi_invitation_expired_and_revoked_tokens_are_rejected(monkeypatch):
-    pi_uid = "pi-expiry-revocation-user"
+    pi_uid = "pi-expiry-user"
     pi_user_id = _create_pi_identity(pi_uid)
+    revoked_uid = "pi-revoked-user"
+    revoked_user_id = _create_pi_identity(revoked_uid)
     expired = request(
         "POST",
         f"/api/companies/{TEST_COMPANY_ID}/pi-invitations",
@@ -2509,7 +2511,7 @@ def test_pi_invitation_expired_and_revoked_tokens_are_rejected(monkeypatch):
     revoked = request(
         "POST",
         f"/api/companies/{TEST_COMPANY_ID}/pi-invitations",
-        json={"pi_uid": pi_uid + "-revoked", "role": "employee"},
+        json={"pi_uid": revoked_uid, "role": "employee"},
     )
     with TEST_SESSION_FACTORY() as db:
         expired_row = db.get(PiInvitation, UUID(expired.json()["invitation_id"]))
@@ -2517,13 +2519,14 @@ def test_pi_invitation_expired_and_revoked_tokens_are_rejected(monkeypatch):
         revoked_row = db.get(PiInvitation, UUID(revoked.json()["invitation_id"]))
         revoked_row.revoked_at = datetime.now(timezone.utc)
         db.commit()
-    token = _pi_session_token(monkeypatch, pi_user_id, pi_uid)
+    expired_token = _pi_session_token(monkeypatch, pi_user_id, pi_uid)
+    revoked_token = _pi_session_token(monkeypatch, revoked_user_id, revoked_uid)
     expired_result = request(
-        "POST", "/api/pi/invitations/accept", token=token,
+        "POST", "/api/pi/invitations/accept", token=expired_token,
         json={"token": expired.json()["invitation_token"]},
     )
     revoked_result = request(
-        "POST", "/api/pi/invitations/accept", token=token,
+        "POST", "/api/pi/invitations/accept", token=revoked_token,
         json={"token": revoked.json()["invitation_token"]},
     )
     assert expired_result.status_code == 404
