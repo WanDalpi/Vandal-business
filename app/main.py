@@ -8,7 +8,7 @@ from datetime import datetime, timedelta, timezone
 from uuid import UUID, uuid4
 
 from fastapi import Depends, FastAPI, HTTPException, Query, Request, status
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import func, select
@@ -181,7 +181,7 @@ async def add_security_headers(request: Request, call_next):
         for name, value in getattr(request.state, "rate_limit_headers", {}).items():
             response.headers[name] = value
     response.headers["X-Content-Type-Options"] = "nosniff"
-    is_pi_app = request.url.path == "/pi-app" or request.url.path.startswith("/pi-app/")
+    is_pi_app = request.url.path in {"/", "/pi-app"} or request.url.path.startswith("/pi-app/")
     if not is_pi_app:
         response.headers["X-Frame-Options"] = "DENY"
     response.headers["Referrer-Policy"] = "no-referrer"
@@ -218,7 +218,17 @@ async def logout(claims: dict = Depends(require_authenticated_operator)):
     return {"logged_out": True}
 
 
-@app.get("/")
+@app.get("/", include_in_schema=False)
+def serve_pi_workspace_root():
+    """Serve the Pi workspace at the root domain required by Pi Developer Portal."""
+    index_path = PI_APP_DIR / "index.html"
+    html = index_path.read_text(encoding="utf-8")
+    # Keep the existing /pi-app/ asset paths and OAuth callback valid at the root URL.
+    html = html.replace("<head>", '<head>\\n  <base href="/pi-app/">', 1)
+    return HTMLResponse(content=html, headers={"Cache-Control": "no-store"})
+
+
+@app.get("/health", include_in_schema=False)
 def health_check():
     return {
         "project": "VANDAL BUSINESS",
