@@ -58,11 +58,11 @@ class PiVerifyRequest(BaseModel):
 
 
 class PiSessionResponse(BaseModel):
+    authenticated: bool = True
     access_token: str
     token_type: str = "Bearer"
     expires_in: int
-    workspace_access: bool = False
-    next_step: str = "company_invitation_or_owner_provisioning"
+    next_step: str = "check_company_membership"
 
 
 class PiVerifyResponse(BaseModel):
