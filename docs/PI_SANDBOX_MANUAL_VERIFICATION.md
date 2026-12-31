@@ -13,7 +13,7 @@ This checklist is an owner-operated verification gate for the isolated hackathon
 
 ## Browser flow
 
-1. Open the PiNet URL in an ordinary browser (after the app has been listed and its PiNet subdomain registered).
+1. Open the PiNet URL in an ordinary browser (after the app has been listed and its PiNet subdomain registered).\n   - If Pi Sign-in is configured, test the standard-browser redirect to Pi, callback state validation, immediate removal of the URL fragment and successful server-side identity verification.\n   - Repeat with a deliberately incorrect state and verify that no VANDAL session is created.
    - Expected: the public workspace preview is visible without Pi authentication or Pi SDK access.
    - Expected: Pi authentication is not invoked automatically. If the Pi SDK is unavailable, the sign-in control stays disabled; otherwise authentication starts only after an explicit click. The local-only demo preview remains available.
    - Expected: no company data, live AI request, or protected action is available without a valid VANDAL session.
