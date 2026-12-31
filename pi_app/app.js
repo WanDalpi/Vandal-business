@@ -244,7 +244,7 @@
       setStatus("Public preview is available in this browser. Open the app in Pi Browser to sign in with Pi.");
       return;
     }
-    await window.Pi.init({ version: "2.0", sandbox: true });
+    await window.Pi.init({ version: "2.0", sandbox: state.config.pi_sandbox !== false });
     state.piReady = true;
     runtimeLabel.textContent = "PI SANDBOX";
     piLogin.disabled = false;
@@ -499,6 +499,8 @@
   });
 
   async function initialize() {
+    // Load public Pi Sign-in settings before initializing the SDK.
+    await initializeVandalAuth();
     // The public preview is available outside Pi Browser; protected actions require Pi sign-in.
     try {
       await initializePi();
@@ -507,7 +509,6 @@
       runtimeLabel.textContent = "PI SDK UNAVAILABLE";
       piLogin.disabled = true;
     }
-    await initializeVandalAuth();
     showPublicPreview();
     await handlePiSignInCallback();
   }
