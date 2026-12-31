@@ -7,7 +7,6 @@
   <meta name="theme-color" content="#0b1018">
   <title>VANDAL Business Workspace</title>
   <link rel="stylesheet" href="./app.css">
-  <script defer src="https://cdn.auth0.com/js/auth0-spa-js/2.32/auth0-spa-js.production.js"></script>
   <script defer src="https://sdk.minepi.com/pi-sdk.js"></script>
   <script defer src="./app.js"></script>
 </head>
@@ -26,27 +25,16 @@
         <h1>Less admin.<br><span>More business.</span></h1>
         <p class="lead">One workspace for customer requests, company knowledge and human-approved AI work — built for the Pi ecosystem.</p>
         <div class="auth-steps">
-          <div class="auth-step"><span>01</span><div><strong>Verify your VANDAL account</strong><small>Use your existing secure business sign-in.</small></div></div>
-          <button id="vandal-login" class="button primary" type="button" disabled>Sign in with VANDAL</button>
-          <div class="auth-step"><span>02</span><div><strong>Connect your Pi identity</strong><small>Pi identity is linked only after your confirmation.</small></div></div>
-          <button id="pi-login" class="button secondary" type="button" disabled>Continue with Pi</button>
+          <div class="auth-step"><span>01</span><div><strong>Sign in with Pi</strong><small>Pi is the only sign-in method in this Pioneer-facing app.</small></div></div>
+          <button id="pi-login" class="button primary" type="button" disabled>Sign in with Pi</button>
         </div>
-        <section id="link-confirmation" class="confirmation-card" hidden aria-live="polite">
-          <div class="eyebrow">CONFIRM ACCOUNT LINK</div>
-          <h2>Link this Pi account?</h2>
-          <p>VANDAL verified <strong id="confirmed-pi-username">your Pi account</strong>. This links it to the VANDAL account you are currently signed into. It does not grant company or workspace access.</p>
-          <div class="confirm-actions">
-            <button id="confirm-link" class="button primary" type="button">Confirm and link</button>
-            <button id="cancel-link" class="button secondary" type="button">Cancel</button>
-          </div>
-        </section>
-        <p id="auth-status" class="status-note" role="status">Sign in with VANDAL first. Then verify and explicitly link your Pi identity.</p>
+        <p id="auth-status" class="status-note" role="status">Sign in with your Pi account. Company access is assigned separately by an authorized company owner.</p>
         <div class="trust-row"><span>Tenant-aware</span><span>Human approval</span><span>Multilingual</span></div>
       </section>
       <section id="workspace" class="workspace" hidden>
         <aside class="sidebar">
           <div class="workspace-tag">WORKSPACE PREVIEW</div>
-          <div class="user-card"><div class="avatar">V</div><div><strong id="pi-username">Pi Pioneer</strong><small>Pi identity linked · no workspace access</small></div></div>
+          <div class="user-card"><div class="avatar">V</div><div><strong id="pi-username">Pi Pioneer</strong><small>Pi authenticated · company access assigned separately</small></div></div>
           <nav aria-label="Workspace navigation">
             <button class="nav active" data-panel="overview" type="button">Overview</button>
             <button class="nav" data-panel="assistant" type="button">AI employee</button>
@@ -63,7 +51,7 @@
             <div class="stats">
               <article><small>AI EMPLOYEE</small><strong>Preview only</strong><span>Backend not connected</span></article>
               <article><small>LANGUAGES</small><strong>6+</strong><span>DE · PL · EN · TR · AR · UK</span></article>
-              <article><small>PI CONNECTION</small><strong id="pi-state">Identity linked</strong><span>Identity handshake only</span></article>
+              <article><small>PI CONNECTION</small><strong id="pi-state">Identity linked</strong><span>Pi identity verified server-side</span></article>
             </div>
             <div class="lower-grid">
               <article class="card"><div class="eyebrow">QUICK START</div><h3>Start with a customer request</h3><p>Paste a message, choose the reply language and let VANDAL prepare a draft.</p><button class="text-button" data-open="assistant" type="button">Open AI employee →</button></article>
