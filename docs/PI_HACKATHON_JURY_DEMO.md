@@ -33,8 +33,9 @@ If live Pi setup is not available, show the UI flow and explain that the callbac
 ### 1:15–2:10 — Multilingual AI employee concept
 
 1. Open **AI employee**.
-2. Use the prefilled synthetic German order-status message.
-3. If (and only if) the owner has explicitly approved provider spend and enabled `PI_APP_LIVE_AI_ENABLED=true` on an isolated non-production environment, select the synthetic company and press **Generate live AI draft**. Otherwise press **Run local demo**.
+2. Use the prefilled synthetic German complaint: a damaged item from order `#DEMO-2048`.
+3. Press **Run local demo** to show the clearly labelled rules-based complaint triage: operator-review priority, missing evidence and order details, a safe internal checklist, a no-unverified-promises guardrail, and a multilingual reply draft. This is a local simulation; it does not inspect an order or company policy and is not live AI.
+4. If (and only if) the owner has explicitly approved provider spend and enabled `PI_APP_LIVE_AI_ENABLED=true` on an isolated non-production environment, select the synthetic company and press **Generate live AI draft**. Otherwise keep live AI disabled.
 4. Change the reply language and repeat using the same approved mode.
 
 Say when live mode is disabled:
