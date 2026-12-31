@@ -8,6 +8,7 @@
     piReady: false,
     piUsername: null,
     piLiveAiEnabled: false,
+    piSignInReady: false,
     companies: [],
     currentDecisionRunId: null,
     currentDecisionCompanyId: null,
@@ -161,6 +162,10 @@
       if (!response.ok) throw new Error("Configuration unavailable.");
       state.config = await response.json();
       state.piLiveAiEnabled = state.config.pi_live_ai_enabled === true;
+      state.piSignInReady = typeof state.config.pi_signin_client_id === "string"
+        && state.config.pi_signin_client_id.length > 0
+        && typeof state.config.pi_signin_redirect_uri === "string"
+        && state.config.pi_signin_redirect_uri.length > 0;
     } catch (_error) {
       // Public preview and Pi sign-in remain available if optional workspace config is down.
       state.config = {};
@@ -171,6 +176,66 @@
       : "Live AI generation is disabled until the operator explicitly enables PI_APP_LIVE_AI_ENABLED.";
     piLogin.disabled = !state.piReady;
     logoutButton.hidden = true;
+  }
+
+  async function exchangePiAccessToken(accessToken, username = null) {
+    if (typeof accessToken !== "string" || !accessToken || accessToken.length > 8192) {
+      throw new Error("Pi did not return a valid access token.");
+    }
+    setStatus("Verifying Pi identity and creating a secure VANDAL session…");
+    const response = await fetch("/api/pi/auth/session", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "Accept": "application/json" },
+      cache: "no-store",
+      credentials: "same-origin",
+      body: JSON.stringify({ accessToken }),
+    });
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok || result.authenticated !== true || typeof result.access_token !== "string" || result.token_type !== "Bearer") {
+      const messages = {
+        401: "Pi authentication was rejected. Please try again.",
+        503: "Pi sign-in is temporarily unavailable or has not been configured by the operator.",
+      };
+      throw new Error(messages[response.status] || "VANDAL could not create a secure Pi session.");
+    }
+    // Never retain the Pi provider access token; only the short-lived VANDAL token stays in memory.
+    state.sessionToken = result.access_token;
+    state.piUsername = typeof username === "string" ? username : null;
+    authStatus.textContent = "Pi sign-in successful. Checking company access…";
+    logoutButton.hidden = false;
+    showWorkspace({ username: state.piUsername });
+    setStatus("Pi sign-in successful. Checking your company membership…");
+  }
+
+  async function handlePiSignInCallback() {
+    if (!window.location.hash) return false;
+    const params = new URLSearchParams(window.location.hash.slice(1));
+    if (!params.has("state") && !params.has("access_token") && !params.has("error")) return false;
+
+    // Remove the fragment immediately so the provider token is not left in browser history.
+    window.history.replaceState(null, "", window.location.pathname);
+    const expectedState = window.sessionStorage.getItem("pi_oauth_state");
+    window.sessionStorage.removeItem("pi_oauth_state");
+    if (!expectedState || params.get("state") !== expectedState) {
+      setStatus("Pi Sign-in state validation failed. Please start sign-in again.");
+      return true;
+    }
+    if (params.has("error")) {
+      setStatus("Pi Sign-in was cancelled or could not be completed. You can try again.");
+      return true;
+    }
+    const accessToken = params.get("access_token");
+    if (params.get("token_type") !== "Bearer" || !accessToken) {
+      setStatus("Pi Sign-in returned an incomplete response. Please try again.");
+      return true;
+    }
+    try {
+      await exchangePiAccessToken(accessToken);
+    } catch (error) {
+      clearSession();
+      setStatus(error?.message || "Pi Sign-in could not be completed.");
+    }
+    return true;
   }
 
   async function initializePi() {
@@ -194,34 +259,24 @@
     if (!state.piReady || !window.Pi) return;
     piLogin.disabled = true;
     try {
+      if (state.piSignInReady && typeof window.Pi.signIn === "function") {
+        const oauthState = window.crypto.randomUUID();
+        window.sessionStorage.setItem("pi_oauth_state", oauthState);
+        setStatus("Opening secure Pi Sign-in…");
+        window.Pi.signIn({
+          clientId: state.config.pi_signin_client_id,
+          redirectUri: state.config.pi_signin_redirect_uri,
+          scopes: ["username"],
+          state: oauthState,
+        });
+        return;
+      }
+      if (typeof window.Pi.authenticate !== "function") {
+        throw new Error("Pi Sign-in is not configured for this app yet.");
+      }
       setStatus("Waiting for Pi Browser authentication…");
       const auth = await window.Pi.authenticate(["username"], onIncompletePaymentFound);
-      if (!auth || typeof auth.accessToken !== "string" || !auth.accessToken) {
-        throw new Error("Pi did not return an access token.");
-      }
-      setStatus("Verifying Pi identity and creating a secure VANDAL session…");
-      const response = await fetch("/api/pi/auth/session", {
-        method: "POST",
-        headers: { "Content-Type": "application/json", "Accept": "application/json" },
-        cache: "no-store",
-        credentials: "same-origin",
-        body: JSON.stringify({ accessToken: auth.accessToken }),
-      });
-      const result = await response.json().catch(() => ({}));
-      if (!response.ok || result.authenticated !== true || typeof result.access_token !== "string" || result.token_type !== "Bearer") {
-        const messages = {
-          401: "Pi authentication was rejected. Please try again.",
-          503: "Pi sign-in is temporarily unavailable or has not been configured by the operator.",
-        };
-        throw new Error(messages[response.status] || "VANDAL could not create a secure Pi session.");
-      }
-      // Never retain the Pi provider access token; only the short-lived VANDAL token stays in memory.
-      state.sessionToken = result.access_token;
-      state.piUsername = typeof auth.user?.username === "string" ? auth.user.username : null;
-      authStatus.textContent = "Pi sign-in successful. Checking company access…";
-      logoutButton.hidden = false;
-      showWorkspace({ username: state.piUsername });
-      setStatus("Pi sign-in successful. Checking your company membership…");
+      await exchangePiAccessToken(auth?.accessToken, auth?.user?.username);
     } catch (error) {
       clearSession();
       setStatus(error?.message || "Pi authentication was cancelled or failed.");
@@ -454,6 +509,7 @@
     }
     await initializeVandalAuth();
     showPublicPreview();
+    await handlePiSignInCallback();
   }
 
   initialize();
