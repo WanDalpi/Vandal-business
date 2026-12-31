@@ -36,6 +36,7 @@ class DecisionKnowledgeSource(BaseModel):
     excerpt: str
     similarity: float
     chunk_index: int
+    retrieval_method: Literal["semantic", "keyword"] = "semantic"
 
 
 class DecisionMemoryFact(BaseModel):
