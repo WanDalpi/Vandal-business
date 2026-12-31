@@ -37,7 +37,7 @@ This checklist separates repository implementation from owner-side provider setu
 - [x] Browser JavaScript validation, migration graph, PostgreSQL migration upgrade/downgrade, and isolated PostgreSQL backup/restore all passed on that run.
 - [x] Pi-only session, first-login provisioning, key mismatch/revocation, and unauthenticated PiNet public-preview assertions were included in the passing test suite.
 - [x] GitHub Actions run `53016258141` for the PiNet manual-verification checklist update completed successfully.
-- [ ] Verify GitHub Actions for the latest listing-assets documentation update.
+- [x] GitHub Actions run `53016440056` for the listing-assets draft commit `3082979e` completed successfully.
 - [ ] Generate a dedicated RSA key pair and configure `PI_SESSION_PRIVATE_KEY`, `PI_SESSION_PUBLIC_KEY` and `PI_SESSION_KEY_ID` in the isolated test environment; see `PI_SESSION_KEY_SETUP.md`. No keys are committed to the repository.
 
 ## Critical Mainnet compliance blockers
