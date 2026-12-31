@@ -34,6 +34,7 @@
   const piInviteRole = $("#pi-invite-role");
   const piInviteSubmit = $("#pi-invite-submit");
   const piInviteToken = $("#pi-invite-token");
+  const piAcceptSubmit = $("#pi-accept-submit");
 
   function setStatus(message) {
     authStatus.textContent = message;
@@ -229,6 +230,9 @@
     teamNav.hidden = true;
     teamCompanySelect.replaceChildren();
     $("#show-pi-uid").disabled = true;
+    piAcceptSubmit.disabled = true;
+    $("#pi-accept-token").value = "";
+    $("#pi-accept-status").textContent = "Sign in with Pi to accept a company invitation.";
     $("#my-pi-uid").textContent = "Your Pi UID is hidden until you request it.";
     piInviteToken.value = "";
     piInviteToken.hidden = true;
@@ -427,6 +431,36 @@
   teamCompanySelect.addEventListener("change", () => {
     syncTeamAccess();
     void loadPiInvitations();
+  });
+
+  $("#pi-accept-form").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const invitationToken = $("#pi-accept-token").value.trim();
+    if (!state.sessionToken || !invitationToken) {
+      $("#pi-accept-status").textContent = "Sign in with Pi and enter the invitation token.";
+      return;
+    }
+    piAcceptSubmit.disabled = true;
+    $("#pi-accept-status").textContent = "Verifying the invitation against your Pi identity…";
+    try {
+      const token = await getVandalAccessToken();
+      const result = await vandalApi("/api/pi/invitations/accept", token, {
+        method: "POST",
+        body: JSON.stringify({ token: invitationToken }),
+      });
+      if (!result || typeof result.company_id !== "string"
+        || !["admin", "employee"].includes(result.role) || result.active !== true) {
+        throw new Error("The invitation acceptance response could not be verified.");
+      }
+      $("#pi-accept-token").value = "";
+      $("#pi-accept-status").textContent = "Invitation accepted. Your " + result.role
+        + " membership is active. Company access is now available in the workspace selector.";
+      await loadCompanies();
+    } catch (error) {
+      $("#pi-accept-status").textContent = error?.message || "The Pi invitation could not be accepted.";
+    } finally {
+      piAcceptSubmit.disabled = !state.sessionToken;
+    }
   });
 
   $("#show-pi-uid").addEventListener("click", async () => {
