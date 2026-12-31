@@ -360,7 +360,13 @@
       setStatus("Public preview is available in this browser. Open the app in Pi Browser to sign in with Pi.");
       return;
     }
-    await window.Pi.init({ version: "2.0", sandbox: state.config.pi_sandbox !== false });
+    const sdkOptions = { version: "2.0" };
+    // Pi Sign-in is the standard-browser OAuth flow; Pi Browser Sandbox uses
+    // the SDK authentication mode and its explicit sandbox flag.
+    if (!state.piSignInReady) {
+      sdkOptions.sandbox = state.config.pi_sandbox !== false;
+    }
+    await window.Pi.init(sdkOptions);
     state.piReady = true;
     runtimeLabel.textContent = "PI SANDBOX";
     piLogin.disabled = false;
