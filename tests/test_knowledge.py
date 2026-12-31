@@ -168,6 +168,22 @@ def test_default_relevance_cutoff_is_explicit():
 
 
 
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("Die Lieferung ist beschädigt und braucht Reklamation", {"lieferung", "beschädigt", "braucht", "reklamation"}),
+        ("Dla klienta uszkodzona dostawa wymaga reklamacji", {"klienta", "uszkodzona", "dostawa", "wymaga", "reklamacji"}),
+        ("İstanbul için bisiklet tamiri randevusu", {"istanbul", "bisiklet", "tamiri", "randevusu"}),
+        ("طلب صيانة الدراجة في برلين", {"طلب", "صيانة", "الدراجة", "برلين"}),
+    ],
+)
+def test_keyword_tokenizer_normalizes_multilingual_text(text, expected):
+    from app.services.knowledge import _keyword_terms
+
+    assert _keyword_terms(text) == expected
+
 def test_keyword_retrieval_uses_local_terms_without_openai(monkeypatch):
     from app.db.models import KnowledgeChunk, KnowledgeDocument
     monkeypatch.setenv("KNOWLEDGE_MINIMUM_SIMILARITY", "invalid-semantic-threshold")
