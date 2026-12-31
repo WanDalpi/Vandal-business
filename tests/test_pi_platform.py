@@ -291,6 +291,12 @@ def test_pi_app_uses_pi_only_sign_in_and_memory_only_vandal_session():
     pi_csp = main_py.split('if is_pi_app:', 1)[1]
     assert "cdn.auth0.com" not in pi_csp
     assert "https://sdk.minepi.com" in pi_csp
+    assert "function showPublicPreview()" in app_js
+    assert "Public PiNet preview" in app_js
+    assert "workspace.hidden = false" in app_js
+    assert "piLogin.hidden = false" in app_js
+    initialize_block = app_js.split("async function initialize() {", 1)[1].split("initialize();", 1)[0]
+    assert "Pi.authenticate" not in initialize_block
 
 
 def test_pi_link_rejection_writes_privacy_safe_failure_audit(monkeypatch):
