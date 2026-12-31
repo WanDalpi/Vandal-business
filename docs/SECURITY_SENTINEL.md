@@ -16,6 +16,11 @@ The Security Sentinel continuously checks the dependency manifests and repositor
   for verified credentials. The scanner action and scanner binary are pinned to
   explicit versions; the workflow has read-only repository permissions and does
   not persist checkout credentials.
+- A static workflow-policy check validates explicit least-privilege permissions,
+  rejects `pull_request_target`, requires external Actions to be pinned to full
+  commit SHAs, and requires checkout steps to disable persisted Git credentials.
+  CodeQL's narrowly scoped `security-events: write` permission is the only
+  documented write-permission exception.
 - Dependency and secret checks run on pull requests, selected pushes, a daily
   schedule, and manual dispatch.
 - The existing test workflow also runs dependency audits and application tests.
