@@ -48,7 +48,7 @@ This checklist separates repository implementation from owner-side provider setu
 ## Owner-side Pi and identity verification
 
 - [ ] Confirm Pi Developer Web Console app registration and the exact Sandbox URL.
-- [ ] Enable Pi Sign-in in the Developer Portal, verify the submitted app domain, and register the exact HTTPS redirect URI. Configure the public `PI_SIGNIN_CLIENT_ID`, `PUBLIC_APP_URL`, and `PI_SIGNIN_REDIRECT_URI` values; the OAuth client ID is public, never a secret. Keep `PI_APP_SANDBOX=true` for Sandbox and explicitly set it to `false` only for a verified Mainnet app.
+- [ ] Enable Pi Sign-in in the Developer Portal, verify the submitted app domain by setting its provided validation value as `PI_DOMAIN_VALIDATION_KEY`, and register the exact HTTPS redirect URI. Configure `PI_SIGNIN_CLIENT_ID`, `PUBLIC_APP_URL`, and `PI_SIGNIN_REDIRECT_URI`; the OAuth client ID and domain verification file are public, never secrets. Keep `PI_APP_SANDBOX=true` for Sandbox and explicitly set it to `false` only for a verified Mainnet app.
 - [ ] In Sandbox, verify Pi Sign-in redirect/callback, state mismatch rejection and fragment cleanup; then verify `/api/pi/auth/me` returns only the caller's own Pi UID; use that verified UID for a company-owner invitation; accept with the same Pi account; reject a different Pi account, expired/revoked/replayed tokens, and admin-role escalation.
 - [x] Prepare the factual app listing copy and owner-completion privacy-policy checklist in `PI_LISTING_ASSETS_DRAFT.md`.
 - [ ] Confirm all team members have individually registered for Pi Next in Developer Web Console; only one team member submits the app.
