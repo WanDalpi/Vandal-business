@@ -108,6 +108,7 @@ def upgrade() -> None:
                 (
                     nullif(current_setting('app.oidc_issuer', true), '') = '{PI_SESSION_ISSUER}'
                     AND pi_uid = nullif(current_setting('app.oidc_subject', true), '')
+                    AND expires_at > now()
                 )
                 OR EXISTS (
                     SELECT 1 FROM memberships AS m
@@ -127,6 +128,7 @@ def upgrade() -> None:
                     AND revoked_at IS NULL
                     AND nullif(current_setting('app.oidc_issuer', true), '') = '{PI_SESSION_ISSUER}'
                     AND pi_uid = nullif(current_setting('app.oidc_subject', true), '')
+                    AND expires_at > now()
                 )
                 OR (
                     revoked_at IS NOT NULL
