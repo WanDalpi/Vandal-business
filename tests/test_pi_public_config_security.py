@@ -68,3 +68,31 @@ def test_pi_live_ai_flag_remains_explicit_opt_in(monkeypatch):
 
     monkeypatch.setenv("PI_APP_LIVE_AI_ENABLED", "yes")
     assert public_config()["pi_live_ai_enabled"] is False
+
+
+def test_public_config_exposes_pi_signin_only_for_verified_https_app_host(monkeypatch):
+    monkeypatch.setenv("PI_SIGNIN_CLIENT_ID", "public-pi-oauth-client")
+    monkeypatch.setenv("PUBLIC_APP_URL", "https://vandal.example.test")
+    monkeypatch.setenv("PI_SIGNIN_REDIRECT_URI", "https://vandal.example.test/signin/callback")
+    payload = public_config()
+    assert payload["pi_signin_client_id"] == "public-pi-oauth-client"
+    assert payload["pi_signin_redirect_uri"] == "https://vandal.example.test/signin/callback"
+
+
+@pytest.mark.parametrize(
+    ("public_url", "redirect_uri"),
+    [
+        ("http://vandal.example.test", "https://vandal.example.test/signin/callback"),
+        ("https://vandal.example.test", "http://vandal.example.test/signin/callback"),
+        ("https://vandal.example.test", "https://attacker.example.test/signin/callback"),
+        ("https://vandal.example.test", "https://vandal.example.test/other/callback"),
+        ("https://vandal.example.test", "https://vandal.example.test/signin/callback?next=https://attacker.test"),
+    ],
+)
+def test_public_config_hides_pi_signin_for_untrusted_redirects(monkeypatch, public_url, redirect_uri):
+    monkeypatch.setenv("PI_SIGNIN_CLIENT_ID", "public-pi-oauth-client")
+    monkeypatch.setenv("PUBLIC_APP_URL", public_url)
+    monkeypatch.setenv("PI_SIGNIN_REDIRECT_URI", redirect_uri)
+    payload = public_config()
+    assert payload["pi_signin_client_id"] == ""
+    assert payload["pi_signin_redirect_uri"] == ""
