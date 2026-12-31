@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session
 
 from app.db.models import PiIdentityLink, PiIdentityLinkAuditEvent, User
 from app.db.session import get_db
-from app.security.authorization import get_current_user, restore_authenticated_user_context
+from app.security.authorization import _set_rls_context, get_current_user, restore_authenticated_user_context
 from app.services.pi_platform import verify_pi_access_token
 from app.security.pi_session import PI_SESSION_ISSUER, create_pi_session_token, validate_pi_session_verifier_configuration
 
@@ -110,8 +110,8 @@ async def create_pi_session(
     try:
         # The issuer and subject are server-derived from the verified Pi /me response.
         # Transaction-local identity context is required by the restricted users RLS policy.
-        db.execute(select(func.set_config("app.oidc_issuer", PI_SESSION_ISSUER, True)))
-        db.execute(select(func.set_config("app.oidc_subject", pi_user.uid, True)))
+        _set_rls_context(db, setting="app.oidc_issuer", value=PI_SESSION_ISSUER)
+        _set_rls_context(db, setting="app.oidc_subject", value=pi_user.uid)
         user = db.scalar(
             select(User).where(User.issuer == PI_SESSION_ISSUER, User.subject == pi_user.uid)
         )
