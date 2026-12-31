@@ -36,7 +36,8 @@ If live Pi setup is not available, show the UI flow and explain that the callbac
 2. Use the prefilled synthetic German complaint: a damaged item from order `#DEMO-2048`.
 3. Press **Run local demo** to show the clearly labelled rules-based complaint triage: operator-review priority, missing evidence and order details, a safe internal checklist, a no-unverified-promises guardrail, and a multilingual reply draft. This is a local simulation; it does not inspect an order or company policy and is not live AI.
 4. If (and only if) the owner has explicitly approved provider spend and enabled `PI_APP_LIVE_AI_ENABLED=true` on an isolated non-production environment, select the synthetic company and press **Generate live AI draft**. Otherwise keep live AI disabled.
-4. Change the reply language and repeat using the same approved mode.
+5. Change the reply language and repeat using the same approved mode.
+6. In live mode only, show the internal operator-decision control. An authorized owner/admin may record approve, request-more-information or reject against the saved decision run. Explain that this records an internal review decision only; it does not send the customer reply.
 
 Say when live mode is disabled:
 
@@ -48,7 +49,7 @@ Say when live mode has been separately approved and verified:
 
 ### 2:10–2:45 — Trust and operator control
 
-Show **Company knowledge** and **Activity & approvals**.
+Show **Company knowledge** and **Activity & approvals** as workspace previews. If live AI has been separately approved and verified, return to the generated draft and show the internal operator-decision control.
 
 Say:
 
