@@ -9,6 +9,7 @@ from jwt import PyJWKClient
 from jwt.exceptions import PyJWKClientConnectionError, PyJWKClientError, PyJWTError
 
 from app.security.token_revocation import TokenRevocationUnavailable, is_token_revoked
+from app.security.pi_session import PI_SESSION_ISSUER, validate_pi_session_verifier_configuration
 
 bearer_scheme = HTTPBearer(auto_error=False)
 _ALLOWED_ALGORITHMS = ["RS256"]
@@ -68,6 +69,64 @@ def _oidc_settings() -> tuple[str, str, str, set[str]]:
     return issuer, audience, jwks_url, allowed_client_ids
 
 
+async def _verify_pi_session(token: str) -> dict:
+    """Validate a first-party Pi session with a dedicated pinned RSA public key."""
+    if not token or len(token) > _MAX_TOKEN_LENGTH:
+        raise HTTPException(status_code=401, detail="Invalid access token.", headers={"WWW-Authenticate": "Bearer"})
+    try:
+        header = jwt.get_unverified_header(token)
+        public_key, expected_kid = validate_pi_session_verifier_configuration()
+        if (
+            header.get("alg") != "RS256"
+            or header.get("typ") != "JWT"
+            or header.get("kid") != expected_kid
+            or _FORBIDDEN_JWT_HEADERS.intersection(header)
+        ):
+            raise PyJWTError("Unexpected Pi session token header.")
+        claims = jwt.decode(
+            token,
+            public_key,
+            algorithms=["RS256"],
+            issuer=PI_SESSION_ISSUER,
+            audience="https://api.vandal-business.com",
+            leeway=5,
+            options={"require": ["exp", "iss", "aud", "sub", "iat", "nbf", "jti", "uid", "token_use"]},
+        )
+        if (
+            claims.get("token_use") != "pi_session"
+            or not isinstance(claims.get("sub"), str)
+            or not claims["sub"].strip()
+            or not isinstance(claims.get("uid"), str)
+            or not claims["uid"].strip()
+            or not isinstance(claims.get("jti"), str)
+            or not claims["jti"].strip()
+        ):
+            raise PyJWTError("Invalid Pi session claims.")
+    except HTTPException:
+        raise
+    except (PyJWKClientError, PyJWTError, ValueError, TypeError):
+        raise HTTPException(
+            status_code=401,
+            detail="Invalid access token.",
+            headers={"WWW-Authenticate": "Bearer"},
+        ) from None
+
+    try:
+        if await is_token_revoked(claims):
+            raise HTTPException(
+                status_code=401,
+                detail="Access token has been revoked.",
+                headers={"WWW-Authenticate": "Bearer"},
+            )
+    except TokenRevocationUnavailable:
+        raise HTTPException(
+            status_code=503,
+            detail="Token authorization is temporarily unavailable.",
+            headers={"Cache-Control": "no-store", "Retry-After": "5"},
+        ) from None
+    return claims
+
+
 async def require_authenticated_operator(
     credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
 ) -> dict:
@@ -78,8 +137,21 @@ async def require_authenticated_operator(
             headers={"WWW-Authenticate": "Bearer"},
         )
 
-    issuer, audience, jwks_url, allowed_client_ids = _oidc_settings()
     token = credentials.credentials
+    if not token or len(token) > _MAX_TOKEN_LENGTH:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid access token.",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    try:
+        unverified_claims = jwt.decode(token, options={"verify_signature": False, "verify_exp": False})
+    except (PyJWTError, ValueError, TypeError):
+        raise HTTPException(status_code=401, detail="Invalid access token.", headers={"WWW-Authenticate": "Bearer"}) from None
+    if unverified_claims.get("iss") == PI_SESSION_ISSUER:
+        return await _verify_pi_session(token)
+
+    issuer, audience, jwks_url, allowed_client_ids = _oidc_settings()
     if not token or len(token) > _MAX_TOKEN_LENGTH:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
