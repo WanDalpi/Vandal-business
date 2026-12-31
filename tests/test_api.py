@@ -2575,3 +2575,20 @@ def test_pi_invitation_rejects_whitespace_uid_and_token(monkeypatch):
     )
     assert invalid_uid.status_code == 422
     assert invalid_token.status_code == 422
+
+
+def test_employee_cannot_list_company_pi_invitations():
+    request(
+        "POST",
+        f"/api/companies/{TEST_COMPANY_ID}/pi-invitations",
+        json={"pi_uid": "pi-private-invitee", "role": "employee"},
+    )
+    with TEST_SESSION_FACTORY() as db:
+        membership = db.scalar(select(Membership).where(
+            Membership.company_id == TEST_COMPANY_ID,
+            Membership.user_id == TEST_USER_ID,
+        ))
+        membership.role = "employee"
+        db.commit()
+    response = request("GET", f"/api/companies/{TEST_COMPANY_ID}/pi-invitations")
+    assert response.status_code == 403
