@@ -18,12 +18,14 @@ Show the public workspace preview in an ordinary browser first. Explain that vis
 
 Only if the owner has configured the isolated RSA session keys and completed the Pi Browser Sandbox test:
 
-1. Open the public preview through PiNet in a standard browser, then open the same app in Pi Browser.
-2. Sign in with a synthetic Pi Sandbox identity.
-3. Show that the server exchanges the Pi SDK access token through the fixed Pi Platform `/v2/me` endpoint.
-4. Show the authenticated preview and explain that the backend resolves a stable VANDAL user from the verified Pi UID.
-5. Show that no company membership, role or workspace is granted by Pi sign-in alone.
-6. Sign out and explain that the short-lived VANDAL token is revoked and held only in browser memory.
+1. Open the public preview through PiNet in a standard browser.
+2. If the verified Pi Sign-in client ID and redirect URI are configured, select **Sign in with Pi** and show the redirect/callback flow; otherwise demonstrate the Pi Browser Sandbox SDK path.
+3. Sign in with a synthetic Pi Sandbox identity.
+4. Show that the server exchanges the Pi SDK access token through the fixed Pi Platform `/v2/me` endpoint.
+5. Show the authenticated preview and explain that the backend resolves a stable VANDAL user from the verified Pi UID.
+6. Show that no company membership, role or workspace is granted by Pi sign-in alone.
+7. Reveal the Pioneer’s own verified Pi UID, then show the owner-only **Team & access** panel and one-time UID-bound invitation. Accept it with the intended Pi account and explain that a different Pi UID cannot claim it.
+8. Sign out and explain that the short-lived VANDAL token is revoked and held only in browser memory.
 
 Say:
 
@@ -66,7 +68,7 @@ Say:
 
 - Pi access tokens are verified server-side against the fixed Pi Platform identity endpoint.
 - Pi UID is derived from the verified provider response, not trusted from browser input.
-- The Pi workspace offers no Auth0 or email login; Pi Authentication is the only Pioneer-facing sign-in method for protected actions.
+- The Pi workspace offers no Auth0 or email login; Pi Authentication is the only Pioneer-facing sign-in method for protected actions. Standard-browser Pi Sign-in uses a registered HTTPS callback and state validation; the Pi Browser Sandbox flow remains available for testing.
 - A public preview is available without Pi authentication so PiNet visitors can inspect the app before opening Pi Browser for protected interactions.
 - First Pi sign-in resolves a stable VANDAL user identity but creates no company membership, role or workspace access.
 - First-party VANDAL sessions use a dedicated RS256 key pair, exact issuer/audience, key ID, token-use claim, 10-minute expiry and unique JTI.
