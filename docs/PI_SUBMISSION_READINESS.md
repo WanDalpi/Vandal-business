@@ -61,7 +61,7 @@ This checklist separates repository implementation from owner-side provider setu
 - An owner/admin creates an invitation with `POST /api/companies/{company_id}/pi-invitations`, supplying that UID and the requested role. The raw invitation token is returned once; only its SHA-256 hash is stored.
 - The intended Pioneer accepts with `POST /api/pi/invitations/accept` while authenticated using the matching Pi identity. The token is one-use and expires after 72 hours.
 - Admin invitations are owner-only. Acceptance never grants any additional role beyond the exact role in the invitation.
-- The current implementation is API-level; an owner-facing UI and Pi Browser manual verification remain outstanding. Share the UID and invitation token only through a trusted channel.
+- The owner-facing Team & access panel and Pioneer invitation acceptance form are implemented; Pi Browser manual verification remains outstanding. Share the UID and invitation token only through a trusted channel.
 
 ## Live AI and end-to-end business workflow
 
