@@ -52,6 +52,18 @@ def split_text(text: str) -> list[str]:
     return chunks
 
 
+def keyword_only_enabled() -> bool:
+    """Return whether keyword-only mode is explicitly selected."""
+    mode = os.getenv("KNOWLEDGE_EMBEDDINGS_MODE", "auto").strip().lower()
+    if mode == "keyword":
+        return True
+    if mode == "auto":
+        return False
+    raise KnowledgeProviderError(
+        "KNOWLEDGE_EMBEDDINGS_MODE must be either 'auto' or 'keyword'."
+    )
+
+
 def embed_texts(texts: Sequence[str]) -> list[list[float]]:
     api_key = os.getenv("OPENAI_API_KEY")
     if not api_key:
@@ -186,7 +198,9 @@ def retrieve_knowledge(
     are available, keep semantic ranking for embedded chunks and append lexical
     matches from chunks that were stored without embeddings.
     """
-    embedding_provider_configured = bool(os.getenv("OPENAI_API_KEY", "").strip())
+    embedding_provider_configured = (
+        not keyword_only_enabled() and bool(os.getenv("OPENAI_API_KEY", "").strip())
+    )
     minimum_similarity = _minimum_similarity() if embedding_provider_configured else None
     active_filters = (
         KnowledgeChunk.company_id == company_id,
