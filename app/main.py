@@ -538,6 +538,7 @@ def draft_reply(
                     "knowledge_source_ids": [source.document_id for source in knowledge_sources],
                     "business_memory_fact_ids": [fact["fact_id"] for fact in business_memory_facts],
                     "conversation_summary_id": str(approved_conversation_summary.id) if approved_conversation_summary else None,
+                    "generation_mode": generation_mode,
                 },
             )
         )
