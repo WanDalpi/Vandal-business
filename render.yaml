@@ -33,5 +33,7 @@ services:
         sync: false
       - key: OPENAI_API_KEY
         sync: false
+      - key: VANDAL_AI_MODE
+        value: offline
       - key: CONVERSATION_RETENTION_DAYS
         value: "30"
