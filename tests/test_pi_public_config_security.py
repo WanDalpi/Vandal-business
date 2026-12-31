@@ -26,6 +26,7 @@ def test_public_config_exposes_only_allowlisted_https_oidc_values(monkeypatch):
         "pi_live_ai_enabled": False,
         "pi_signin_client_id": "",
         "pi_signin_redirect_uri": "",
+        "pi_sandbox": True,
     }
 
 
@@ -89,6 +90,7 @@ def test_public_config_exposes_pi_signin_only_for_verified_https_app_host(monkey
         ("https://vandal.example.test", "https://attacker.example.test/signin/callback"),
         ("https://vandal.example.test", "https://vandal.example.test/other/callback"),
         ("https://vandal.example.test", "https://vandal.example.test/signin/callback?next=https://attacker.test"),
+        ("https://vandal.example.test", "https://vandal.example.test:8443/signin/callback"),
     ],
 )
 def test_public_config_hides_pi_signin_for_untrusted_redirects(monkeypatch, public_url, redirect_uri):
@@ -98,3 +100,12 @@ def test_public_config_hides_pi_signin_for_untrusted_redirects(monkeypatch, publ
     payload = public_config()
     assert payload["pi_signin_client_id"] == ""
     assert payload["pi_signin_redirect_uri"] == ""
+
+
+def test_pi_sandbox_mode_is_explicit_and_defaults_to_sandbox(monkeypatch):
+    monkeypatch.delenv("PI_APP_SANDBOX", raising=False)
+    assert public_config()["pi_sandbox"] is True
+    monkeypatch.setenv("PI_APP_SANDBOX", "false")
+    assert public_config()["pi_sandbox"] is False
+    monkeypatch.setenv("PI_APP_SANDBOX", "yes")
+    assert public_config()["pi_sandbox"] is False
