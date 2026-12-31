@@ -2592,3 +2592,20 @@ def test_employee_cannot_list_company_pi_invitations():
         db.commit()
     response = request("GET", f"/api/companies/{TEST_COMPANY_ID}/pi-invitations")
     assert response.status_code == 403
+
+
+def test_pi_domain_validation_key_is_public_only_when_operator_configures_it(monkeypatch):
+    monkeypatch.delenv("PI_DOMAIN_VALIDATION_KEY", raising=False)
+    missing = request("GET", "/validation-key.txt")
+    assert missing.status_code == 404
+
+    monkeypatch.setenv("PI_DOMAIN_VALIDATION_KEY", "synthetic-pi-domain-verification-key")
+    configured = request("GET", "/validation-key.txt")
+    assert configured.status_code == 200
+    assert configured.text == "synthetic-pi-domain-verification-key"
+    assert configured.headers["cache-control"] == "no-store"
+    assert configured.headers["x-content-type-options"] == "nosniff"
+
+    monkeypatch.setenv("PI_DOMAIN_VALIDATION_KEY", "invalid\nheader")
+    rejected = request("GET", "/validation-key.txt")
+    assert rejected.status_code == 404
