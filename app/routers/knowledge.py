@@ -133,7 +133,14 @@ def create_knowledge_document(
                 event_type="knowledge.document.created",
                 target_type="knowledge_document",
                 target_id=str(document.id),
-                details={"chunks_created": len(chunks), "source_type": "manual_text", "version_number": 1, "embedding_mode": "keyword_fallback" if any(vector is None for vector in vectors) else "semantic"},
+                details={
+                    "chunks_created": len(chunks),
+                    "source_type": "manual_text",
+                    "version_number": 1,
+                    "embedding_mode": (
+                        "keyword_fallback" if any(vector is None for vector in vectors) else "semantic"
+                    ),
+                },
             )
         )
         db.commit()
@@ -543,7 +550,13 @@ def _store_knowledge_document_version(
                 for index, (chunk, vector) in enumerate(zip(chunks, vectors, strict=True))
             ]
         )
-        details = {"version_number": version_number, "content_sha256": content_hash, "embedding_mode": "keyword_fallback" if any(vector is None for vector in vectors) else "semantic"}
+        details = {
+            "version_number": version_number,
+            "content_sha256": content_hash,
+            "embedding_mode": (
+                "keyword_fallback" if any(vector is None for vector in vectors) else "semantic"
+            ),
+        }
         if source_version_number is not None:
             details["source_version_number"] = source_version_number
         db.add(
