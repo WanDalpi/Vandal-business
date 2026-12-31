@@ -2271,7 +2271,7 @@ def test_decision_plan_endpoint_runs_without_openai_api_key(monkeypatch):
         "POST",
         "/api/decision-plan",
         json={
-            "customer_message": "Dzień dobry, moja dostawa jest uszkodzona. Chcę złożyć reklamację.",
+            "customer_message": "Guten Tag, meine Lieferung ist beschädigt. Ich möchte reklamieren.",
             "company_id": str(TEST_COMPANY_ID),
         },
     )
