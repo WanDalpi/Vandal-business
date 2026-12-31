@@ -30,6 +30,7 @@ def public_config():
     pi_signin_client_id = os.getenv("PI_SIGNIN_CLIENT_ID", "").strip()
     pi_signin_redirect_uri = os.getenv("PI_SIGNIN_REDIRECT_URI", "").strip()
     public_app_url = os.getenv("PUBLIC_APP_URL", "").strip()
+    pi_domain_validation_key = os.getenv("PI_DOMAIN_VALIDATION_KEY", "").strip()
     allowed_client_ids = {
         item.strip()
         for item in os.getenv("OIDC_ALLOWED_CLIENT_IDS", "").split(",")
@@ -55,6 +56,10 @@ def public_config():
     valid_jwks = valid_https_url(jwks_parts)
     pi_signin_configured = bool(
         pi_signin_client_id
+        and pi_domain_validation_key
+        and "\\n" not in pi_domain_validation_key
+        and "\\r" not in pi_domain_validation_key
+        and len(pi_domain_validation_key) <= 4096
         and len(pi_signin_client_id) <= 256
         and valid_https_url(app_parts)
         and valid_https_url(pi_redirect_parts)
