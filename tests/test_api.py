@@ -129,7 +129,7 @@ def request(method: str, path: str, *, authenticate: bool = True, token: str | N
 
 
 def test_health_check():
-    response = request("GET", "/")
+    response = request("GET", "/health")
     assert response.status_code == 200
     assert response.json() == {
         "project": "VANDAL BUSINESS",
@@ -137,6 +137,14 @@ def test_health_check():
         "status": "running",
         "version": "0.4.0",
     }
+
+
+def test_pi_workspace_is_served_at_root():
+    response = request("GET", "/")
+    assert response.status_code == 200
+    assert "text/html" in response.headers["content-type"]
+    assert '<base href="/pi-app/">' in response.text
+    assert "VANDAL" in response.text
 
 
 
