@@ -8,7 +8,7 @@ from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, ConfigDict, Field, SecretStr
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session
 
@@ -16,6 +16,7 @@ from app.db.models import PiIdentityLink, PiIdentityLinkAuditEvent, User
 from app.db.session import get_db
 from app.security.authorization import get_current_user, restore_authenticated_user_context
 from app.services.pi_platform import verify_pi_access_token
+from app.security.pi_session import PI_SESSION_ISSUER, create_pi_session_token, validate_pi_session_verifier_configuration
 
 
 router = APIRouter(prefix="/api/pi/auth", tags=["pi-auth"])
@@ -56,6 +57,14 @@ class PiVerifyRequest(BaseModel):
     accessToken: SecretStr = Field(min_length=1, max_length=8192)
 
 
+class PiSessionResponse(BaseModel):
+    access_token: str
+    token_type: str = "Bearer"
+    expires_in: int
+    workspace_access: bool = False
+    next_step: str = "company_invitation_or_owner_provisioning"
+
+
 class PiVerifyResponse(BaseModel):
     verified: bool = True
     uid: str
@@ -87,6 +96,67 @@ class PiLinkResponse(BaseModel):
     provider: str = "pi_network"
     workspace_access: bool = False
     next_step: str = "continue_with_authenticated_vandal_session"
+
+
+@router.post("/session", response_model=PiSessionResponse)
+async def create_pi_session(
+    payload: PiVerifyRequest,
+    db: Session = Depends(get_db),
+) -> PiSessionResponse:
+    """Exchange a verified Pi SDK token for a short-lived VANDAL session."""
+    # Validate signer configuration before any account row is created.
+    validate_pi_session_verifier_configuration()
+    pi_user = await verify_pi_access_token(payload.accessToken.get_secret_value())
+    try:
+        # The issuer and subject are server-derived from the verified Pi /me response.
+        # Transaction-local identity context is required by the restricted users RLS policy.
+        db.execute(select(func.set_config("app.oidc_issuer", PI_SESSION_ISSUER, True)))
+        db.execute(select(func.set_config("app.oidc_subject", pi_user.uid, True)))
+        user = db.scalar(
+            select(User).where(User.issuer == PI_SESSION_ISSUER, User.subject == pi_user.uid)
+        )
+        if user is None:
+            user = User(
+                issuer=PI_SESSION_ISSUER,
+                subject=pi_user.uid,
+                email=None,
+                display_name=None,
+                status="active",
+            )
+            db.add(user)
+            db.flush()
+        if user.status != "active":
+            db.rollback()
+            raise HTTPException(status_code=403, detail="This account is disabled.")
+        access_token, expires_in = create_pi_session_token(str(user.id), pi_user.uid)
+        db.commit()
+        return PiSessionResponse(access_token=access_token, expires_in=expires_in)
+    except HTTPException:
+        db.rollback()
+        raise
+    except IntegrityError:
+        # A concurrent first login may have inserted the same verified Pi UID.
+        db.rollback()
+        try:
+            db.execute(select(func.set_config("app.oidc_issuer", PI_SESSION_ISSUER, True)))
+            db.execute(select(func.set_config("app.oidc_subject", pi_user.uid, True)))
+            user = db.scalar(
+                select(User).where(User.issuer == PI_SESSION_ISSUER, User.subject == pi_user.uid)
+            )
+            if user is None or user.status != "active":
+                raise HTTPException(status_code=503, detail="Pi sign-in is temporarily unavailable.")
+            access_token, expires_in = create_pi_session_token(str(user.id), pi_user.uid)
+            db.commit()
+            return PiSessionResponse(access_token=access_token, expires_in=expires_in)
+        except HTTPException:
+            db.rollback()
+            raise
+        except SQLAlchemyError:
+            db.rollback()
+            raise HTTPException(status_code=503, detail="Pi sign-in is temporarily unavailable.") from None
+    except SQLAlchemyError:
+        db.rollback()
+        raise HTTPException(status_code=503, detail="Pi sign-in is temporarily unavailable.") from None
 
 
 @router.post("/verify", response_model=PiVerifyResponse)
