@@ -7,7 +7,7 @@ from pathlib import Path
 
 WORKFLOWS = Path(".github/workflows")
 SHA = re.compile(r"^[0-9a-f]{40}$")
-USES = re.compile(r"(?m)^\s*uses:\s*([^\s#]+)\s*$")
+USES = re.compile(r"(?m)^\s*uses:\s*([^\s#]+)(?:\s+#.*)?\s*$")
 CHECKOUT = re.compile(r"(?m)^\s*uses:\s*actions/checkout@[^\s#]+")
 PERMISSIONS = re.compile(r"(?ms)^permissions:\s*\n((?:^[ \t]+[^\n]*\n)+)")
 
