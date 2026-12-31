@@ -675,7 +675,7 @@
       elements.draftError.textContent = error.message || "Antwortentwurf konnte nicht vorbereitet werden.";
     } finally {
       elements.draftSubmit.disabled = false;
-      elements.draftSubmit.textContent = "Przygotuj szkic →";
+      elements.draftSubmit.textContent = "Entwurf vorbereiten →";
     }
   }
 
@@ -807,6 +807,10 @@
     state.companyRole = selected?.role || "employee";
     state.generalTranscript = [];
     renderGeneralTranscript();
+    elements.draftForm?.reset();
+    if (elements.draftResult) elements.draftResult.hidden = true;
+    if (elements.draftEmpty) elements.draftEmpty.hidden = false;
+    if (elements.draftError) elements.draftError.textContent = "";
     const canRead = ["owner", "admin"].includes(state.companyRole);
     elements.askPanel.hidden = !canRead;
     elements.employeeNote.hidden = canRead;
