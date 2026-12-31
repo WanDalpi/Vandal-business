@@ -141,6 +141,14 @@ def test_health_check():
     }
 
 
+def test_pi_signin_callback_uses_pi_workspace_security_policy():
+    response = request("GET", "/signin/callback")
+    assert response.status_code == 200
+    assert '<base href="/pi-app/">' in response.text
+    assert "content-security-policy" in response.headers
+    assert "frame-ancestors https://app-cdn.minepi.com" in response.headers["content-security-policy"]
+
+
 def test_pi_workspace_is_served_at_root():
     response = request("GET", "/")
     assert response.status_code == 200
