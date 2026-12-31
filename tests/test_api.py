@@ -2558,7 +2558,10 @@ def test_pi_uid_endpoint_rejects_non_pi_identity():
     assert response.status_code == 403
 
 
-def test_pi_invitation_rejects_whitespace_uid_and_token():
+def test_pi_invitation_rejects_whitespace_uid_and_token(monkeypatch):
+    pi_uid = "pi-malformed-token-test"
+    pi_user_id = _create_pi_identity(pi_uid)
+    pi_token = _pi_session_token(monkeypatch, pi_user_id, pi_uid)
     invalid_uid = request(
         "POST",
         f"/api/companies/{TEST_COMPANY_ID}/pi-invitations",
@@ -2567,7 +2570,8 @@ def test_pi_invitation_rejects_whitespace_uid_and_token():
     invalid_token = request(
         "POST",
         "/api/pi/invitations/accept",
+        token=pi_token,
         json={"token": "invalid token with spaces and enough length"},
     )
     assert invalid_uid.status_code == 422
-    assert invalid_token.status_code == 401
+    assert invalid_token.status_code == 422
