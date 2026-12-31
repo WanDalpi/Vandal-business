@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Demonstrate the isolated VANDAL Business Pi prototype honestly and safely. This script distinguishes implemented identity/security flows from the local synthetic AI preview. It is not a production-readiness claim. **Important:** the current two-step Auth0 + Pi-link prototype is not yet compliant with Pi Mainnet Listing Requirements, which specify Pi Authentication only. Do not present this prototype as Mainnet-ready until Pi-only Pioneer sign-in and PiNet integration have been implemented and verified.
+Demonstrate the isolated VANDAL Business Pi prototype honestly and safely. The Pioneer-facing code now uses Pi Authentication as its only sign-in method and exchanges the verified Pi identity for a short-lived first-party VANDAL session. This code path is not yet Mainnet-ready: the RSA session keys, isolated environment migration, Pi Browser Sandbox run, and PiNet integration must still be verified.
 
 ## Three-minute walkthrough
 
@@ -10,25 +10,25 @@ Demonstrate the isolated VANDAL Business Pi prototype honestly and safely. This 
 
 Say:
 
-> VANDAL is designed as a multilingual AI business employee, not just a chat window. It brings customer communication, company knowledge and business workflows into one controlled workspace. This prototype explores a Pi identity entry point while preserving VANDAL's own account and tenant security boundaries.
+> VANDAL is designed as a multilingual AI business employee, not just a chat window. It brings customer communication, company knowledge and business workflows into one controlled workspace. This prototype provides a Pi-only identity entry point while preserving VANDAL's own account and tenant security boundaries.
 
-Show the welcome screen and the two-step sign-in sequence.
+Show the welcome screen with **Sign in with Pi** as the only login method.
 
-### 0:25–1:15 — Identity boundary
+### 0:25–1:15 — Pi identity and access boundary
 
-Until the Pi-only sign-in migration is complete, this is a development-only identity-boundary demonstration, not the final Mainnet sign-in flow. If the current Auth0 callback and Pi Sandbox have been configured and live-tested by the owner:
+Only if the owner has configured the isolated RSA session keys and completed the Pi Browser Sandbox test:
 
-1. Sign in with an existing VANDAL account.
-2. Authenticate with Pi inside Pi Browser/Sandbox.
-3. Show the server-verified Pi identity.
-4. Explain that no account link occurs until the user presses **Confirm and link**.
-5. Show the linked state.
+1. Sign in with a synthetic Pi Sandbox identity.
+2. Show that the server exchanges the Pi SDK access token through the fixed Pi Platform `/v2/me` endpoint.
+3. Show the authenticated preview and explain that the backend resolves a stable VANDAL user from the verified Pi UID.
+4. Show that no company membership, role or workspace is granted by Pi sign-in alone.
+5. Sign out and explain that the short-lived VANDAL token is revoked and held only in browser memory.
 
 Say:
 
-> Pi proves control of a Pi identity. VANDAL still authenticates the business user. Linking does not create a VANDAL user, company membership, role, session or workspace permission.
+> Pi proves control of a Pi identity. VANDAL maps that verified identity to a minimal user account and keeps company access separate. An owner or admin must provision membership and role; authentication alone never grants access to company data.
 
-If live Pi setup is not available, show the UI flow and explain that the callback/Sandbox integration remains an owner-side verification gate. Do not simulate a successful live Pi authentication.
+If the keys or Pi Sandbox are not configured, show the UI/code path only and explicitly say that live Pi authentication has not yet been verified. Do not simulate a successful live Pi login.
 
 ### 1:15–2:10 — Multilingual AI employee concept
 
@@ -53,42 +53,43 @@ Show **Company knowledge** and **Activity & approvals** as workspace previews. I
 
 Say:
 
-> The intended product separates company knowledge from conversation history and keeps consequential actions behind human review. These screens are previews; no company workspace or live action integration is connected in this Pi prototype.
+> The intended product separates company knowledge from conversation history and keeps consequential actions behind human review. These screens are previews; no customer reply is sent and no payment lifecycle is enabled in this prototype.
 
 ### 2:45–3:00 — Close
 
 Say:
 
-> The prototype demonstrates an early Pi identity-linking security boundary and the direction of a multilingual business employee. It is not Mainnet-listing-ready yet. The next gates are Pi-only app authentication, PiNet integration, live Pi Sandbox verification, and a separately approved integration of real AI and business systems.
+> VANDAL combines Pi-only sign-in with a multilingual business employee workflow. This prototype still needs verified Pi Browser Sandbox testing, PiNet integration, final privacy and listing assets, and an approved live business demonstration before submission.
 
 ## Implemented controls to describe
 
 - Pi access tokens are verified server-side against the fixed Pi Platform identity endpoint.
 - Pi UID is derived from the verified provider response, not trusted from browser input.
-- Linking requires an existing authenticated VANDAL identity and explicit user confirmation.
-- Link intents are short-lived, single-use and stored as hashes.
-- Database uniqueness constraints and forced row-level security protect identity links.
-- Successful link audit is committed atomically with the link.
-- Failed link attempts record minimal reason codes on a best-effort basis; raw tokens, Pi UIDs and intent values are not stored in audit details.
-- Browser OIDC token cache is memory-only.
+- The Pi workspace offers no Auth0 or email login; Pi Authentication is the only Pioneer-facing sign-in method.
+- First Pi sign-in resolves a stable VANDAL user identity but creates no company membership, role or workspace access.
+- First-party VANDAL sessions use a dedicated RS256 key pair, exact issuer/audience, key ID, token-use claim, 10-minute expiry and unique JTI.
+- The verifier checks the configured public key and shared token-revocation store; failures fail closed.
+- The browser retains the short-lived VANDAL token in memory only; it does not persist the raw Pi provider access token.
+- PostgreSQL RLS allows a Pi user row to be provisioned only for the server-verified Pi issuer/subject.
 - The local demo handler has no network or browser-storage access.
 
 ## Do not claim
 
 - Do not call the local demo a live AI/LLM integration.
 - Do not claim live Pi Browser/Sandbox success until it has actually been tested in Pi Browser.
-- Do not claim that Pi linking grants company/workspace access.
+- Do not claim that Pi authentication grants company/workspace access.
 - Do not claim that the prototype sends customer replies, processes payments, or reads real orders/invoices.
 - Do not describe the preview screens as connected production features.
+- Do not claim PiNet integration until it is configured and verified.
 
 ## Pre-demo checklist
 
 - [ ] Confirm the exact branch and commit being demonstrated.
 - [ ] Confirm latest CI run for that commit is green.
-- [ ] Do not claim Mainnet readiness while the app still requires Auth0 as a Pioneer login.
+- [ ] Configure the isolated RSA session keys without committing or sharing them.
 - [ ] Verify Pi-only authentication and PiNet integration before recording the final submission demo.
 - [ ] Complete the live flow in Pi Browser/Sandbox using synthetic accounts only.
-- [ ] Confirm the Pi link state survives refresh and remains scoped to the signed-in VANDAL account.
+- [ ] Confirm first login creates no company membership or role and repeat login resolves the same VANDAL user.
 - [ ] Run the local demo and show the explicit simulation label.
 - [ ] Do not use production customer data or production credentials.
 - [ ] Do not merge or deploy this branch as part of the demo.
