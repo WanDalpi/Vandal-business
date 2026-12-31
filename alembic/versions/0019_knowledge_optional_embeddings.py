@@ -1,6 +1,6 @@
 """Allow knowledge chunks to be stored without external embeddings.
 
-Revision ID: 0019_knowledge_optional_embeddings
+Revision ID: 0019_knowledge_optional
 Revises: 0018_assistant_chat_history
 """
 from typing import Sequence, Union
@@ -10,7 +10,7 @@ import sqlalchemy as sa
 from pgvector.sqlalchemy import Vector
 
 
-revision: str = "0019_knowledge_optional_embeddings"
+revision: str = "0019_knowledge_optional"
 down_revision: Union[str, None] = "0018_assistant_chat_history"
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
