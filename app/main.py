@@ -431,6 +431,7 @@ def draft_reply(
             mode="json", exclude={"decision_run_id"}
         )
         decision_plan_snapshot["answer_quality_review"] = answer_quality_review.model_dump(mode="json")
+        decision_plan_snapshot["generation_mode"] = generation_mode
         decision_run = DecisionRun(
             id=decision_run_id,
             company_id=company.id,
