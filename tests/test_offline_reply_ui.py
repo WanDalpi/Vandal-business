@@ -47,3 +47,11 @@ def test_reply_draft_workspace_has_mobile_layout():
     assert ".draft-language-grid" in styles
     assert ".draft-reply-result" in styles
     assert "@media(max-width:720px)" in styles
+
+
+
+def test_company_switch_clears_previous_company_draft_from_the_workspace():
+    script = SCRIPT.read_text(encoding="utf-8")
+
+    assert "elements.draftForm?.reset();" in script
+    assert "if (elements.draftResult) elements.draftResult.hidden = true;" in script
