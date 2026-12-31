@@ -13,11 +13,11 @@ from app.services.offline_employee import (
     ("locale", "disclaimer"),
     [
         ("pl", "nie oznacza uznania reklamacji"),
-        ("de", "weder die Anerkennung der Reklamation"),
+        ("de", "weder die anerkennung der reklamation"),
         ("en", "does not confirm acceptance of liability"),
         ("tr", "anlamına gelmez"),
         ("uk", "не означає визнання"),
-        ("ar", "لا تعني الإقرار"),
+        ("ar", "لا تعني هذه الرسالة الإقرار"),
     ],
 )
 def test_offline_complaint_template_exists_in_supported_languages(locale, disclaimer):
