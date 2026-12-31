@@ -13,7 +13,10 @@ This checklist is an owner-operated verification gate for the isolated hackathon
 
 ## Browser flow
 
-1. Before enabling Pi Sign-in, set the exact public validation value supplied by Pi Developer Portal as `PI_DOMAIN_VALIDATION_KEY`; verify `GET /validation-key.txt` returns that value as plain text and returns 404 when unset. Do not include it in screenshots or logs.\n2. Open the PiNet URL in an ordinary browser (after the app has been listed and its PiNet subdomain registered).\n   - If Pi Sign-in is configured, test the standard-browser redirect to Pi, callback state validation, immediate removal of the URL fragment and successful server-side identity verification.\n   - Repeat with a deliberately incorrect state and verify that no VANDAL session is created.
+1. Before enabling Pi Sign-in, set the exact public validation value supplied by Pi Developer Portal as `PI_DOMAIN_VALIDATION_KEY`; verify `GET /validation-key.txt` returns that value as plain text and returns 404 when unset. Do not include it in screenshots or logs.
+2. Open the PiNet URL in an ordinary browser (after the app has been listed and its PiNet subdomain registered).
+   - If Pi Sign-in is configured, test the standard-browser redirect to Pi, callback state validation, immediate removal of the URL fragment and successful server-side identity verification.
+   - Repeat with a deliberately incorrect state and verify that no VANDAL session is created.
    - Expected: the public workspace preview is visible without Pi authentication or Pi SDK access.
    - Expected: Pi authentication is not invoked automatically. If the Pi SDK is unavailable, the sign-in control stays disabled; otherwise authentication starts only after an explicit click. The local-only demo preview remains available.
    - Expected: no company data, live AI request, or protected action is available without a valid VANDAL session.
@@ -34,7 +37,10 @@ This checklist is an owner-operated verification gate for the isolated hackathon
    - Expected: company list is empty until an owner/admin invitation or provisioning flow grants access.
 9. With an authorized synthetic company membership provisioned separately, test company selection and the tenant-authorized draft workflow.
    - Expected: company access is limited to the explicit membership and role; cross-tenant access is rejected.
-9. From the signed-in Pi session, call `GET /api/pi/auth/me` and verify it returns only that account's own Pi UID.\n10. Have a synthetic company owner create a Pi invitation bound to that UID, then accept it with the same Pi account.\n11. Try the invitation with a different Pi account, replay the token, and verify all are rejected.\n12. Sign out.
+9. From the signed-in Pi session, call `GET /api/pi/auth/me` and verify it returns only that account's own Pi UID.
+10. Have a synthetic company owner create a Pi invitation bound to that UID, then accept it with the same Pi account.
+11. Try the invitation with a different Pi account, replay the token, and verify all are rejected.
+12. Sign out.
    - Expected: the current VANDAL session is revoked through the shared revocation store and the browser clears its in-memory token.
 
 ## Recovery and failure checks
