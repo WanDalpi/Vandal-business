@@ -166,6 +166,16 @@ async def verify_pi_identity(payload: PiVerifyRequest) -> PiVerifyResponse:
     return PiVerifyResponse(uid=user.uid, username=user.username)
 
 
+@router.get("/me")
+def get_pi_account_info(
+    current_user: User = Depends(get_current_user),
+) -> dict[str, str]:
+    """Return only the caller's own verified Pi UID for company invitation setup."""
+    if current_user.issuer != PI_SESSION_ISSUER or not current_user.subject:
+        raise HTTPException(status_code=403, detail="A verified Pi session is required.")
+    return {"pi_uid": current_user.subject}
+
+
 @router.get("/link-status", response_model=PiLinkStatusResponse)
 def get_pi_link_status(
     current_user: User = Depends(get_current_user),
