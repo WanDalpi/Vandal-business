@@ -21,7 +21,7 @@ def test_knowledge_search_is_available_in_the_company_workspace():
 def test_knowledge_search_uses_company_scoped_authenticated_api_and_method_label():
     script = SCRIPT.read_text(encoding="utf-8")
 
-    assert "api(`/api/companies/${state.companyId}/knowledge/search`" in script
+    assert "api(`/api/companies/${requestedCompanyId}/knowledge/search`" in script
     assert 'result.retrieval_method === "semantic" ? "SEMANTIC" : "KEYWORD"' in script
     assert "Quelle: ${result.document_id}" in script
     renderer = script.split("function renderKnowledgeSearchResults(results)", 1)[1].split(
