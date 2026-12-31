@@ -2258,6 +2258,32 @@ def test_decision_plan_endpoint_classifies_task_without_external_actions():
     assert payload["known_company_context"]
 
 
+def test_decision_plan_endpoint_runs_without_openai_api_key(monkeypatch):
+    from app.services.knowledge import KnowledgeProviderNotConfigured
+
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+
+    def embeddings_unavailable(*_args, **_kwargs):
+        raise KnowledgeProviderNotConfigured
+
+    monkeypatch.setattr("app.routers.decision.retrieve_knowledge", embeddings_unavailable)
+    response = request(
+        "POST",
+        "/api/decision-plan",
+        json={
+            "customer_message": "Guten Tag, meine Lieferung ist beschädigt. Ich möchte reklamieren.",
+            "company_id": str(TEST_COMPANY_ID),
+        },
+    )
+
+    assert response.status_code == 200, response.text
+    payload = response.json()
+    assert payload["task_type"] == "complaint"
+    assert payload["knowledge_status"] == "not_configured"
+    assert payload["requires_human_approval"] is True
+    assert payload["external_actions_allowed"] is False
+
+
 def test_decision_plan_endpoint_rejects_foreign_company():
     response = request(
         "POST",
