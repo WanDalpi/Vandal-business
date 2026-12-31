@@ -54,7 +54,9 @@
         empty.value = "";
         empty.textContent = "No active company membership";
         companySelect.append(empty);
-        liveDraftStatus.textContent = "This VANDAL account has no active company membership. Ask a company owner to provision access before generating a business draft.";
+        liveDraftStatus.textContent = "This Pi account has no active company membership. Ask a company owner to provision access before generating a business draft.";
+        $("#verification-banner").textContent = "Pi identity verified. No company workspace is assigned to this account yet.";
+        setStatus("Pi sign-in successful. No company membership is assigned yet; ask a company owner to invite this account.");
         return;
       }
       for (const company of state.companies) {
@@ -65,6 +67,8 @@
       }
       companySelect.disabled = false;
       liveDraftButton.disabled = !state.piLiveAiEnabled;
+      $("#verification-banner").textContent = "Pi identity verified. Company access is provided only through the memberships and roles assigned to this account.";
+      setStatus("Pi sign-in successful. Your company membership has been verified.");
     } catch (_error) {
       companySelect.replaceChildren();
       const failed = document.createElement("option");
@@ -72,6 +76,8 @@
       failed.textContent = "Company list unavailable";
       companySelect.append(failed);
       liveDraftStatus.textContent = "Your company access could not be verified. Live generation remains disabled.";
+      $("#verification-banner").textContent = "Pi identity verified, but company authorization could not be checked.";
+      setStatus("Pi sign-in succeeded, but company authorization is temporarily unavailable.");
     }
   }
 
@@ -177,7 +183,7 @@
         body: JSON.stringify({ accessToken: auth.accessToken }),
       });
       const result = await response.json().catch(() => ({}));
-      if (!response.ok || typeof result.access_token !== "string" || result.token_type !== "Bearer") {
+      if (!response.ok || result.authenticated !== true || typeof result.access_token !== "string" || result.token_type !== "Bearer") {
         const messages = {
           401: "Pi authentication was rejected. Please try again.",
           503: "Pi sign-in is temporarily unavailable or has not been configured by the operator.",
@@ -190,9 +196,7 @@
       authStatus.textContent = "Pi sign-in successful. Checking company access…";
       logoutButton.hidden = false;
       showWorkspace({ username: state.piUsername });
-      setStatus(result.workspace_access
-        ? "Signed in with Pi. Your authorized company workspace is ready."
-        : "Signed in with Pi. No company membership is assigned yet; ask a company owner to invite this account.");
+      setStatus("Pi sign-in successful. Checking your company membership…");
     } catch (error) {
       clearSession();
       setStatus(error?.message || "Pi authentication was cancelled or failed.");
