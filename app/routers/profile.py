@@ -57,8 +57,8 @@ def public_config():
     pi_signin_configured = bool(
         pi_signin_client_id
         and pi_domain_validation_key
-        and "\\n" not in pi_domain_validation_key
-        and "\\r" not in pi_domain_validation_key
+        and chr(10) not in pi_domain_validation_key
+        and chr(13) not in pi_domain_validation_key
         and len(pi_domain_validation_key) <= 4096
         and len(pi_signin_client_id) <= 256
         and valid_https_url(app_parts)
