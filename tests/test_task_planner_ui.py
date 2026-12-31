@@ -16,7 +16,7 @@ def test_task_planning_workspace_is_available_in_the_dashboard():
     assert 'id="decision-plan-result"' in html
     assert 'id="decision-run-list"' in html
     assert "OHNE OPENAI API" in html
-    assert "führt keine Buchung" in html
+    assert "keine Buchung, Nachricht" in html
 
 
 def test_task_planner_uses_existing_authenticated_endpoints_and_owner_review():
