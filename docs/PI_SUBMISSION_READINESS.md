@@ -31,7 +31,7 @@ This checklist separates repository implementation from owner-side provider setu
 
 - [x] GitHub Actions run `53016167009` for commit `d79461d0` completed successfully: **420 passed, 1 skipped**.
 - [x] GitHub Actions run `53021147227` for commit `b3a877e4` completed successfully: **436 passed, 1 skipped**, including browser JavaScript validation, migration graph, PostgreSQL migration upgrade/downgrade, least-privilege runtime grants and isolated PostgreSQL backup/restore.
-- [ ] Verify follow-up test-only commits for malformed invitation values and non-Pi identity access.
+- [x] GitHub Actions run `53021282157` for commit `4e7f83fa` completed successfully: **438 passed, 1 skipped**, including malformed invitation validation, disabled Pi identity rejection, and the requirement that non-Pi sessions cannot retrieve Pi UID data.
 - [x] Browser JavaScript validation, migration graph, PostgreSQL migration upgrade/downgrade, and isolated PostgreSQL backup/restore all passed on that run.
 - [x] Pi-only session, first-login provisioning, key mismatch/revocation, and unauthenticated PiNet public-preview assertions were included in the passing test suite.
 - [x] GitHub Actions run `53016258141` for the PiNet manual-verification checklist update completed successfully.
