@@ -16,7 +16,7 @@ from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app.db.models import (
-    AuditEvent, BusinessMemoryFact, Company, ConversationMessage, ConversationSummary, ConversationThread, DecisionRun, Invitation, Membership, User,
+    AuditEvent, BusinessMemoryFact, Company, ConversationMessage, ConversationSummary, ConversationThread, DecisionRun, Invitation, PiInvitation, Membership, User,
 )
 from app.db.session import get_db
 from app.schemas.membership import MemberCreateRequest, MemberUpdateRequest, MemberResponse
@@ -26,6 +26,10 @@ from app.schemas.invitation import (
     InvitationCreateRequest,
     InvitationCreatedResponse,
     InvitationListItem,
+    PiInvitationAcceptRequest,
+    PiInvitationCreateRequest,
+    PiInvitationCreatedResponse,
+    PiInvitationListItem,
 )
 from app.security.authorization import (
     company_context_from_model,
@@ -35,6 +39,7 @@ from app.security.authorization import (
 )
 from app.security.email import normalize_email_address
 from app.security.oidc import require_authenticated_operator
+from app.security.pi_session import PI_SESSION_ISSUER
 from app.security.rate_limit import enforce_rate_limit, close_rate_limit_client
 from app.security.token_revocation import TokenRevocationUnavailable, revoke_token
 from app.security.transport import application_environment
@@ -974,6 +979,243 @@ def revoke_company_invitation(
         conflict_detail="Invitation state changed before it could be revoked.",
     )
     return {"invitation_id": str(invitation_id_value), "revoked": True}
+
+
+@app.post(
+    "/api/companies/{company_id}/pi-invitations",
+    response_model=PiInvitationCreatedResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+def create_company_pi_invitation(
+    company_id: UUID,
+    payload: PiInvitationCreateRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    company, actor_membership = require_company_permission(
+        db=db,
+        user=current_user,
+        company_id=company_id,
+        permission="company:members:manage",
+    )
+    if actor_membership.role != "owner" and payload.role != "employee":
+        raise HTTPException(status_code=403, detail="Only an owner can invite a Pi account as admin.")
+
+    db.scalar(select(Company.id).where(Company.id == company.id).with_for_update())
+    now = datetime.now(timezone.utc)
+    pending = db.scalar(
+        select(PiInvitation).where(
+            PiInvitation.company_id == company.id,
+            PiInvitation.pi_uid == payload.pi_uid,
+            PiInvitation.accepted_at.is_(None),
+            PiInvitation.revoked_at.is_(None),
+            PiInvitation.expires_at > now,
+        )
+    )
+    if pending is not None:
+        raise HTTPException(status_code=409, detail="A pending invitation already exists for this Pi account.")
+
+    raw_token = secrets.token_urlsafe(32)
+    invitation_id = uuid4()
+    expires_at = now + timedelta(hours=72)
+    db.add(
+        PiInvitation(
+            id=invitation_id,
+            company_id=company.id,
+            invited_by_user_id=current_user.id,
+            pi_uid=payload.pi_uid,
+            role=payload.role,
+            token_hash=hashlib.sha256(raw_token.encode("utf-8")).hexdigest(),
+            expires_at=expires_at,
+        )
+    )
+    _commit_invitation_and_audit(
+        db,
+        AuditEvent(
+            company_id=company.id,
+            actor_user_id=current_user.id,
+            event_type="pi.invitation.created",
+            target_type="pi_invitation",
+            target_id=str(invitation_id),
+            details={"role": payload.role, "expires_at": expires_at.isoformat()},
+        ),
+        conflict_detail="A Pi invitation could not be created because the state changed.",
+    )
+    return PiInvitationCreatedResponse(
+        invitation_id=invitation_id,
+        pi_uid=payload.pi_uid,
+        role=payload.role,
+        invitation_token=raw_token,
+        expires_at=expires_at.isoformat(),
+    )
+
+
+@app.get(
+    "/api/companies/{company_id}/pi-invitations",
+    response_model=list[PiInvitationListItem],
+)
+def list_company_pi_invitations(
+    company_id: UUID,
+    limit: int = Query(default=50, ge=1, le=100),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    require_company_permission(
+        db=db,
+        user=current_user,
+        company_id=company_id,
+        permission="company:members:read",
+    )
+    now = datetime.now(timezone.utc)
+    invitations = db.scalars(
+        select(PiInvitation)
+        .where(PiInvitation.company_id == company_id)
+        .order_by(PiInvitation.created_at.desc(), PiInvitation.id.desc())
+        .limit(limit)
+    ).all()
+    results = []
+    for invitation in invitations:
+        if invitation.accepted_at is not None:
+            invite_status = "accepted"
+        elif invitation.revoked_at is not None:
+            invite_status = "revoked"
+        elif _as_utc(invitation.expires_at) <= now:
+            invite_status = "expired"
+        else:
+            invite_status = "pending"
+        results.append(
+            PiInvitationListItem(
+                invitation_id=invitation.id,
+                pi_uid=invitation.pi_uid,
+                role=invitation.role,
+                created_at=_as_utc(invitation.created_at).isoformat(),
+                expires_at=_as_utc(invitation.expires_at).isoformat(),
+                accepted_at=_as_utc(invitation.accepted_at).isoformat() if invitation.accepted_at else None,
+                revoked_at=_as_utc(invitation.revoked_at).isoformat() if invitation.revoked_at else None,
+                status=invite_status,
+            )
+        )
+    return results
+
+
+@app.post("/api/companies/{company_id}/pi-invitations/{invitation_id}/revoke")
+def revoke_company_pi_invitation(
+    company_id: UUID,
+    invitation_id: UUID,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    company, actor_membership = require_company_permission(
+        db=db,
+        user=current_user,
+        company_id=company_id,
+        permission="company:members:manage",
+    )
+    invitation = db.scalar(
+        select(PiInvitation)
+        .where(PiInvitation.id == invitation_id, PiInvitation.company_id == company.id)
+        .with_for_update()
+    )
+    if invitation is None:
+        raise HTTPException(status_code=404, detail="Pi invitation not found.")
+    if actor_membership.role != "owner" and invitation.role != "employee":
+        raise HTTPException(status_code=403, detail="Admins may revoke employee Pi invitations only.")
+    if invitation.accepted_at is not None or invitation.revoked_at is not None:
+        raise HTTPException(status_code=409, detail="Pi invitation is no longer pending.")
+    if _as_utc(invitation.expires_at) <= datetime.now(timezone.utc):
+        raise HTTPException(status_code=409, detail="Pi invitation has expired.")
+
+    invitation_id_value = invitation.id
+    invitation_role = invitation.role
+    invitation.revoked_at = datetime.now(timezone.utc)
+    _commit_invitation_and_audit(
+        db,
+        AuditEvent(
+            company_id=company.id,
+            actor_user_id=current_user.id,
+            event_type="pi.invitation.revoked",
+            target_type="pi_invitation",
+            target_id=str(invitation_id_value),
+            details={"role": invitation_role},
+        ),
+        conflict_detail="Pi invitation state changed before it could be revoked.",
+    )
+    return {"invitation_id": str(invitation_id_value), "revoked": True}
+
+
+@app.post(
+    "/api/pi/invitations/accept",
+    response_model=InvitationAcceptedResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+def accept_pi_company_invitation(
+    payload: PiInvitationAcceptRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    # The caller's Pi UID and issuer come from the already-verified VANDAL session.
+    if current_user.issuer != PI_SESSION_ISSUER or not current_user.subject:
+        raise HTTPException(status_code=403, detail="A verified Pi session is required.")
+    token_hash = hashlib.sha256(payload.token.encode("utf-8")).hexdigest()
+    now = datetime.now(timezone.utc)
+    try:
+        invitation = db.scalar(
+            select(PiInvitation)
+            .where(
+                PiInvitation.token_hash == token_hash,
+                PiInvitation.pi_uid == current_user.subject,
+                PiInvitation.accepted_at.is_(None),
+                PiInvitation.revoked_at.is_(None),
+                PiInvitation.expires_at > now,
+            )
+            .with_for_update()
+        )
+        if invitation is None:
+            raise HTTPException(status_code=404, detail="Pi invitation not found or no longer valid.")
+        _set_invitation_rls_context(db, setting="app.company_id", value=str(invitation.company_id))
+        existing_membership = db.scalar(
+            select(Membership).where(
+                Membership.company_id == invitation.company_id,
+                Membership.user_id == current_user.id,
+            )
+        )
+        if existing_membership is not None:
+            raise HTTPException(status_code=409, detail="This Pi account already has a membership in the company.")
+        membership = Membership(
+            company_id=invitation.company_id,
+            user_id=current_user.id,
+            role=invitation.role,
+            is_active=True,
+        )
+        db.add(membership)
+        invitation.accepted_at = now
+        invitation.accepted_by_user_id = current_user.id
+        db.add(
+            AuditEvent(
+                company_id=invitation.company_id,
+                actor_user_id=current_user.id,
+                event_type="pi.invitation.accepted",
+                target_type="pi_invitation",
+                target_id=str(invitation.id),
+                details={"role": invitation.role},
+            )
+        )
+        response = InvitationAcceptedResponse(
+            company_id=invitation.company_id,
+            role=invitation.role,
+            active=True,
+        )
+        db.commit()
+        return response
+    except HTTPException:
+        db.rollback()
+        raise
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="Pi invitation could not be accepted because the account state changed.") from None
+    except SQLAlchemyError:
+        db.rollback()
+        raise HTTPException(status_code=503, detail="Pi invitation acceptance is temporarily unavailable.") from None
 
 
 @app.post(
