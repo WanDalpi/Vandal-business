@@ -82,6 +82,7 @@ def test_retrieval_abstains_when_all_passages_are_below_relevance_cutoff(monkeyp
         def execute(self, _statement):
             return FakeResult()
 
+    monkeypatch.setenv("OPENAI_API_KEY", "test-key")
     monkeypatch.setattr("app.services.knowledge.embed_texts", lambda _texts: [[0.0] * 1536])
     assert retrieve_knowledge(
         FakeSession(), company_id=company_id, query="What is your refund policy?"
@@ -121,6 +122,7 @@ def test_retrieval_keeps_relevant_hits_and_discards_low_similarity(monkeypatch):
         def execute(self, _statement):
             return FakeResult()
 
+    monkeypatch.setenv("OPENAI_API_KEY", "test-key")
     monkeypatch.setattr("app.services.knowledge.embed_texts", lambda _texts: [[0.0] * 1536])
     hits = retrieve_knowledge(
         FakeSession(), company_id=company_id, query="When are you open?"
@@ -161,6 +163,100 @@ def test_invalid_relevance_cutoff_fails_closed(monkeypatch, invalid):
 def test_default_relevance_cutoff_is_explicit():
     assert DEFAULT_MINIMUM_SIMILARITY == 0.35
 
+
+
+def test_keyword_retrieval_uses_local_terms_without_openai(monkeypatch):
+    from app.db.models import KnowledgeChunk, KnowledgeDocument
+
+    company_id = uuid.uuid4()
+    document = KnowledgeDocument(
+        id=uuid.uuid4(),
+        company_id=company_id,
+        created_by_user_id=uuid.uuid4(),
+        title="Cobalt bicycle workshop",
+        status="active",
+        current_version_number=1,
+    )
+    chunk = KnowledgeChunk(
+        company_id=company_id,
+        document_id=document.id,
+        version_number=1,
+        chunk_index=0,
+        content="Our workshop performs cobalt bicycle bearing repair in Berlin.",
+        language="en",
+        embedding=None,
+    )
+
+    class FakeResult:
+        def all(self):
+            return [(chunk, document)]
+
+    class FakeSession:
+        def scalar(self, _statement):
+            return 1
+
+        def execute(self, _statement):
+            return FakeResult()
+
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+
+    def unexpected_embedding(_texts):
+        raise AssertionError("Keyword-only retrieval must not call an embedding provider.")
+
+    monkeypatch.setattr("app.services.knowledge.embed_texts", unexpected_embedding)
+    hits = retrieve_knowledge(
+        FakeSession(),
+        company_id=company_id,
+        query="cobalt bicycle bearing repair",
+        limit=5,
+    )
+
+    assert len(hits) == 1
+    assert hits[0].title == "Cobalt bicycle workshop"
+    assert hits[0].retrieval_method == "keyword"
+    assert hits[0].similarity == pytest.approx(1.0)
+
+
+def test_keyword_retrieval_abstains_for_unmatched_terms(monkeypatch):
+    from app.db.models import KnowledgeChunk, KnowledgeDocument
+
+    company_id = uuid.uuid4()
+    document = KnowledgeDocument(
+        id=uuid.uuid4(),
+        company_id=company_id,
+        created_by_user_id=uuid.uuid4(),
+        title="Cobalt bicycle workshop",
+        status="active",
+        current_version_number=1,
+    )
+    chunk = KnowledgeChunk(
+        company_id=company_id,
+        document_id=document.id,
+        version_number=1,
+        chunk_index=0,
+        content="Our workshop performs bicycle bearing repair.",
+        language="en",
+        embedding=None,
+    )
+
+    class FakeResult:
+        def all(self):
+            return [(chunk, document)]
+
+    class FakeSession:
+        def scalar(self, _statement):
+            return 1
+
+        def execute(self, _statement):
+            return FakeResult()
+
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    assert retrieve_knowledge(
+        FakeSession(),
+        company_id=company_id,
+        query="unrelated insurance litigation",
+        limit=5,
+    ) == []
 
 def test_employee_prompt_receives_knowledge_as_untrusted_reference(monkeypatch):
     import json
