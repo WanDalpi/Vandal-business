@@ -11,8 +11,8 @@ from sqlalchemy.orm import Session
 from sqlalchemy.pool import StaticPool
 
 from app.db.models import Base, Membership, User
-from app.routers import pi_auth
 from app.routers.pi_auth import PiVerifyRequest, create_pi_session
+from app.services.pi_platform import PiVerifiedUser
 from app.security.pi_session import PI_SESSION_AUDIENCE, PI_SESSION_ISSUER
 
 
@@ -42,7 +42,7 @@ def test_pi_session_creates_stable_user_without_company_membership(monkeypatch):
     public_key = _configure_pi_keys(monkeypatch)
 
     async def verified(_token):
-        return pi_auth.PiVerifiedUser(uid="verified-pi-uid", username="pioneer")
+        return PiVerifiedUser(uid="verified-pi-uid", username="pioneer")
 
     monkeypatch.setattr("app.routers.pi_auth.verify_pi_access_token", verified)
     engine = create_engine(
