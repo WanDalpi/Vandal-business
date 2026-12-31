@@ -10,7 +10,7 @@ This checklist separates repository implementation from owner-side provider setu
 ## Implemented in the isolated branch
 
 - [x] Pi-specific responsive workspace entry point at `/pi-app/`.
-- [x] Pi SDK initialization in Sandbox mode.
+- [x] Pi SDK initialization in Sandbox mode.\n- [x] Pi Sign-in callback path for ordinary-browser visitors, with state validation, immediate fragment cleanup, server-side `/v2/me` verification and no retention of the Pi provider token. It remains disabled until the Developer Portal client ID and exact verified-domain redirect URI are configured.
 - [x] Server-side Pi access-token verification against the fixed Pi Platform `/v2/me` endpoint.
 - [x] Pi-only Pioneer sign-in in the Pi workspace; the Pi app UI no longer loads or offers Auth0.
 - [x] Dedicated 10-minute first-party RS256 session with a separate issuer, audience, key ID and token-use claim; the verifier pins the configured RSA public key and checks revocation.
@@ -41,7 +41,7 @@ This checklist separates repository implementation from owner-side provider setu
 
 ## Owner-side Pi and identity verification
 
-- [ ] Confirm Pi Developer Web Console app registration and the exact Sandbox URL.\n- [ ] In Sandbox, verify `/api/pi/auth/me` returns only the caller's own Pi UID; use that verified UID for a company-owner invitation; accept with the same Pi account; reject a different Pi account, expired/revoked/replayed tokens, and admin-role escalation.\n- [x] Prepare the factual app listing copy and owner-completion privacy-policy checklist in `PI_LISTING_ASSETS_DRAFT.md`.
+- [ ] Confirm Pi Developer Web Console app registration and the exact Sandbox URL.\n- [ ] Enable Pi Sign-in in the Developer Portal, verify the submitted app domain, and register the exact HTTPS redirect URI. Configure the public `PI_SIGNIN_CLIENT_ID`, `PUBLIC_APP_URL`, and `PI_SIGNIN_REDIRECT_URI` values; the OAuth client ID is public, never a secret.\n- [ ] In Sandbox, verify Pi Sign-in redirect/callback, state mismatch rejection and fragment cleanup; then verify `/api/pi/auth/me` returns only the caller's own Pi UID; use that verified UID for a company-owner invitation; accept with the same Pi account; reject a different Pi account, expired/revoked/replayed tokens, and admin-role escalation.\n- [x] Prepare the factual app listing copy and owner-completion privacy-policy checklist in `PI_LISTING_ASSETS_DRAFT.md`.
 - [ ] Confirm all team members have individually registered for Pi Next in Developer Web Console; only one team member submits the app.
 - [ ] Open the app in Pi Browser/Sandbox and complete the full manual checklist in `PI_SANDBOX_MANUAL_VERIFICATION.md`.
 - [ ] Verify cancel, confirm, refresh, second-account isolation, duplicate-link rejection and failure recovery with synthetic accounts only.
