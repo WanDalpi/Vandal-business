@@ -26,10 +26,11 @@ This checklist separates repository implementation from owner-side provider setu
 
 ## Automated validation
 
-- [x] The previous branch head `9c71d521` had a successful GitHub Actions test run on 2026-12-31.
-- [x] GitHub Actions completed successfully for the complaint-workflow UI and checklist commits.
-- [ ] Verify the new Pi-only session flow tests and the latest GitHub Actions run; earlier intermediate commits failed because repository UI tests still expected the old Auth0 + Pi-link flow.
-- [ ] Review any failed browser-JavaScript, migration, PostgreSQL, security or dependency-audit step before proceeding.
+- [x] GitHub Actions run `53016167009` for commit `d79461d0` completed successfully: **420 passed, 1 skipped**.
+- [x] Browser JavaScript validation, migration graph, PostgreSQL migration upgrade/downgrade, and isolated PostgreSQL backup/restore all passed on that run.
+- [x] Pi-only session, first-login provisioning, key mismatch/revocation, and unauthenticated PiNet public-preview assertions were included in the passing test suite.
+- [x] GitHub Actions run `53016258141` for the PiNet manual-verification checklist update completed successfully.
+- [ ] Verify GitHub Actions for the latest listing-assets documentation update.
 - [ ] Generate a dedicated RSA key pair and configure `PI_SESSION_PRIVATE_KEY`, `PI_SESSION_PUBLIC_KEY` and `PI_SESSION_KEY_ID` in the isolated test environment; see `PI_SESSION_KEY_SETUP.md`. No keys are committed to the repository.
 
 ## Critical Mainnet compliance blockers
@@ -40,7 +41,7 @@ This checklist separates repository implementation from owner-side provider setu
 
 ## Owner-side Pi and identity verification
 
-- [ ] Confirm Pi Developer Web Console app registration and the exact Sandbox URL.
+- [ ] Confirm Pi Developer Web Console app registration and the exact Sandbox URL.\n- [x] Prepare the factual app listing copy and owner-completion privacy-policy checklist in `PI_LISTING_ASSETS_DRAFT.md`.
 - [ ] Confirm all team members have individually registered for Pi Next in Developer Web Console; only one team member submits the app.
 - [ ] Open the app in Pi Browser/Sandbox and complete the full manual checklist in `PI_SANDBOX_MANUAL_VERIFICATION.md`.
 - [ ] Verify cancel, confirm, refresh, second-account isolation, duplicate-link rejection and failure recovery with synthetic accounts only.
