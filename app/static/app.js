@@ -167,22 +167,28 @@
   async function searchKnowledge(event) {
     event.preventDefault();
     const query = elements.knowledgeSearchQuery.value.trim();
-    if (!query || !state.companyId) return;
+    const requestedCompanyId = state.companyId;
+    if (!query || !requestedCompanyId) return;
     elements.knowledgeSearchError.textContent = "";
     elements.knowledgeSearchResults.replaceChildren();
     elements.knowledgeSearchSubmit.disabled = true;
     elements.knowledgeSearchSubmit.textContent = "Suche …";
     try {
-      const results = await api(`/api/companies/${state.companyId}/knowledge/search`, {
+      const results = await api(`/api/companies/${requestedCompanyId}/knowledge/search`, {
         method: "POST",
         body: JSON.stringify({ query, limit: 5 }),
       });
+      if (state.companyId !== requestedCompanyId) return;
       renderKnowledgeSearchResults(results);
     } catch (error) {
-      elements.knowledgeSearchError.textContent = error.message || "Wissenssuche fehlgeschlagen.";
+      if (state.companyId === requestedCompanyId) {
+        elements.knowledgeSearchError.textContent = error.message || "Wissenssuche fehlgeschlagen.";
+      }
     } finally {
-      elements.knowledgeSearchSubmit.disabled = false;
-      elements.knowledgeSearchSubmit.textContent = "Suchen →";
+      if (state.companyId === requestedCompanyId) {
+        elements.knowledgeSearchSubmit.disabled = false;
+        elements.knowledgeSearchSubmit.textContent = "Suchen →";
+      }
     }
   }
 
@@ -749,6 +755,10 @@
     elements.knowledgeSearchForm?.reset();
     if (elements.knowledgeSearchResults) elements.knowledgeSearchResults.replaceChildren();
     if (elements.knowledgeSearchError) elements.knowledgeSearchError.textContent = "";
+    if (elements.knowledgeSearchSubmit) {
+      elements.knowledgeSearchSubmit.disabled = false;
+      elements.knowledgeSearchSubmit.textContent = "Suchen →";
+    }
     try {
       await loadIntegrations();
       await Promise.all([loadKnowledge(), loadHistory()]);
