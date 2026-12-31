@@ -9,8 +9,18 @@ from app.services.offline_employee import (
 )
 
 
-@pytest.mark.parametrize("locale", ["pl", "de", "en", "tr", "uk", "ar"])
-def test_offline_complaint_template_exists_in_supported_languages(locale):
+@pytest.mark.parametrize(
+    ("locale", "disclaimer"),
+    [
+        ("pl", "nie oznacza uznania reklamacji"),
+        ("de", "weder die Anerkennung der Reklamation"),
+        ("en", "does not confirm acceptance of liability"),
+        ("tr", "anlamına gelmez"),
+        ("uk", "не означає визнання"),
+        ("ar", "لا تعني الإقرار"),
+    ],
+)
+def test_offline_complaint_template_exists_in_supported_languages(locale, disclaimer):
     plan = build_decision_plan(
         "Moja dostawa jest uszkodzona, chcę złożyć reklamację."
     )
@@ -27,7 +37,7 @@ def test_offline_complaint_template_exists_in_supported_languages(locale):
     assert draft.operator_note
     assert draft.missing_information
     assert draft.risk_flags
-    assert "rekompensaty" not in draft.suggested_reply.lower() or "przyznania rekompensaty" in draft.suggested_reply.lower()
+    assert disclaimer in draft.suggested_reply.lower()
 
 
 def test_offline_appointment_template_never_confirms_a_booking():
