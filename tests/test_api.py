@@ -2551,3 +2551,23 @@ def test_disabled_pi_identity_cannot_accept_invitation(monkeypatch):
         json={"token": created.json()["invitation_token"]},
     )
     assert response.status_code == 403
+
+
+def test_pi_uid_endpoint_rejects_non_pi_identity():
+    response = request("GET", "/api/pi/auth/me")
+    assert response.status_code == 403
+
+
+def test_pi_invitation_rejects_whitespace_uid_and_token():
+    invalid_uid = request(
+        "POST",
+        f"/api/companies/{TEST_COMPANY_ID}/pi-invitations",
+        json={"pi_uid": "pi uid with spaces", "role": "employee"},
+    )
+    invalid_token = request(
+        "POST",
+        "/api/pi/invitations/accept",
+        json={"token": "invalid token with spaces and enough length"},
+    )
+    assert invalid_uid.status_code == 422
+    assert invalid_token.status_code == 401
