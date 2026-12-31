@@ -29,14 +29,116 @@
   const recordOperatorDecision = $("#record-operator-decision");
   const operatorDecisionStatus = $("#operator-decision-status");
   const operatorReviewNote = $("#operator-review-note");
+  const teamNav = $("#team-nav");
+  const teamCompanySelect = $("#team-company-select");
+  const piInviteRole = $("#pi-invite-role");
+  const piInviteSubmit = $("#pi-invite-submit");
+  const piInviteToken = $("#pi-invite-token");
 
   function setStatus(message) {
     authStatus.textContent = message;
   }
 
+  function syncTeamAccess() {
+    const manageable = state.companies.filter((company) =>
+      company && ["owner", "admin"].includes(company.role)
+    );
+    teamNav.hidden = manageable.length === 0;
+    teamCompanySelect.replaceChildren();
+    if (!manageable.length) {
+      const empty = document.createElement("option");
+      empty.value = "";
+      empty.textContent = "No company management access";
+      teamCompanySelect.append(empty);
+      piInviteSubmit.disabled = true;
+      return false;
+    }
+    for (const company of manageable) {
+      const option = document.createElement("option");
+      option.value = company.id;
+      option.textContent = company.name + " · " + company.role;
+      teamCompanySelect.append(option);
+    }
+    const selected = manageable.find((company) => company.id === teamCompanySelect.value)
+      || manageable[0];
+    teamCompanySelect.value = selected.id;
+    const adminOption = piInviteRole.querySelector('option[value="admin"]');
+    adminOption.disabled = selected.role !== "owner";
+    if (adminOption.disabled && piInviteRole.value === "admin") {
+      piInviteRole.value = "employee";
+    }
+    piInviteSubmit.disabled = !state.sessionToken;
+    return true;
+  }
+
+  async function loadPiInvitations() {
+    const companyId = teamCompanySelect.value;
+    const list = $("#pi-invitation-list");
+    list.replaceChildren();
+    if (!companyId || !state.sessionToken) {
+      list.textContent = "Choose a company to load its invitations.";
+      return;
+    }
+    list.textContent = "Loading Pi invitations…";
+    try {
+      const token = await getVandalAccessToken();
+      const invitations = await vandalApi(
+        "/api/companies/" + encodeURIComponent(companyId) + "/pi-invitations",
+        token,
+      );
+      list.replaceChildren();
+      if (!Array.isArray(invitations) || invitations.length === 0) {
+        list.textContent = "No Pi invitations have been created for this company.";
+        return;
+      }
+      const actor = state.companies.find((company) => company.id === companyId);
+      for (const invitation of invitations) {
+        const card = document.createElement("article");
+        card.className = "card";
+        const heading = document.createElement("strong");
+        heading.textContent = invitation.pi_uid + " · " + invitation.role;
+        const details = document.createElement("p");
+        details.textContent = "Status: " + invitation.status
+          + " · Expires: " + invitation.expires_at;
+        card.append(heading, details);
+        if (invitation.status === "pending"
+          && (actor?.role === "owner" || invitation.role === "employee")) {
+          const revoke = document.createElement("button");
+          revoke.className = "button secondary";
+          revoke.type = "button";
+          revoke.textContent = "Revoke invitation";
+          revoke.addEventListener("click", async () => {
+            revoke.disabled = true;
+            try {
+              const currentToken = await getVandalAccessToken();
+              await vandalApi(
+                "/api/companies/" + encodeURIComponent(companyId)
+                  + "/pi-invitations/" + encodeURIComponent(invitation.invitation_id) + "/revoke",
+                currentToken,
+                { method: "POST" },
+              );
+              $("#team-status").textContent = "Pi invitation revoked. The token can no longer be used.";
+              await loadPiInvitations();
+            } catch (error) {
+              $("#team-status").textContent = error?.message || "The Pi invitation could not be revoked.";
+              revoke.disabled = false;
+            }
+          });
+          card.append(revoke);
+        }
+        list.append(card);
+      }
+    } catch (error) {
+      list.textContent = error?.message || "Pi invitations could not be loaded.";
+    }
+  }
+
   async function loadCompanies() {
     companySelect.disabled = true;
     liveDraftButton.disabled = true;
+    teamNav.hidden = true;
+    teamCompanySelect.replaceChildren();
+    piInviteSubmit.disabled = true;
     companySelect.replaceChildren();
     const placeholder = document.createElement("option");
     placeholder.value = "";
@@ -49,6 +151,8 @@
       state.companies = companies.filter((item) =>
         item && typeof item.id === "string" && typeof item.name === "string"
       );
+      const hasTeamAccess = syncTeamAccess();
+      if (hasTeamAccess) await loadPiInvitations();
       companySelect.replaceChildren();
       if (!state.companies.length) {
         const empty = document.createElement("option");
@@ -120,6 +224,11 @@
     state.companies = [];
     state.currentDecisionRunId = null;
     state.currentDecisionCompanyId = null;
+    teamNav.hidden = true;
+    teamCompanySelect.replaceChildren();
+    $("#my-pi-uid").textContent = "Your Pi UID is hidden until you request it.";
+    piInviteToken.value = "";
+    piInviteToken.hidden = true;
   }
 
   async function getVandalAccessToken() {
@@ -304,6 +413,82 @@
 
   companySelect.addEventListener("change", () => {
     liveDraftButton.disabled = !state.piLiveAiEnabled || !companySelect.value;
+    if (state.companies.some((company) => company.id === companySelect.value
+      && ["owner", "admin"].includes(company.role))) {
+      teamCompanySelect.value = companySelect.value;
+      syncTeamAccess();
+      void loadPiInvitations();
+    }
+  });
+
+  teamCompanySelect.addEventListener("change", () => {
+    syncTeamAccess();
+    void loadPiInvitations();
+  });
+
+  $("#show-pi-uid").addEventListener("click", async () => {
+    const button = $("#show-pi-uid");
+    button.disabled = true;
+    try {
+      const token = await getVandalAccessToken();
+      const identity = await vandalApi("/api/pi/auth/me", token);
+      if (!identity || typeof identity.pi_uid !== "string" || !identity.pi_uid) {
+        throw new Error("The verified Pi UID could not be retrieved.");
+      }
+      $("#my-pi-uid").textContent = "Your verified Pi UID: " + identity.pi_uid;
+    } catch (error) {
+      $("#my-pi-uid").textContent = error?.message || "Your Pi UID could not be loaded.";
+    } finally {
+      button.disabled = false;
+    }
+  });
+
+  $("#pi-invitation-form").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const companyId = teamCompanySelect.value;
+    const piUid = $("#pi-invite-uid").value.trim();
+    const role = piInviteRole.value;
+    const company = state.companies.find((item) => item.id === companyId);
+    if (!company || !["owner", "admin"].includes(company.role) || !piUid) {
+      $("#team-status").textContent = "Choose a company you can manage and enter the intended Pioneer Pi UID.";
+      return;
+    }
+    if (role === "admin" && company.role !== "owner") {
+      $("#team-status").textContent = "Only a company owner can invite an admin.";
+      return;
+    }
+    piInviteSubmit.disabled = true;
+    piInviteToken.hidden = true;
+    piInviteToken.value = "";
+    $("#team-status").textContent = "Creating a one-time Pi invitation…";
+    try {
+      const token = await getVandalAccessToken();
+      const invitation = await vandalApi(
+        "/api/companies/" + encodeURIComponent(companyId) + "/pi-invitations",
+        token,
+        {
+          method: "POST",
+          body: JSON.stringify({ pi_uid: piUid, role }),
+        },
+      );
+      if (!invitation || typeof invitation.invitation_token !== "string"
+        || typeof invitation.invitation_id !== "string") {
+        throw new Error("The Pi invitation response could not be verified.");
+      }
+      piInviteToken.value = invitation.invitation_token;
+      piInviteToken.hidden = false;
+      $("#team-status").textContent = "Invitation created. The token is shown once, bound to the exact Pi UID, and expires in 72 hours. Share it only with the intended Pioneer through a trusted channel.";
+      $("#pi-invite-uid").value = "";
+      await loadPiInvitations();
+    } catch (error) {
+      $("#team-status").textContent = error?.message || "The Pi invitation could not be created.";
+    } finally {
+      syncTeamAccess();
+    }
+  });
+
+  $("#refresh-pi-invitations").addEventListener("click", () => {
+    void loadPiInvitations();
   });
 
   liveDraftButton.addEventListener("click", async () => {
