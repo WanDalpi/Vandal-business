@@ -117,11 +117,11 @@
     if (!response.ok) {
       const safeDetail = typeof payload.detail === "string" ? payload.detail : "";
       const messages = {
-        401: "Your VANDAL sign-in expired. Sign in again.",
-        409: "A Pi identity is already linked or a link attempt is pending. Sign out and contact the operator if this looks incorrect.",
-        503: "The secure linking service is temporarily unavailable. Please retry later.",
+        401: "Your Pi session expired. Sign in with Pi again.",
+        409: "This request conflicts with the current account state. Sign out and sign in with the intended Pi account.",
+        503: "The Pi sign-in service is temporarily unavailable. Please retry later.",
       };
-      const error = new Error(messages[response.status] || safeDetail || "The secure request could not be completed.");
+      const error = new Error(messages[response.status] || safeDetail || "The request could not be completed securely.");
       error.status = response.status;
       throw error;
     }
@@ -137,7 +137,6 @@
       ? "Live AI is enabled by the operator. A request is made only when you press Generate live AI draft."
       : "Live AI generation is disabled until the operator explicitly enables PI_APP_LIVE_AI_ENABLED.";
     // The Pi workspace intentionally does not initialize Auth0 or offer another login method.
-    vandalLogin.hidden = true;
     logoutButton.hidden = true;
     piLogin.disabled = !state.piReady;
     setStatus("Sign in with your Pi account. Company access is granted separately by an authorized company owner.");
@@ -146,7 +145,7 @@
   async function initializePi() {
     if (!window.Pi || typeof window.Pi.init !== "function") {
       runtimeLabel.textContent = "OPEN IN PI BROWSER";
-      setStatus("Open this page in Pi Browser to use Pi authentication. VANDAL sign-in can be initialized separately.");
+      setStatus("Open this page in Pi Browser to sign in with Pi. No alternative login method is available.");
       return;
     }
     await window.Pi.init({ version: "2.0", sandbox: true });
@@ -189,7 +188,6 @@
       state.sessionToken = result.access_token;
       state.piUsername = typeof auth.user?.username === "string" ? auth.user.username : null;
       authStatus.textContent = "Pi sign-in successful. Checking company access…";
-      vandalLogin.hidden = true;
       logoutButton.hidden = false;
       showWorkspace({ username: state.piUsername });
       setStatus(result.workspace_access
@@ -432,8 +430,7 @@
       await initializeVandalAuth();
       if (!state.piReady) piLogin.disabled = true;
     } catch (_error) {
-      setStatus("VANDAL sign-in could not be initialized. Check the environment configuration and try again.");
-      vandalLogin.disabled = true;
+      setStatus("VANDAL workspace configuration could not be loaded. Please retry later.");
       piLogin.disabled = true;
     }
   }
