@@ -184,6 +184,57 @@ def test_keyword_tokenizer_normalizes_multilingual_text(text, expected):
 
     assert _keyword_terms(text) == expected
 
+
+
+def test_keyword_only_mode_forces_local_retrieval_even_with_api_key(monkeypatch):
+    from app.db.models import KnowledgeChunk, KnowledgeDocument
+
+    company_id = uuid.uuid4()
+    document = KnowledgeDocument(
+        id=uuid.uuid4(),
+        company_id=company_id,
+        created_by_user_id=uuid.uuid4(),
+        title="Cobalt bicycle workshop",
+        status="active",
+        current_version_number=1,
+    )
+    chunk = KnowledgeChunk(
+        company_id=company_id,
+        document_id=document.id,
+        version_number=1,
+        chunk_index=0,
+        content="Cobalt bicycle bearing repair is available.",
+        language="en",
+        embedding=None,
+    )
+
+    class FakeResult:
+        def all(self):
+            return [(chunk, document)]
+
+    class FakeSession:
+        def scalar(self, _statement):
+            return 1
+
+        def execute(self, _statement):
+            return FakeResult()
+
+    monkeypatch.setenv("OPENAI_API_KEY", "test-key")
+    monkeypatch.setenv("KNOWLEDGE_EMBEDDINGS_MODE", "keyword")
+
+    def unexpected_embedding(_texts):
+        raise AssertionError("Forced keyword mode must not call the embedding provider.")
+
+    monkeypatch.setattr("app.services.knowledge.embed_texts", unexpected_embedding)
+    hits = retrieve_knowledge(
+        FakeSession(),
+        company_id=company_id,
+        query="cobalt bicycle bearing repair",
+        limit=5,
+    )
+    assert len(hits) == 1
+    assert hits[0].retrieval_method == "keyword"
+
 def test_keyword_retrieval_uses_local_terms_without_openai(monkeypatch):
     from app.db.models import KnowledgeChunk, KnowledgeDocument
     monkeypatch.setenv("KNOWLEDGE_MINIMUM_SIMILARITY", "invalid-semantic-threshold")
