@@ -42,3 +42,20 @@ jobs:
 
       - name: Audit Auth0 bridge dependency graph
         run: pip-audit --strict -r requirements-auth0-bridge.txt
+
+  secret-scan:
+    name: Scan repository history for verified secrets
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out full history
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Scan commits with TruffleHog
+        uses: trufflesecurity/trufflehog@466da5b0bb161144f6afca9afe5d57975828c410 # v3.90.8
+        with:
+          version: "3.90.8"
+          extra_args: --only-verified
