@@ -6,6 +6,7 @@ import hashlib
 import secrets
 from datetime import datetime, timedelta, timezone
 from uuid import UUID, uuid4
+from typing import Literal
 
 from fastapi import Depends, FastAPI, HTTPException, Query, Request, status
 from fastapi.responses import FileResponse
@@ -48,6 +49,7 @@ from app.routers.agent import router as agent_router
 from app.routers.general_conversation import router as general_conversation_router
 from app.routers.profile import router as profile_router
 from app.services.conversation_history import conversation_retention_days
+from app.services.offline_employee import OfflineDraftLanguageError, build_offline_employee_draft
 from app.schemas.knowledge import KnowledgeSearchHit
 from app.schemas.decision import DecisionKnowledgeSource, DecisionMemoryFact, DecisionQualityReview
 from app.services.knowledge import (
@@ -133,6 +135,7 @@ class DraftReplyRequest(BaseModel):
 
 
 class DraftReplyResponse(BaseModel):
+    generation_mode: Literal["generative", "offline"] = "generative"
     understanding: str
     suggested_reply: str
     operator_note: str
@@ -230,8 +233,7 @@ def draft_reply(
         retention_days = conversation_retention_days()
     except ValueError:
         raise HTTPException(status_code=503, detail="Conversation retention policy is not configured safely.") from None
-    if not os.getenv("OPENAI_API_KEY"):
-        raise HTTPException(status_code=503, detail="AI provider is not configured.")
+    provider_configured = bool(os.getenv("OPENAI_API_KEY", "").strip())
 
     conversation_history: list[dict[str, str]] = []
     approved_conversation_summary = None
@@ -314,12 +316,32 @@ def draft_reply(
             }
             for fact in approved_memory_rows
         ]
-        knowledge_sources = retrieve_knowledge(
-            db,
-            company_id=company.id,
-            query=payload.customer_message,
-            limit=5,
-        )
+        knowledge_status = "empty"
+        try:
+            knowledge_sources = retrieve_knowledge(
+                db,
+                company_id=company.id,
+                query=payload.customer_message,
+                limit=5,
+            )
+            knowledge_status = "available" if knowledge_sources else "empty"
+        except KnowledgeProviderNotConfigured:
+            if provider_configured:
+                raise HTTPException(
+                    status_code=503,
+                    detail="Company knowledge search is not configured.",
+                ) from None
+            knowledge_sources = []
+            knowledge_status = "not_configured"
+        except KnowledgeProviderError:
+            if provider_configured:
+                raise HTTPException(
+                    status_code=502,
+                    detail="Company knowledge search is temporarily unavailable.",
+                ) from None
+            knowledge_sources = []
+            knowledge_status = "unavailable"
+
         decision_plan = build_decision_plan(payload.customer_message, company_context.model_dump())
         decision_plan.knowledge_sources = [
             DecisionKnowledgeSource(
@@ -331,7 +353,7 @@ def draft_reply(
             )
             for source in knowledge_sources
         ]
-        decision_plan.knowledge_status = "available" if knowledge_sources else "empty"
+        decision_plan.knowledge_status = knowledge_status
         decision_plan.approved_memory_facts = [
             DecisionMemoryFact(
                 fact_id=str(fact.id),
@@ -344,36 +366,39 @@ def draft_reply(
         decision_plan.quality_review = review_decision_plan(
             decision_plan, decision_plan.knowledge_sources
         )
-        # Release the DB transaction/connection before the external model call.
+        # Release the DB transaction/connection before model or offline-draft preparation.
         db.commit()
-    except KnowledgeProviderNotConfigured:
-        raise HTTPException(
-            status_code=503,
-            detail="Company knowledge search is not configured.",
-        ) from None
-    except KnowledgeProviderError:
-        raise HTTPException(
-            status_code=502,
-            detail="Company knowledge search is temporarily unavailable.",
-        ) from None
     except SQLAlchemyError:
         raise HTTPException(
             status_code=503,
-            detail="Company knowledge search is temporarily unavailable.",
+            detail="Company context could not be retrieved safely.",
         ) from None
 
+    generation_mode = "generative" if provider_configured else "offline"
     try:
-        draft = create_employee_draft(
-            customer_message=payload.customer_message,
-            customer_language=payload.customer_language,
-            reply_language=payload.reply_language,
-            operator_language=payload.operator_language,
-            company_context=company_context,
-            knowledge_context=[source.model_dump() for source in knowledge_sources],
-            conversation_history=conversation_history,
-            conversation_summary=approved_conversation_summary.summary_text if approved_conversation_summary else None,
-            approved_memory_facts=business_memory_facts,
-        )
+        if provider_configured:
+            draft = create_employee_draft(
+                customer_message=payload.customer_message,
+                customer_language=payload.customer_language,
+                reply_language=payload.reply_language,
+                operator_language=payload.operator_language,
+                company_context=company_context,
+                knowledge_context=[source.model_dump() for source in knowledge_sources],
+                conversation_history=conversation_history,
+                conversation_summary=approved_conversation_summary.summary_text if approved_conversation_summary else None,
+                approved_memory_facts=business_memory_facts,
+            )
+        else:
+            draft = build_offline_employee_draft(
+                decision_plan=decision_plan,
+                reply_language=payload.reply_language,
+                operator_language=payload.operator_language,
+            )
+    except OfflineDraftLanguageError:
+        raise HTTPException(
+            status_code=422,
+            detail="Offline reply templates support pl, de, en, tr, uk and ar.",
+        ) from None
     except MissingAPIKeyError:
         raise HTTPException(
             status_code=503,
@@ -433,6 +458,7 @@ def draft_reply(
                     "procedure_code": decision_plan.procedure_code,
                     "plan_quality_passed": decision_plan.quality_review.passed,
                     "answer_quality_passed": answer_quality_review.passed,
+                    "generation_mode": generation_mode,
                 },
             )
         )
@@ -496,6 +522,7 @@ def draft_reply(
                     "decision_run_id": str(decision_run.id),
                     "decision_quality_review": decision_plan.quality_review.model_dump(mode="json"),
                     "answer_quality_review": answer_quality_review.model_dump(mode="json"),
+                    "generation_mode": generation_mode,
                 },
             ),
         ])
@@ -528,6 +555,7 @@ def draft_reply(
 
     return DraftReplyResponse(
         **draft.model_dump(),
+        generation_mode=generation_mode,
         requires_human_approval=True,
         sent=False,
         knowledge_sources=knowledge_sources,
