@@ -53,3 +53,35 @@ class InvitationAcceptedResponse(BaseModel):
     company_id: UUID
     role: InviteRole
     active: bool
+
+
+class PiInvitationCreateRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    pi_uid: str = Field(min_length=1, max_length=255, pattern=r"^\\S+$")
+    role: InviteRole = "employee"
+
+
+class PiInvitationAcceptRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    token: str = Field(min_length=32, max_length=128, pattern=r"^\\S+$")
+
+
+class PiInvitationCreatedResponse(BaseModel):
+    invitation_id: UUID
+    pi_uid: str
+    role: InviteRole
+    invitation_token: str
+    expires_at: str
+
+
+class PiInvitationListItem(BaseModel):
+    invitation_id: UUID
+    pi_uid: str
+    role: InviteRole
+    created_at: str
+    expires_at: str
+    accepted_at: str | None
+    revoked_at: str | None
+    status: Literal["pending", "accepted", "revoked", "expired"]
