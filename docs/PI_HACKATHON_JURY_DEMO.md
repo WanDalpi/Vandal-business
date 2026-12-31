@@ -12,17 +12,18 @@ Say:
 
 > VANDAL is designed as a multilingual AI business employee, not just a chat window. It brings customer communication, company knowledge and business workflows into one controlled workspace. This prototype provides a Pi-only identity entry point while preserving VANDAL's own account and tenant security boundaries.
 
-Show the welcome screen with **Sign in with Pi** as the only login method.
+Show the public workspace preview in an ordinary browser first. Explain that visitors can explore the public interface through PiNet without signing in; protected company actions require Pi Browser and **Sign in with Pi**.
 
 ### 0:25–1:15 — Pi identity and access boundary
 
 Only if the owner has configured the isolated RSA session keys and completed the Pi Browser Sandbox test:
 
-1. Sign in with a synthetic Pi Sandbox identity.
-2. Show that the server exchanges the Pi SDK access token through the fixed Pi Platform `/v2/me` endpoint.
-3. Show the authenticated preview and explain that the backend resolves a stable VANDAL user from the verified Pi UID.
-4. Show that no company membership, role or workspace is granted by Pi sign-in alone.
-5. Sign out and explain that the short-lived VANDAL token is revoked and held only in browser memory.
+1. Open the public preview through PiNet in a standard browser, then open the same app in Pi Browser.
+2. Sign in with a synthetic Pi Sandbox identity.
+3. Show that the server exchanges the Pi SDK access token through the fixed Pi Platform `/v2/me` endpoint.
+4. Show the authenticated preview and explain that the backend resolves a stable VANDAL user from the verified Pi UID.
+5. Show that no company membership, role or workspace is granted by Pi sign-in alone.
+6. Sign out and explain that the short-lived VANDAL token is revoked and held only in browser memory.
 
 Say:
 
@@ -65,7 +66,8 @@ Say:
 
 - Pi access tokens are verified server-side against the fixed Pi Platform identity endpoint.
 - Pi UID is derived from the verified provider response, not trusted from browser input.
-- The Pi workspace offers no Auth0 or email login; Pi Authentication is the only Pioneer-facing sign-in method.
+- The Pi workspace offers no Auth0 or email login; Pi Authentication is the only Pioneer-facing sign-in method for protected actions.
+- A public preview is available without Pi authentication so PiNet visitors can inspect the app before opening Pi Browser for protected interactions.
 - First Pi sign-in resolves a stable VANDAL user identity but creates no company membership, role or workspace access.
 - First-party VANDAL sessions use a dedicated RS256 key pair, exact issuer/audience, key ID, token-use claim, 10-minute expiry and unique JTI.
 - The verifier checks the configured public key and shared token-revocation store; failures fail closed.
@@ -87,7 +89,7 @@ Say:
 - [ ] Confirm the exact branch and commit being demonstrated.
 - [ ] Confirm latest CI run for that commit is green.
 - [ ] Configure the isolated RSA session keys without committing or sharing them.
-- [ ] Verify Pi-only authentication and PiNet integration before recording the final submission demo.
+- [ ] Verify Pi-only authentication and complete the PiNet Developer Portal subdomain registration after the app is listed in the Ecosystem App.
 - [ ] Complete the live flow in Pi Browser/Sandbox using synthetic accounts only.
 - [ ] Confirm first login creates no company membership or role and repeat login resolves the same VANDAL user.
 - [ ] Run the local demo and show the explicit simulation label.
