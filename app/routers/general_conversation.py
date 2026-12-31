@@ -21,6 +21,7 @@ from app.db.session import get_db
 from app.security.authorization import get_current_user, require_company_permission
 from app.schemas.decision import TaskType
 from app.services.decision_engine import build_decision_plan
+from app.services.ai_mode import AIProviderModeError, generative_provider_enabled
 
 
 logger = logging.getLogger(__name__)
@@ -244,12 +245,20 @@ def general_conversation(
         permission="conversation:write",
     )
 
-    api_key = os.getenv("OPENAI_API_KEY", "").strip()
-    if not api_key:
+    try:
+        provider_configured = generative_provider_enabled()
+    except AIProviderModeError:
+        raise HTTPException(
+            status_code=503,
+            detail="VANDAL_AI_MODE must be either 'offline' or 'auto'.",
+        ) from None
+    if not provider_configured:
         return GeneralConversationResponse(
             answer=_offline_general_reply(payload.message),
             mode="offline",
         )
+
+    api_key = os.getenv("OPENAI_API_KEY", "").strip()
 
     try:
         answer = generate_general_reply(
