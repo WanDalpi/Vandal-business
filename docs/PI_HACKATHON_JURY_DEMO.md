@@ -12,7 +12,7 @@ Say:
 
 > VANDAL is designed as a multilingual AI business employee, not just a chat window. It brings customer communication, company knowledge and business workflows into one controlled workspace. This prototype provides a Pi-only identity entry point while preserving VANDAL's own account and tenant security boundaries.
 
-Show the public workspace preview in an ordinary browser first. Explain that visitors can explore the public interface through PiNet without signing in; protected company actions require Pi Browser and **Sign in with Pi**.
+Show the public workspace preview in an ordinary browser first. Explain that visitors can explore the public interface through PiNet without signing in; protected company actions require **Sign in with Pi**; the standard-browser OAuth callback is available when the owner has configured it, and Pi Browser Sandbox remains the manual test path.
 
 ### 0:25–1:15 — Pi identity and access boundary
 
@@ -21,7 +21,7 @@ Only if the owner has configured the isolated RSA session keys and completed the
 1. Open the public preview through PiNet in a standard browser.
 2. If the verified Pi Sign-in client ID and redirect URI are configured, select **Sign in with Pi** and show the redirect/callback flow; otherwise demonstrate the Pi Browser Sandbox SDK path.
 3. Sign in with a synthetic Pi Sandbox identity.
-4. Show that the server exchanges the Pi SDK access token through the fixed Pi Platform `/v2/me` endpoint.
+4. Show that the server verifies the Pi Sign-in or Pi SDK access token through the fixed Pi Platform `/v2/me` endpoint.
 5. Show the authenticated preview and explain that the backend resolves a stable VANDAL user from the verified Pi UID.
 6. Show that no company membership, role or workspace is granted by Pi sign-in alone.
 7. Reveal the Pioneer’s own verified Pi UID, then show the owner-only **Team & access** panel and one-time UID-bound invitation. Accept it with the intended Pi account and explain that a different Pi UID cannot claim it.
@@ -31,7 +31,7 @@ Say:
 
 > Pi proves control of a Pi identity. VANDAL maps that verified identity to a minimal user account and keeps company access separate. An owner or admin must provision membership and role; authentication alone never grants access to company data.
 
-If the keys or Pi Sandbox are not configured, show the UI/code path only and explicitly say that live Pi authentication has not yet been verified. Do not simulate a successful live Pi login.
+If the keys, Pi Sign-in client ID/redirect URI or Pi Sandbox are not configured, show the UI/code path only and explicitly say that the corresponding live authentication path has not yet been verified. Do not simulate a successful live Pi login.
 
 ### 1:15–2:10 — Multilingual AI employee concept
 
