@@ -4,12 +4,9 @@
   const $ = (selector) => document.querySelector(selector);
   const state = {
     config: null,
-    auth: null,
+    sessionToken: null,
     piReady: false,
-    linkIntent: null,
-    // Kept only in memory for the explicit confirmation step; cleared on every exit.
-    pendingPiAccessToken: null,
-    verifiedPiUser: null,
+    piUsername: null,
     piLiveAiEnabled: false,
     companies: [],
     currentDecisionRunId: null,
@@ -18,14 +15,10 @@
 
   const welcome = $("#welcome");
   const workspace = $("#workspace");
-  const vandalLogin = $("#vandal-login");
   const piLogin = $("#pi-login");
-  const confirmLink = $("#confirm-link");
-  const cancelLink = $("#cancel-link");
   const logoutButton = $("#logout-button");
   const authStatus = $("#auth-status");
   const runtimeLabel = $("#runtime-label");
-  const confirmation = $("#link-confirmation");
   const companySelect = $("#company-select");
   const liveDraftButton = $("#live-draft-submit");
   const liveDraftStatus = $("#live-draft-status");
@@ -84,33 +77,28 @@
 
   function showWorkspace(user) {
     $("#pi-username").textContent = user?.username ? `@${user.username}` : "Pi Pioneer";
-    $("#pi-state").textContent = "Identity linked";
+    $("#pi-state").textContent = "Pi authenticated";
     $("#verification-banner").textContent =
-      "Pi identity linked to your authenticated VANDAL account. Workspace access is not provisioned by Pi linking; no company data has been accessed.";
+      "Signed in with a server-verified Pi identity. Company membership and roles are provisioned separately; this sign-in does not grant workspace access.";
     welcome.hidden = true;
     workspace.hidden = false;
     openPanel("overview");
     void loadCompanies();
   }
 
-  function clearPendingLink() {
-    state.pendingPiAccessToken = null;
-    state.linkIntent = null;
-    state.verifiedPiUser = null;
-    confirmation.hidden = true;
-    confirmLink.disabled = false;
+  function clearSession() {
+    state.sessionToken = null;
+    state.piUsername = null;
+    state.companies = [];
+    state.currentDecisionRunId = null;
+    state.currentDecisionCompanyId = null;
   }
 
   async function getVandalAccessToken() {
-    if (!state.auth || !(await state.auth.isAuthenticated())) {
-      throw new Error("Sign in to your VANDAL account first.");
+    if (!state.sessionToken) {
+      throw new Error("Sign in with Pi to continue.");
     }
-    return state.auth.getTokenSilently({
-      authorizationParams: {
-        audience: state.config.audience,
-        scope: "openid profile email",
-      },
-    });
+    return state.sessionToken;
   }
 
   async function vandalApi(path, token, options = {}) {
@@ -142,58 +130,17 @@
 
   async function initializeVandalAuth() {
     const response = await fetch("/api/public-config", { cache: "no-store" });
-    if (!response.ok) throw new Error("VANDAL sign-in configuration is unavailable.");
+    if (!response.ok) throw new Error("VANDAL configuration is unavailable.");
     state.config = await response.json();
     state.piLiveAiEnabled = state.config.pi_live_ai_enabled === true;
     liveDraftStatus.textContent = state.piLiveAiEnabled
       ? "Live AI is enabled by the operator. A request is made only when you press Generate live AI draft."
       : "Live AI generation is disabled until the operator explicitly enables PI_APP_LIVE_AI_ENABLED.";
-    if (!state.config.auth_configured) {
-      throw new Error("VANDAL OIDC is not configured on this environment yet.");
-    }
-    if (!window.auth0 || typeof window.auth0.createAuth0Client !== "function") {
-      throw new Error("The secure VANDAL sign-in library could not be loaded.");
-    }
-    state.auth = await window.auth0.createAuth0Client({
-      domain: state.config.domain,
-      clientId: state.config.client_id,
-      cacheLocation: "memory",
-      useRefreshTokens: false,
-      authorizationParams: {
-        redirect_uri: `${window.location.origin}/pi-app/`,
-        audience: state.config.audience,
-        scope: "openid profile email",
-      },
-    });
-    const params = new URLSearchParams(window.location.search);
-    if (params.has("code") && params.has("state")) {
-      await state.auth.handleRedirectCallback();
-      window.history.replaceState({}, document.title, "/pi-app/");
-    }
-    vandalLogin.disabled = false;
-    if (await state.auth.isAuthenticated()) {
-      vandalLogin.hidden = true;
-      logoutButton.hidden = false;
-      piLogin.disabled = true;
-      try {
-        const token = await getVandalAccessToken();
-        const linkStatus = await vandalApi("/api/pi/auth/link-status", token);
-        if (linkStatus?.linked === true) {
-          showWorkspace(null);
-          setStatus("Your Pi identity is already linked to this VANDAL account.");
-        } else {
-          piLogin.disabled = !state.piReady;
-          setStatus("VANDAL account authenticated. Continue by verifying your Pi identity.");
-        }
-      } catch (error) {
-        setStatus(error?.message || "Your Pi link status could not be checked. Linking is disabled until this is resolved.");
-      }
-    } else {
-      vandalLogin.hidden = false;
-      logoutButton.hidden = true;
-      piLogin.disabled = true;
-      setStatus("First sign in with your existing VANDAL account. Pi identity alone cannot create a VANDAL session.");
-    }
+    // The Pi workspace intentionally does not initialize Auth0 or offer another login method.
+    vandalLogin.hidden = true;
+    logoutButton.hidden = true;
+    piLogin.disabled = !state.piReady;
+    setStatus("Sign in with your Pi account. Company access is granted separately by an authorized company owner.");
   }
 
   async function initializePi() {
@@ -205,7 +152,7 @@
     await window.Pi.init({ version: "2.0", sandbox: true });
     state.piReady = true;
     runtimeLabel.textContent = "PI SANDBOX";
-    if (state.auth && (await state.auth.isAuthenticated())) piLogin.disabled = false;
+    piLogin.disabled = false;
   }
 
   function onIncompletePaymentFound() {
@@ -213,118 +160,52 @@
     setStatus("An incomplete Pi payment was detected. Payment recovery is not enabled in this prototype.");
   }
 
-  vandalLogin.addEventListener("click", async () => {
-    if (!state.auth) return;
-    vandalLogin.disabled = true;
-    try {
-      await state.auth.loginWithRedirect();
-    } catch (_error) {
-      setStatus("VANDAL sign-in could not be started. Please retry.");
-      vandalLogin.disabled = false;
-    }
-  });
-
   piLogin.addEventListener("click", async () => {
-    if (!state.auth || !state.piReady || !window.Pi) return;
+    if (!state.piReady || !window.Pi) return;
     piLogin.disabled = true;
-    clearPendingLink();
     try {
       setStatus("Waiting for Pi Browser authentication…");
       const auth = await window.Pi.authenticate(["username"], onIncompletePaymentFound);
       if (!auth || typeof auth.accessToken !== "string" || !auth.accessToken) {
         throw new Error("Pi did not return an access token.");
       }
-
-      setStatus("Verifying your Pi identity with the VANDAL server…");
-      const verifyResponse = await fetch("/api/pi/auth/verify", {
+      setStatus("Verifying Pi identity and creating a secure VANDAL session…");
+      const response = await fetch("/api/pi/auth/session", {
         method: "POST",
         headers: { "Content-Type": "application/json", "Accept": "application/json" },
         cache: "no-store",
         credentials: "same-origin",
         body: JSON.stringify({ accessToken: auth.accessToken }),
       });
-      const verified = await verifyResponse.json().catch(() => ({}));
-      if (!verifyResponse.ok || verified?.verified !== true || typeof verified.uid !== "string" || !verified.uid) {
-        throw new Error("The VANDAL server could not verify this Pi identity. Please retry.");
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok || typeof result.access_token !== "string" || result.token_type !== "Bearer") {
+        const messages = {
+          401: "Pi authentication was rejected. Please try again.",
+          503: "Pi sign-in is temporarily unavailable or has not been configured by the operator.",
+        };
+        throw new Error(messages[response.status] || "VANDAL could not create a secure Pi session.");
       }
-
-      state.pendingPiAccessToken = auth.accessToken;
-      state.verifiedPiUser = verified;
-      $("#confirmed-pi-username").textContent = verified.username ? `@${verified.username}` : "Verified Pi account";
-      confirmation.hidden = false;
-      setStatus("Review the verified Pi account below. Nothing is linked until you explicitly confirm.");
+      // Never retain the Pi provider access token; only the short-lived VANDAL token stays in memory.
+      state.sessionToken = result.access_token;
+      state.piUsername = typeof auth.user?.username === "string" ? auth.user.username : null;
+      authStatus.textContent = "Pi sign-in successful. Checking company access…";
+      vandalLogin.hidden = true;
+      logoutButton.hidden = false;
+      showWorkspace({ username: state.piUsername });
+      setStatus(result.workspace_access
+        ? "Signed in with Pi. Your authorized company workspace is ready."
+        : "Signed in with Pi. No company membership is assigned yet; ask a company owner to invite this account.");
     } catch (error) {
-      clearPendingLink();
+      clearSession();
       setStatus(error?.message || "Pi authentication was cancelled or failed.");
     } finally {
       piLogin.disabled = !state.piReady;
     }
   });
 
-  confirmLink.addEventListener("click", async () => {
-    if (!state.pendingPiAccessToken || !state.auth) return;
-    confirmLink.disabled = true;
-    try {
-      setStatus("Preparing a short-lived link request…");
-      const vandalToken = await getVandalAccessToken();
-      const intent = await vandalApi("/api/pi/auth/link-intent", vandalToken, { method: "POST" });
-      state.linkIntent = intent.intent;
-      setStatus("Saving the confirmed account link…");
-      const result = await vandalApi("/api/pi/auth/link", vandalToken, {
-        method: "POST",
-        body: JSON.stringify({
-          intent: state.linkIntent,
-          accessToken: state.pendingPiAccessToken,
-          confirm: true,
-        }),
-      });
-      if (result?.linked !== true || result?.workspace_access !== false) {
-        throw new Error("The server returned an unexpected account-linking result.");
-      }
-      const user = state.verifiedPiUser;
-      clearPendingLink();
-      showWorkspace(user);
-      setStatus("Pi identity linked. Continue using your authenticated VANDAL account.");
-    } catch (error) {
-      // A successful commit may have reached the server even if its response was
-      // lost. Reconcile with the authenticated account before asking the user to retry.
-      if (error?.status === 409 && state.auth) {
-        try {
-          const statusToken = await getVandalAccessToken();
-          const linkStatus = await vandalApi("/api/pi/auth/link-status", statusToken);
-          if (linkStatus?.linked === true) {
-            const user = state.verifiedPiUser;
-            clearPendingLink();
-            showWorkspace(user);
-            setStatus("Pi identity linked. The server confirmed the saved link; continue using your authenticated VANDAL account.");
-            return;
-          }
-        } catch (_statusError) {
-          // Fall through to the safe generic error state if reconciliation is unavailable.
-        }
-      }
-      // If the intent was created but the API is temporarily unavailable, keep
-      // the short-lived intent and token in memory so the user can safely retry.
-      if (state.linkIntent && (!error?.status || error.status >= 500)) {
-        confirmLink.disabled = false;
-        setStatus("The link service is temporarily unavailable. Your confirmation is still pending in memory; retry now or cancel.");
-      } else {
-        clearPendingLink();
-        setStatus(error?.message || "The Pi identity could not be linked.");
-      }
-    }
-  });
-
-  cancelLink.addEventListener("click", () => {
-    clearPendingLink();
-    setStatus("Account linking cancelled. No Pi identity was linked.");
-    piLogin.disabled = !state.piReady;
-  });
-
   logoutButton.addEventListener("click", async () => {
-    if (!state.auth) return;
+    if (!state.sessionToken) return;
     logoutButton.disabled = true;
-    clearPendingLink();
     try {
       const token = await getVandalAccessToken();
       await vandalApi("/api/auth/logout", token, { method: "POST" });
@@ -333,7 +214,13 @@
       logoutButton.disabled = false;
       return;
     }
-    await state.auth.logout({ logoutParams: { returnTo: `${window.location.origin}/pi-app/` } });
+    clearSession();
+    workspace.hidden = true;
+    welcome.hidden = false;
+    logoutButton.hidden = true;
+    logoutButton.disabled = false;
+    piLogin.disabled = !state.piReady;
+    setStatus("Signed out. Your VANDAL session was revoked.");
   });
 
   companySelect.addEventListener("change", () => {
@@ -341,7 +228,7 @@
   });
 
   liveDraftButton.addEventListener("click", async () => {
-    if (!state.piLiveAiEnabled || !companySelect.value || !state.auth) return;
+    if (!state.piLiveAiEnabled || !companySelect.value || !state.sessionToken) return;
     const message = $("#customer-message").value.trim();
     if (!message) {
       liveDraftStatus.textContent = "Enter a customer message before generating a draft.";
@@ -428,7 +315,7 @@
   });
 
   recordOperatorDecision.addEventListener("click", async () => {
-    if (!state.currentDecisionRunId || !state.currentDecisionCompanyId || !state.auth) {
+    if (!state.currentDecisionRunId || !state.currentDecisionCompanyId || !state.sessionToken) {
       operatorDecisionStatus.textContent = "No live decision run is available to review.";
       return;
     }
@@ -533,13 +420,13 @@
   });
 
   async function initialize() {
-    // Pi SDK failure must not block the independent VANDAL OIDC sign-in.
+    // Pi authentication is the only sign-in method in the Pioneer-facing app.
     try {
       await initializePi();
     } catch (_error) {
       state.piReady = false;
       runtimeLabel.textContent = "PI SDK UNAVAILABLE";
-      setStatus("Pi authentication is unavailable in this browser. You can still sign in to VANDAL.");
+      setStatus("Open this page in Pi Browser to sign in. No alternative login method is available in this app.");
     }
     try {
       await initializeVandalAuth();
