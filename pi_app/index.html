@@ -65,6 +65,15 @@
               <button class="button secondary" id="show-pi-uid" type="button">Show my Pi UID</button>
               <p id="my-pi-uid" class="status-note" role="status">Sign in with Pi to reveal your verified UID.</p>
             </article>
+            <article class="card">
+              <h3>Accept a company invitation</h3>
+              <p>Enter the one-time token shared by a company owner or admin. It works only for the Pi UID the invitation was issued to.</p>
+              <form id="pi-accept-form">
+                <label for="pi-accept-token">Invitation token<input id="pi-accept-token" type="text" minlength="32" maxlength="128" pattern="[A-Za-z0-9_-]{32,128}" autocomplete="off" required placeholder="One-time invitation token"></label>
+                <button class="button primary" id="pi-accept-submit" type="submit" disabled>Accept invitation</button>
+              </form>
+              <p id="pi-accept-status" class="status-note" role="status">Sign in with Pi to accept a company invitation.</p>
+            </article>
           </section>
           <section class="panel-view" data-view="assistant">
             <div class="page-head"><div><div class="eyebrow">AI WORKSPACE</div><h2>Ask VANDAL</h2><p>Prepare a customer reply in the language you choose.</p></div><span class="pill">HUMAN REVIEW</span></div>
