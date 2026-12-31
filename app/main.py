@@ -1189,6 +1189,9 @@ def accept_pi_company_invitation(
             is_active=True,
         )
         db.add(membership)
+        # Ensure the membership exists in this transaction before the audit
+        # insert's RLS policy checks the actor's company membership.
+        db.flush()
         invitation.accepted_at = now
         invitation.accepted_by_user_id = current_user.id
         db.add(
