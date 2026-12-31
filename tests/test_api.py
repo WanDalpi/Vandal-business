@@ -2263,7 +2263,7 @@ def test_decision_plan_endpoint_runs_without_openai_api_key(monkeypatch):
 
     monkeypatch.delenv("OPENAI_API_KEY", raising=False)
 
-    def embeddings_unavailable(**_kwargs):
+    def embeddings_unavailable(*_args, **_kwargs):
         raise KnowledgeProviderNotConfigured
 
     monkeypatch.setattr("app.routers.decision.retrieve_knowledge", embeddings_unavailable)
