@@ -7,7 +7,9 @@ from sqlalchemy import create_engine, func, select, text, update, delete
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 
-from app.db.models import IntegrationConnection, IntegrationCredential, IntegrationOAuthTransaction, AuditEvent, BusinessMemoryFact, Company, ConversationMessage, ConversationSummary, ConversationThread, DecisionRun, Invitation, KnowledgeChunk, KnowledgeDocument, KnowledgeDocumentFile, KnowledgeDocumentVersion, Membership, OperatorAuditEvent, User
+from app.security.pi_session import PI_SESSION_ISSUER
+
+from app.db.models import IntegrationConnection, IntegrationCredential, IntegrationOAuthTransaction, AuditEvent, BusinessMemoryFact, Company, ConversationMessage, ConversationSummary, ConversationThread, DecisionRun, Invitation, PiInvitation, KnowledgeChunk, KnowledgeDocument, KnowledgeDocumentFile, KnowledgeDocumentVersion, Membership, OperatorAuditEvent, User
 
 
 ADMIN_URL = os.getenv("PG_ADMIN_URL", "").strip()
@@ -29,6 +31,13 @@ def tenant_records():
     user_b_id = uuid.uuid4()
     coworker_id = uuid.uuid4()
     admin_id = uuid.uuid4()
+    pi_user_a_id = uuid.uuid4()
+    pi_user_b_id = uuid.uuid4()
+    pi_uid_a = f"pi-user-a-{uuid.uuid4()}"
+    pi_uid_b = f"pi-user-b-{uuid.uuid4()}"
+    pi_invitation_a_id = uuid.uuid4()
+    pi_invitation_b_id = uuid.uuid4()
+    pi_invitation_admin_id = uuid.uuid4()
     audit_a_id = uuid.uuid4()
     audit_b_id = uuid.uuid4()
     invitation_a_id = uuid.uuid4()
@@ -58,7 +67,9 @@ def tenant_records():
         user_b = User(id=user_b_id, issuer="https://issuer.test/", subject=f"user-b-{user_b_id}")
         coworker = User(id=coworker_id, issuer="https://issuer.test/", subject=f"coworker-{coworker_id}")
         admin = User(id=admin_id, issuer="https://issuer.test/", subject=f"admin-{admin_id}", email="admin@example.test")
-        db.add_all([company_a, company_b, user_a, user_b, coworker, admin])
+        pi_user_a = User(id=pi_user_a_id, issuer=PI_SESSION_ISSUER, subject=pi_uid_a, status="active")
+        pi_user_b = User(id=pi_user_b_id, issuer=PI_SESSION_ISSUER, subject=pi_uid_b, status="active")
+        db.add_all([company_a, company_b, user_a, user_b, coworker, admin, pi_user_a, pi_user_b])
         db.flush()
         db.add_all([
             Membership(user_id=user_a_id, company_id=company_a_id, role="owner", is_active=True),
@@ -89,6 +100,21 @@ def tenant_records():
                 id=invitation_admin_id, company_id=company_a_id, invited_by_user_id=user_a_id,
                 invited_email="privileged-invite@example.test", role="admin",
                 token_hash="c" * 64, expires_at=datetime.now(timezone.utc) + timedelta(days=2),
+            ),
+            PiInvitation(
+                id=pi_invitation_a_id, company_id=company_a_id, invited_by_user_id=user_a_id,
+                pi_uid=pi_uid_a, role="employee", token_hash="d" * 64,
+                expires_at=datetime.now(timezone.utc) + timedelta(days=2),
+            ),
+            PiInvitation(
+                id=pi_invitation_b_id, company_id=company_b_id, invited_by_user_id=user_b_id,
+                pi_uid=pi_uid_b, role="employee", token_hash="e" * 64,
+                expires_at=datetime.now(timezone.utc) + timedelta(days=2),
+            ),
+            PiInvitation(
+                id=pi_invitation_admin_id, company_id=company_a_id, invited_by_user_id=user_a_id,
+                pi_uid=f"pi-admin-{uuid.uuid4()}", role="admin", token_hash="f" * 64,
+                expires_at=datetime.now(timezone.utc) + timedelta(days=2),
             ),
         ])
         db.add_all([
@@ -136,6 +162,13 @@ def tenant_records():
         "user_b": user_b_id,
         "coworker": coworker_id,
         "admin": admin_id,
+        "pi_user_a": pi_user_a_id,
+        "pi_user_b": pi_user_b_id,
+        "pi_uid_a": pi_uid_a,
+        "pi_uid_b": pi_uid_b,
+        "pi_invitation_a": pi_invitation_a_id,
+        "pi_invitation_b": pi_invitation_b_id,
+        "pi_invitation_admin": pi_invitation_admin_id,
         "audit_a": audit_a_id,
         "audit_b": audit_b_id,
         "invitation_a": invitation_a_id,
@@ -153,6 +186,7 @@ def tenant_records():
         db.execute(KnowledgeDocumentFile.__table__.delete().where(KnowledgeDocumentFile.company_id.in_([company_a_id, company_b_id])))
         db.execute(KnowledgeDocumentVersion.__table__.delete().where(KnowledgeDocumentVersion.company_id.in_([company_a_id, company_b_id])))
         db.execute(KnowledgeDocument.__table__.delete().where(KnowledgeDocument.company_id.in_([company_a_id, company_b_id])))
+        db.execute(PiInvitation.__table__.delete().where(PiInvitation.company_id.in_([company_a_id, company_b_id])))
         db.execute(Invitation.__table__.delete().where(Invitation.company_id.in_([company_a_id, company_b_id])))
         db.execute(AuditEvent.__table__.delete().where(AuditEvent.company_id.in_([company_a_id, company_b_id])))
         db.execute(
@@ -160,7 +194,7 @@ def tenant_records():
                 Membership.company_id.in_([company_a_id, company_b_id])
             )
         )
-        db.execute(User.__table__.delete().where(User.id.in_([user_a_id, user_b_id, coworker_id, admin_id])))
+        db.execute(User.__table__.delete().where(User.id.in_([user_a_id, user_b_id, coworker_id, admin_id, pi_user_a_id, pi_user_b_id])))
         db.execute(Company.__table__.delete().where(Company.id.in_([company_a_id, company_b_id])))
         db.commit()
     admin_engine.dispose()
@@ -2029,3 +2063,127 @@ def test_vandal_connect_credentials_and_oauth_transactions_are_rls_protected(ten
             db.commit()
         admin_engine.dispose()
         app_engine.dispose()
+
+
+def test_pi_invitation_rows_are_visible_only_to_managers_or_the_exact_pi_identity(tenant_records):
+    engine = create_engine(APP_URL)
+    with Session(engine) as db:
+        _set_context(db, user_id=tenant_records["coworker"], company_id=tenant_records["company_a"])
+        assert db.scalars(select(PiInvitation)).all() == []
+        db.rollback()
+
+    with Session(engine) as db:
+        _set_context(db, user_id=tenant_records["user_a"], company_id=tenant_records["company_a"])
+        visible = {item.id for item in db.scalars(select(PiInvitation)).all()}
+        assert visible == {
+            tenant_records["pi_invitation_a"],
+            tenant_records["pi_invitation_admin"],
+        }
+        db.rollback()
+
+    with Session(engine) as db:
+        _set_context(db, user_id=tenant_records["pi_user_a"])
+        db.execute(select(func.set_config("app.oidc_issuer", PI_SESSION_ISSUER, True)))
+        db.execute(select(func.set_config("app.oidc_subject", tenant_records["pi_uid_a"], True)))
+        visible = {item.id for item in db.scalars(select(PiInvitation)).all()}
+        assert visible == {tenant_records["pi_invitation_a"]}
+        db.rollback()
+    engine.dispose()
+
+
+def test_pi_invitation_insert_requires_owner_or_admin_and_selected_company(tenant_records):
+    engine = create_engine(APP_URL)
+    with Session(engine) as db:
+        _set_context(db, user_id=tenant_records["coworker"], company_id=tenant_records["company_a"])
+        db.add(PiInvitation(
+            company_id=tenant_records["company_a"],
+            invited_by_user_id=tenant_records["coworker"],
+            pi_uid="employee-must-not-invite",
+            role="employee",
+            token_hash="1" * 64,
+            expires_at=datetime.now(timezone.utc) + timedelta(days=2),
+        ))
+        with pytest.raises(DBAPIError):
+            db.flush()
+        db.rollback()
+
+    with Session(engine) as db:
+        _set_context(db, user_id=tenant_records["admin"], company_id=tenant_records["company_a"])
+        db.add(PiInvitation(
+            company_id=tenant_records["company_a"],
+            invited_by_user_id=tenant_records["admin"],
+            pi_uid="admin-can-invite-employee",
+            role="employee",
+            token_hash="2" * 64,
+            expires_at=datetime.now(timezone.utc) + timedelta(days=2),
+        ))
+        db.commit()
+
+    with Session(engine) as db:
+        _set_context(db, user_id=tenant_records["admin"], company_id=tenant_records["company_a"])
+        db.add(PiInvitation(
+            company_id=tenant_records["company_a"],
+            invited_by_user_id=tenant_records["admin"],
+            pi_uid="admin-cannot-invite-admin",
+            role="admin",
+            token_hash="3" * 64,
+            expires_at=datetime.now(timezone.utc) + timedelta(days=2),
+        ))
+        with pytest.raises(DBAPIError):
+            db.flush()
+        db.rollback()
+    engine.dispose()
+
+
+def test_pi_invitation_acceptance_update_requires_exact_pi_identity_and_is_terminal(tenant_records):
+    engine = create_engine(APP_URL)
+    with Session(engine) as db:
+        _set_context(db, user_id=tenant_records["pi_user_b"], company_id=tenant_records["company_a"])
+        db.execute(select(func.set_config("app.oidc_issuer", PI_SESSION_ISSUER, True)))
+        db.execute(select(func.set_config("app.oidc_subject", tenant_records["pi_uid_b"], True)))
+        wrong_identity = db.execute(
+            update(PiInvitation)
+            .where(PiInvitation.id == tenant_records["pi_invitation_a"])
+            .values(accepted_at=datetime.now(timezone.utc), accepted_by_user_id=tenant_records["pi_user_b"])
+        )
+        assert wrong_identity.rowcount == 0
+        db.rollback()
+
+    with Session(engine) as db:
+        _set_context(db, user_id=tenant_records["pi_user_a"], company_id=tenant_records["company_a"])
+        db.execute(select(func.set_config("app.oidc_issuer", PI_SESSION_ISSUER, True)))
+        db.execute(select(func.set_config("app.oidc_subject", tenant_records["pi_uid_a"], True)))
+        accepted = db.execute(
+            update(PiInvitation)
+            .where(PiInvitation.id == tenant_records["pi_invitation_a"])
+            .values(accepted_at=datetime.now(timezone.utc), accepted_by_user_id=tenant_records["pi_user_a"])
+        )
+        assert accepted.rowcount == 1
+        db.commit()
+
+    with Session(engine) as db:
+        _set_context(db, user_id=tenant_records["pi_user_a"], company_id=tenant_records["company_a"])
+        db.execute(select(func.set_config("app.oidc_issuer", PI_SESSION_ISSUER, True)))
+        db.execute(select(func.set_config("app.oidc_subject", tenant_records["pi_uid_a"], True)))
+        replay = db.execute(
+            update(PiInvitation)
+            .where(PiInvitation.id == tenant_records["pi_invitation_a"])
+            .values(accepted_at=None, accepted_by_user_id=None)
+        )
+        assert replay.rowcount == 0
+        db.rollback()
+    engine.dispose()
+
+
+def test_employee_cannot_revoke_pi_invitation_at_database_layer(tenant_records):
+    engine = create_engine(APP_URL)
+    with Session(engine) as db:
+        _set_context(db, user_id=tenant_records["coworker"], company_id=tenant_records["company_a"])
+        result = db.execute(
+            update(PiInvitation)
+            .where(PiInvitation.id == tenant_records["pi_invitation_a"])
+            .values(revoked_at=datetime.now(timezone.utc))
+        )
+        assert result.rowcount == 0
+        db.rollback()
+    engine.dispose()
