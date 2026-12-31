@@ -1065,7 +1065,7 @@ def list_company_pi_invitations(
         db=db,
         user=current_user,
         company_id=company_id,
-        permission="company:members:read",
+        permission="company:members:manage",
     )
     now = datetime.now(timezone.utc)
     invitations = db.scalars(
