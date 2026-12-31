@@ -5,7 +5,7 @@
 **Deadline recorded in the project plan:** 2027-01-06 08:59 Europe/Berlin  
 **Last reviewed:** 2026-12-31
 
-This checklist separates repository implementation from owner-side provider setup and manual evidence. A green CI run is not proof of a live Pi Browser flow.
+This checklist separates repository implementation from owner-side provider setup and manual evidence. A green CI run is not proof of a live Pi Browser flow. The official Mainnet Listing Requirements are stricter than a generic OAuth integration: they require Pi Authentication as the app login method and Pi-only transactions. Pi Next also explicitly requires PiNet integration.
 
 ## Implemented in the isolated branch
 
@@ -27,10 +27,16 @@ This checklist separates repository implementation from owner-side provider setu
 - [ ] Verify GitHub Actions for the operator-review UI commit and its documentation update.
 - [ ] Review any failed browser-JavaScript, migration, PostgreSQL, security or dependency-audit step before proceeding.
 
+## Critical Mainnet compliance blockers
+
+- [ ] **Replace the current two-step Auth0 + Pi-link sign-in with Pi Authentication as the sole app login method.** The current prototype first requires VANDAL/Auth0 and only then links Pi; that is not compliant with the published Mainnet Listing Requirements, which specify Pi Authentication only. Preserve tenant security by mapping the verified Pi UID to a VANDAL user and requiring an explicit invitation/membership flow; never grant a company role merely because a Pi identity authenticated.
+- [ ] **Implement and verify PiNet integration.** Pi Next lists PiNet integration as a required submission item; it is not currently verified in this prototype.
+- [ ] Confirm whether the app offers any paid service or other transaction. If it does, every transaction must be Pi-only under Mainnet Listing Requirements. Pi payments are strongly aligned with Pi Next and should be implemented server-authoritatively if monetization is part of the submitted product; do not claim payments until end-to-end verified.
+
 ## Owner-side Pi and identity verification
 
 - [ ] Confirm Pi Developer Web Console app registration and the exact Sandbox URL.
-- [ ] Add the exact non-production `/pi-app/` callback and logout URLs plus the exact origin to Auth0; do not use wildcard URLs.
+- [ ] Confirm all team members have individually registered for Pi Next in Developer Web Console; only one team member submits the app.
 - [ ] Open the app in Pi Browser/Sandbox and complete the full manual checklist in `PI_SANDBOX_MANUAL_VERIFICATION.md`.
 - [ ] Verify cancel, confirm, refresh, second-account isolation, duplicate-link rejection and failure recovery with synthetic accounts only.
 - [ ] Capture safe evidence: branch, commit, environment labels and pass/fail results only. Never capture tokens, secrets or raw Pi UIDs.
@@ -56,6 +62,7 @@ This checklist separates repository implementation from owner-side provider setu
 - [ ] Finalize a concise, accurate English description focused on the utility available inside the Pi ecosystem.
 - [ ] Create and approve an original app logo; the current lettermark is only a UI placeholder.
 - [ ] Validate and publish the complete privacy policy; the current privacy page is a prototype notice.
+- [ ] Verify PiNet integration and the app’s actual Mainnet/Pi Browser navigation behavior.
 - [ ] Capture current, genuine Pi Sandbox screenshots; do not use simulated screens as proof of live authentication.
 - [ ] Record and publish a public demo video of at most 3 minutes, following `PI_HACKATHON_JURY_DEMO.md`.
 - [ ] Recheck all listing fields, screenshots, links and app functionality in Pi Developer Web Console.
