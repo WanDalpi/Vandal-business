@@ -107,6 +107,8 @@ def get_current_user(
         user = db.scalar(select(User).where(User.issuer == issuer, User.subject == subject))
         if user is None:
             raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Account is not provisioned.")
+        if issuer == "https://vandal-business.com/identity/pi" and claims.get("uid") != str(user.id):
+            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid access token.")
         if user.status != "active":
             raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Account is disabled.")
         issued_at = claims.get("iat")
