@@ -50,6 +50,7 @@ from app.routers.general_conversation import router as general_conversation_rout
 from app.routers.profile import router as profile_router
 from app.services.conversation_history import conversation_retention_days
 from app.services.offline_employee import OfflineDraftLanguageError, build_offline_employee_draft
+from app.services.ai_mode import AIProviderModeError, generative_provider_enabled
 from app.schemas.knowledge import KnowledgeSearchHit
 from app.schemas.decision import DecisionKnowledgeSource, DecisionMemoryFact, DecisionQualityReview
 from app.services.knowledge import (
@@ -233,7 +234,13 @@ def draft_reply(
         retention_days = conversation_retention_days()
     except ValueError:
         raise HTTPException(status_code=503, detail="Conversation retention policy is not configured safely.") from None
-    provider_configured = bool(os.getenv("OPENAI_API_KEY", "").strip())
+    try:
+        provider_configured = generative_provider_enabled()
+    except AIProviderModeError:
+        raise HTTPException(
+            status_code=503,
+            detail="VANDAL_AI_MODE must be either 'offline' or 'auto'.",
+        ) from None
 
     conversation_history: list[dict[str, str]] = []
     approved_conversation_summary = None
