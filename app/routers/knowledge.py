@@ -32,6 +32,7 @@ from app.services.document_upload import (
 )
 from app.services.knowledge import (
     CHUNK_OVERLAP,
+    keyword_only_enabled,
     KnowledgeProviderError,
     KnowledgeProviderNotConfigured,
     embed_texts,
@@ -44,6 +45,8 @@ router = APIRouter()
 
 def _embed_texts_or_none(texts: list[str]) -> list[list[float] | None]:
     """Use semantic vectors when configured; otherwise keep text keyword-searchable."""
+    if keyword_only_enabled():
+        return [None for _ in texts]
     try:
         return embed_texts(texts)
     except KnowledgeProviderNotConfigured:
