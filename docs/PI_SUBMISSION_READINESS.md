@@ -10,12 +10,14 @@ This checklist separates repository implementation from owner-side provider setu
 ## Implemented in the isolated branch
 
 - [x] Pi-specific responsive workspace entry point at `/pi-app/`.
-- [x] Pi SDK initialization in Sandbox mode.\n- [x] Pi Sign-in callback path for ordinary-browser visitors, with state validation, immediate fragment cleanup, server-side `/v2/me` verification and no retention of the Pi provider token. It remains disabled until the Developer Portal client ID and exact verified-domain redirect URI are configured.
+- [x] Pi SDK initialization in Sandbox mode.
+- [x] Pi Sign-in callback path for ordinary-browser visitors, with state validation, immediate fragment cleanup, server-side `/v2/me` verification and no retention of the Pi provider token. It remains disabled until the Developer Portal client ID and exact verified-domain redirect URI are configured.
 - [x] Server-side Pi access-token verification against the fixed Pi Platform `/v2/me` endpoint.
 - [x] Pi-only Pioneer sign-in in the Pi workspace; the Pi app UI no longer loads or offers Auth0.
 - [x] Dedicated 10-minute first-party RS256 session with a separate issuer, audience, key ID and token-use claim; the verifier pins the configured RSA public key and checks revocation.
 - [x] First Pi sign-in provisions only a minimal VANDAL user row using the verified Pi UID; no email/profile matching, company, membership, role or workspace grant.
-- [x] A dedicated RLS policy allows only the verified Pi issuer/subject to provision its own identity row.\n- [x] Company owners/admins can issue single-use, hashed invitations bound to a verified Pi UID; acceptance requires the matching Pi-only session and creates only the explicitly invited membership. Admin invitations remain owner-only.
+- [x] A dedicated RLS policy allows only the verified Pi issuer/subject to provision its own identity row.
+- [x] Company owners/admins can issue single-use, hashed invitations bound to a verified Pi UID; acceptance requires the matching Pi-only session and creates only the explicitly invited membership. Admin invitations remain owner-only.
 - [x] Existing tenant authorization and RLS continue to resolve the user from verified issuer/subject; Pi session user ID is cross-checked against the database row.
 - [x] Existing Auth0 + Pi-link endpoints remain in the API for the non-Pi VANDAL surface but are not used by the Pioneer-facing Pi app.
 - [x] Existing tenant-authorized live draft endpoint wired behind the default-off `PI_APP_LIVE_AI_ENABLED` operator flag.
@@ -41,13 +43,24 @@ This checklist separates repository implementation from owner-side provider setu
 
 ## Owner-side Pi and identity verification
 
-- [ ] Confirm Pi Developer Web Console app registration and the exact Sandbox URL.\n- [ ] Enable Pi Sign-in in the Developer Portal, verify the submitted app domain, and register the exact HTTPS redirect URI. Configure the public `PI_SIGNIN_CLIENT_ID`, `PUBLIC_APP_URL`, and `PI_SIGNIN_REDIRECT_URI` values; the OAuth client ID is public, never a secret. Keep `PI_APP_SANDBOX=true` for Sandbox and explicitly set it to `false` only for a verified Mainnet app.\n- [ ] In Sandbox, verify Pi Sign-in redirect/callback, state mismatch rejection and fragment cleanup; then verify `/api/pi/auth/me` returns only the caller's own Pi UID; use that verified UID for a company-owner invitation; accept with the same Pi account; reject a different Pi account, expired/revoked/replayed tokens, and admin-role escalation.\n- [x] Prepare the factual app listing copy and owner-completion privacy-policy checklist in `PI_LISTING_ASSETS_DRAFT.md`.
+- [ ] Confirm Pi Developer Web Console app registration and the exact Sandbox URL.
+- [ ] Enable Pi Sign-in in the Developer Portal, verify the submitted app domain, and register the exact HTTPS redirect URI. Configure the public `PI_SIGNIN_CLIENT_ID`, `PUBLIC_APP_URL`, and `PI_SIGNIN_REDIRECT_URI` values; the OAuth client ID is public, never a secret. Keep `PI_APP_SANDBOX=true` for Sandbox and explicitly set it to `false` only for a verified Mainnet app.
+- [ ] In Sandbox, verify Pi Sign-in redirect/callback, state mismatch rejection and fragment cleanup; then verify `/api/pi/auth/me` returns only the caller's own Pi UID; use that verified UID for a company-owner invitation; accept with the same Pi account; reject a different Pi account, expired/revoked/replayed tokens, and admin-role escalation.
+- [x] Prepare the factual app listing copy and owner-completion privacy-policy checklist in `PI_LISTING_ASSETS_DRAFT.md`.
 - [ ] Confirm all team members have individually registered for Pi Next in Developer Web Console; only one team member submits the app.
 - [ ] Open the app in Pi Browser/Sandbox and complete the full manual checklist in `PI_SANDBOX_MANUAL_VERIFICATION.md`.
 - [ ] Verify cancel, confirm, refresh, second-account isolation, duplicate-link rejection and failure recovery with synthetic accounts only.
 - [ ] Capture safe evidence: branch, commit, environment labels and pass/fail results only. Never capture tokens, secrets or raw Pi UIDs.
 
-## Pi identity-bound company invitations\n\n- A Pi user can retrieve only their own verified UID from `GET /api/pi/auth/me`.\n- An owner/admin creates an invitation with `POST /api/companies/{company_id}/pi-invitations`, supplying that UID and the requested role. The raw invitation token is returned once; only its SHA-256 hash is stored.\n- The intended Pioneer accepts with `POST /api/pi/invitations/accept` while authenticated using the matching Pi identity. The token is one-use and expires after 72 hours.\n- Admin invitations are owner-only. Acceptance never grants any additional role beyond the exact role in the invitation.\n- The current implementation is API-level; an owner-facing UI and Pi Browser manual verification remain outstanding. Share the UID and invitation token only through a trusted channel.\n\n## Live AI and end-to-end business workflow
+## Pi identity-bound company invitations
+
+- A Pi user can retrieve only their own verified UID from `GET /api/pi/auth/me`.
+- An owner/admin creates an invitation with `POST /api/companies/{company_id}/pi-invitations`, supplying that UID and the requested role. The raw invitation token is returned once; only its SHA-256 hash is stored.
+- The intended Pioneer accepts with `POST /api/pi/invitations/accept` while authenticated using the matching Pi identity. The token is one-use and expires after 72 hours.
+- Admin invitations are owner-only. Acceptance never grants any additional role beyond the exact role in the invitation.
+- The current implementation is API-level; an owner-facing UI and Pi Browser manual verification remain outstanding. Share the UID and invitation token only through a trusted channel.
+
+## Live AI and end-to-end business workflow
 
 - [ ] Keep `PI_APP_LIVE_AI_ENABLED=false` unless the owner explicitly approves provider spend and a spending limit.
 - [ ] Provision a synthetic company and least-privilege test membership in the isolated non-production environment.
