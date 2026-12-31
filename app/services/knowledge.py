@@ -111,6 +111,9 @@ DEFAULT_KEYWORD_MINIMUM_SCORE = 0.35
 
 def _keyword_terms(value: str) -> set[str]:
     normalized = unicodedata.normalize("NFKC", value).casefold()
+    normalized = "".join(
+        character for character in normalized if unicodedata.category(character) != "Mn"
+    )
     return {
         token
         for token in re.findall(r"[^\W_]{2,}", normalized)
