@@ -18,11 +18,13 @@ This checklist separates repository implementation from owner-side provider setu
 - [x] Local multilingual deterministic demo, clearly labelled as a simulation.
 - [x] Complaint demo increment: classification, operator-review priority, missing-information checklist, safe internal steps, risk guardrail and multilingual draft.
 - [x] Jury demo script updated to distinguish local simulation from live AI.
+- [x] Live draft UI now exposes the existing authorized decision-run review endpoint for approve, needs-info or reject; the response explicitly keeps customer messaging unsent.
 
 ## Automated validation
 
 - [x] The previous branch head `9c71d521` had a successful GitHub Actions test run on 2026-12-31.
-- [ ] Wait for and verify GitHub Actions on the complaint-workflow commits and this checklist commit.
+- [x] GitHub Actions completed successfully for the complaint-workflow UI and checklist commits.
+- [ ] Verify GitHub Actions for the operator-review UI commit and its documentation update.
 - [ ] Review any failed browser-JavaScript, migration, PostgreSQL, security or dependency-audit step before proceeding.
 
 ## Owner-side Pi and identity verification
@@ -38,7 +40,7 @@ This checklist separates repository implementation from owner-side provider setu
 - [ ] Keep `PI_APP_LIVE_AI_ENABLED=false` unless the owner explicitly approves provider spend and a spending limit.
 - [ ] Provision a synthetic company and least-privilege test membership in the isolated non-production environment.
 - [ ] If spend is approved, run one live complaint draft through the tenant-authorized VANDAL workflow; verify company context, approved sources, quality warnings, saved draft, human approval state and `sent=false`.
-- [ ] Verify the operator can edit/reject/approve the draft and that no customer message is sent automatically.
+- [ ] Verify owner/admin can record approve/needs-info/reject for the saved decision run and confirm no customer message is sent. The current review control records the internal decision only; editing the saved draft and dispatching replies are not implemented.
 - [ ] Do not describe the local rules-based complaint demo as live AI or as connected to real order records.
 
 ## Pi payments
