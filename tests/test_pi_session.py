@@ -14,11 +14,11 @@ from app.security.pi_session import (
 )
 
 
-def _configure_keys(monkeypatch, *, matching: bool = True) -> tuple[str, str]:
-    private = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+def _configure_keys(monkeypatch, *, matching: bool = True, key_size: int = 2048) -> tuple[str, str]:
+    private = rsa.generate_private_key(public_exponent=65537, key_size=key_size)
     public = private.public_key()
     if not matching:
-        public = rsa.generate_private_key(public_exponent=65537, key_size=2048).public_key()
+        public = rsa.generate_private_key(public_exponent=65537, key_size=key_size).public_key()
     private_pem = private.private_bytes(
         encoding=serialization.Encoding.PEM,
         format=serialization.PrivateFormat.PKCS8,
@@ -35,7 +35,7 @@ def _configure_keys(monkeypatch, *, matching: bool = True) -> tuple[str, str]:
 
 
 def test_pi_session_token_is_short_lived_and_scoped(monkeypatch):
-    private_pem, public_pem = _configure_keys(monkeypatch)
+    _private_pem, public_pem = _configure_keys(monkeypatch)
     token, expires_in = create_pi_session_token("user-123", "pi-uid-456")
     claims = jwt.decode(
         token,
@@ -67,6 +67,32 @@ def test_pi_session_requires_both_rsa_keys(monkeypatch):
     assert exc.value.status_code == 503
 
 
+def test_pi_session_rejects_weak_rsa_keys(monkeypatch):
+    _configure_keys(monkeypatch, key_size=1024)
+    with pytest.raises(HTTPException) as exc:
+        validate_pi_session_verifier_configuration()
+    assert exc.value.status_code == 503
+    assert "invalid" in exc.value.detail.lower()
+
+
+@pytest.mark.parametrize("key_id", ["bad key", "key/with/slash", "line\nbreak", "x" * 129])
+def test_pi_session_rejects_unsafe_key_identifiers(monkeypatch, key_id):
+    _configure_keys(monkeypatch)
+    monkeypatch.setenv("PI_SESSION_KEY_ID", key_id)
+    with pytest.raises(HTTPException) as exc:
+        validate_pi_session_verifier_configuration()
+    assert exc.value.status_code == 503
+
+
+def test_pi_session_rejects_malformed_pem_without_leaking_details(monkeypatch):
+    monkeypatch.setenv("PI_SESSION_PRIVATE_KEY", "not a PEM private key")
+    monkeypatch.setenv("PI_SESSION_PUBLIC_KEY", "not a PEM public key")
+    monkeypatch.setenv("PI_SESSION_KEY_ID", "test-pi-key")
+    with pytest.raises(HTTPException) as exc:
+        validate_pi_session_verifier_configuration()
+    assert exc.value.status_code == 503
+    assert "PEM" not in exc.value.detail
+
 
 def test_pi_session_verifier_checks_signature_kid_and_revocation(monkeypatch):
     import asyncio
@@ -74,8 +100,7 @@ def test_pi_session_verifier_checks_signature_kid_and_revocation(monkeypatch):
     from fastapi import HTTPException
     from app.security.oidc import _verify_pi_session
 
-    _private, public_pem = _configure_keys(monkeypatch)
-    monkeypatch.setattr("app.security.oidc.is_token_revoked", lambda _claims: _not_revoked())
+    private_pem, _public_pem = _configure_keys(monkeypatch)
 
     async def verify_not_revoked():
         return False
@@ -87,6 +112,7 @@ def test_pi_session_verifier_checks_signature_kid_and_revocation(monkeypatch):
         monkeypatch.setattr("app.security.oidc.is_token_revoked", lambda _claims: value())
         return await _verify_pi_session(token)
 
+    monkeypatch.setattr("app.security.oidc.is_token_revoked", lambda _claims: verify_not_revoked())
     token, _ = create_pi_session_token("user-verified", "pi-user-verified")
     claims = asyncio.run(_verify_pi_session(token))
     assert claims["uid"] == "user-verified"
@@ -100,7 +126,7 @@ def test_pi_session_verifier_checks_signature_kid_and_revocation(monkeypatch):
     header["kid"] = "attacker-key"
     tampered_header = jwt.encode(
         jwt.decode(token, options={"verify_signature": False, "verify_exp": False}),
-        _private,
+        private_pem,
         algorithm="RS256",
         headers=header,
     )
