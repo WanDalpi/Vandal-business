@@ -21,6 +21,7 @@ jobs:
       MIGRATION_DATABASE_URL: ${{ secrets.STAGING_MIGRATION_DATABASE_URL }}
       EXPECTED_NEON_PROJECT_ID: ${{ vars.STAGING_NEON_PROJECT_ID }}
       EXPECTED_NEON_BRANCH_ID: ${{ vars.STAGING_NEON_BRANCH_ID }}
+      EXPECTED_MIGRATION_DATABASE_HOST: ${{ vars.STAGING_MIGRATION_DATABASE_HOST }}
     steps:
       - name: Check out main
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -49,12 +50,19 @@ jobs:
             echo "::error::Set STAGING_NEON_PROJECT_ID and STAGING_NEON_BRANCH_ID in the staging GitHub environment."
             exit 1
           fi
+          if [ -z "$EXPECTED_MIGRATION_DATABASE_HOST" ]; then
+            echo "::error::Set STAGING_MIGRATION_DATABASE_HOST in the staging GitHub environment."
+            exit 1
+          fi
           python - <<'PY'
           import os
           from sqlalchemy import create_engine, text
           from app.security.transport import validate_database_transport
 
           url = validate_database_transport(os.environ["MIGRATION_DATABASE_URL"])
+          expected_host = os.environ["EXPECTED_MIGRATION_DATABASE_HOST"].strip().lower().rstrip(".")
+          if not url.host or url.host.lower().rstrip(".") != expected_host:
+              raise SystemExit("Migration target guard failed: database host does not match STAGING_MIGRATION_DATABASE_HOST.")
           # Use the runner's OS trust store while retaining libpq verify-full:
           # certificate chain and server hostname are both verified by the client.
           ca_bundle = "/etc/ssl/certs/ca-certificates.crt"

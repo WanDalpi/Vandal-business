@@ -35,9 +35,13 @@ def verify_staging_resource_identity(
     redis_url: str,
     expected_database_host: str,
     expected_redis_host: str,
+    expected_migration_database_host: str | None = None,
 ) -> None:
-    """Pin all staging connection URLs to independently configured resource hosts."""
+    """Pin staging URLs to independently configured runtime, migration, and cache hosts."""
     expected_db = _normalized_hostname(expected_database_host)
+    expected_migration_db = _normalized_hostname(
+        expected_migration_database_host or expected_database_host
+    )
     expected_cache = _normalized_hostname(expected_redis_host)
     runtime_db = validate_database_transport(database_url)
     migration_db = validate_database_transport(migration_database_url)
@@ -45,8 +49,10 @@ def verify_staging_resource_identity(
 
     if not runtime_db.host or runtime_db.host.lower().rstrip(".") != expected_db:
         raise ValueError("DATABASE_URL host does not match STAGING_DATABASE_HOST.")
-    if not migration_db.host or migration_db.host.lower().rstrip(".") != expected_db:
-        raise ValueError("MIGRATION_DATABASE_URL host does not match STAGING_DATABASE_HOST.")
+    if not migration_db.host or migration_db.host.lower().rstrip(".") != expected_migration_db:
+        raise ValueError(
+            "MIGRATION_DATABASE_URL host does not match STAGING_MIGRATION_DATABASE_HOST."
+        )
     if not redis_host or redis_host.lower().rstrip(".") != expected_cache:
         raise ValueError("REDIS_URL host does not match STAGING_REDIS_HOST.")
 
@@ -262,10 +268,18 @@ def main() -> int:
         )
 
     expected_database_host = os.getenv("STAGING_DATABASE_HOST", "").strip()
+    expected_migration_database_host = os.getenv(
+        "STAGING_MIGRATION_DATABASE_HOST", ""
+    ).strip()
     expected_redis_host = os.getenv("STAGING_REDIS_HOST", "").strip()
-    if not expected_database_host or not expected_redis_host:
+    if (
+        not expected_database_host
+        or not expected_migration_database_host
+        or not expected_redis_host
+    ):
         raise ValueError(
-            "STAGING_DATABASE_HOST and STAGING_REDIS_HOST must pin the dedicated staging resources."
+            "STAGING_DATABASE_HOST, STAGING_MIGRATION_DATABASE_HOST, and "
+            "STAGING_REDIS_HOST must pin the dedicated staging resources."
         )
     verify_staging_resource_identity(
         database_url,
@@ -273,6 +287,7 @@ def main() -> int:
         redis_url,
         expected_database_host,
         expected_redis_host,
+        expected_migration_database_host,
     )
 
     parsed = validate_database_transport(database_url)
