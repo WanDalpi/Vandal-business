@@ -2,10 +2,12 @@
 from __future__ import annotations
 
 import os
+import re
 from datetime import datetime, timedelta, timezone
 from uuid import uuid4
 
 import jwt
+from cryptography.exceptions import UnsupportedAlgorithm
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.rsa import RSAPrivateKey, RSAPublicKey
 from fastapi import HTTPException, status
@@ -14,13 +16,15 @@ from fastapi import HTTPException, status
 PI_SESSION_ISSUER = "https://vandal-business.com/identity/pi"
 PI_SESSION_AUDIENCE = "https://api.vandal-business.com"
 PI_SESSION_TTL = timedelta(minutes=10)
+_KEY_ID_PATTERN = re.compile(r"^[A-Za-z0-9._-]{1,128}$")
+_MIN_RSA_KEY_SIZE = 2048
 
 
 def _key_material() -> tuple[str, str, str]:
     private_key = os.getenv("PI_SESSION_PRIVATE_KEY", "").replace("\\n", "\n").strip()
     public_key = os.getenv("PI_SESSION_PUBLIC_KEY", "").replace("\\n", "\n").strip()
     key_id = os.getenv("PI_SESSION_KEY_ID", "pi-session-v1").strip()
-    if not private_key or not public_key or not key_id or len(key_id) > 128:
+    if not private_key or not public_key or not _KEY_ID_PATTERN.fullmatch(key_id):
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="Pi sign-in is not configured.",
@@ -29,8 +33,13 @@ def _key_material() -> tuple[str, str, str]:
     try:
         private_obj = serialization.load_pem_private_key(private_key.encode("utf-8"), password=None)
         public_obj = serialization.load_pem_public_key(public_key.encode("utf-8"))
-        if not isinstance(private_obj, RSAPrivateKey) or not isinstance(public_obj, RSAPublicKey):
-            raise ValueError("RSA keys required")
+        if (
+            not isinstance(private_obj, RSAPrivateKey)
+            or not isinstance(public_obj, RSAPublicKey)
+            or private_obj.key_size < _MIN_RSA_KEY_SIZE
+            or public_obj.key_size < _MIN_RSA_KEY_SIZE
+        ):
+            raise ValueError("RSA keys of at least 2048 bits are required")
         # Ensure the configured public key is the matching verifier for the signer.
         derived_public = private_obj.public_key().public_bytes(
             encoding=serialization.Encoding.PEM,
@@ -42,7 +51,7 @@ def _key_material() -> tuple[str, str, str]:
         )
         if derived_public != configured_public:
             raise ValueError("Signing and verification keys do not match")
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, UnsupportedAlgorithm):
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="Pi sign-in key configuration is invalid.",
