@@ -306,6 +306,15 @@ def test_rls_allows_verified_pi_user_without_membership_to_create_first_workspac
         db.commit()
     engine.dispose()
 
+    # Remove the synthetic workspace using the isolated CI admin connection.
+    cleanup_engine = create_engine(ADMIN_URL)
+    with Session(cleanup_engine) as cleanup:
+        cleanup.execute(AuditEvent.__table__.delete().where(AuditEvent.company_id == company_id))
+        cleanup.execute(Membership.__table__.delete().where(Membership.company_id == company_id))
+        cleanup.execute(Company.__table__.delete().where(Company.id == company_id))
+        cleanup.commit()
+    cleanup_engine.dispose()
+
 
 def test_rls_blocks_second_first_workspace_for_pi_user_with_membership(tenant_records):
     engine = create_engine(APP_URL)
