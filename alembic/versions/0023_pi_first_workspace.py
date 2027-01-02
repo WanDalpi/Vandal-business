@@ -27,7 +27,14 @@ def upgrade() -> None:
         WITH CHECK (
             id = nullif(current_setting('app.company_id', true), '')::uuid
             AND nullif(current_setting('app.oidc_issuer', true), '') = '{PI_SESSION_ISSUER}'
-            AND nullif(current_setting('app.user_id', true), '') IS NOT NULL
+            AND EXISTS (
+                SELECT 1
+                FROM users AS u
+                WHERE u.id = nullif(current_setting('app.user_id', true), '')::uuid
+                  AND u.issuer = 'https://vandal-business.com/identity/pi'
+                  AND u.subject = nullif(current_setting('app.oidc_subject', true), '')
+                  AND u.status = 'active'
+            )
             AND NOT EXISTS (
                 SELECT 1
                 FROM memberships AS m
