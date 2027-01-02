@@ -24,8 +24,9 @@ Only if the owner has configured the isolated RSA session keys and completed the
 4. Show that the server verifies the Pi Sign-in or Pi SDK access token through the fixed Pi Platform `/v2/me` endpoint.
 5. Show the authenticated preview and explain that the backend resolves a stable VANDAL user from the verified Pi UID.
 6. Show that no company membership, role or workspace is granted by Pi sign-in alone.
-7. Reveal the Pioneer’s own verified Pi UID, then show the owner-only **Team & access** panel and one-time UID-bound invitation. Accept it with the intended Pi account and explain that a different Pi UID cannot claim it.
-8. Sign out and explain that the short-lived VANDAL token is revoked and held only in browser memory.
+7. On the no-membership screen, explicitly create a synthetic first workspace. Show that the Pioneer becomes its initial owner only after pressing the create action; explain that the API serializes the operation and records the company, owner membership and audit event together.
+8. Show the alternative path for an existing company: reveal the Pioneer’s own verified Pi UID, use the owner-only **Team & access** panel to create a one-time UID-bound invitation, and accept it with the intended Pi account. Explain that a different Pi UID cannot claim it.
+9. Sign out and explain that the short-lived VANDAL token is revoked and held only in browser memory.
 
 Say:
 
@@ -70,7 +71,7 @@ Say:
 - Pi UID is derived from the verified provider response, not trusted from browser input.
 - The Pi workspace offers no Auth0 or email login; Pi Authentication is the only Pioneer-facing sign-in method for protected actions. Standard-browser Pi Sign-in uses a registered HTTPS callback and state validation; the Pi Browser Sandbox flow remains available for testing.
 - A public preview is available without Pi authentication so PiNet visitors can inspect the app before opening Pi Browser for protected interactions.
-- First Pi sign-in resolves a stable VANDAL user identity but creates no company membership, role or workspace access.
+- First Pi sign-in resolves a stable VANDAL user identity but creates no company membership, role or workspace access. A separate, explicit Pi-only first-workspace action can create one company and its initial owner membership atomically; existing companies continue to use UID-bound invitations.
 - First-party VANDAL sessions use a dedicated RS256 key pair, exact issuer/audience, key ID, token-use claim, 10-minute expiry and unique JTI.
 - The verifier checks the configured public key and shared token-revocation store; failures fail closed.
 - The browser retains the short-lived VANDAL token in memory only; it does not persist the raw Pi provider access token.
@@ -94,6 +95,7 @@ Say:
 - [ ] Verify Pi-only authentication and complete the PiNet Developer Portal subdomain registration after the app is listed in the Ecosystem App.
 - [ ] Complete the live flow in Pi Browser/Sandbox using synthetic accounts only.
 - [ ] Confirm first login creates no company membership or role and repeat login resolves the same VANDAL user.
+- [ ] Confirm the explicit first-workspace action creates one company, one owner membership and one audit event, and that repeat attempts are rejected.
 - [ ] Run the local demo and show the explicit simulation label.
 - [ ] Do not use production customer data or production credentials.
 - [ ] Do not merge or deploy this branch as part of the demo.
