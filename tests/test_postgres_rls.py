@@ -317,6 +317,17 @@ def test_rls_allows_verified_pi_user_without_membership_to_create_first_workspac
 
 
 def test_rls_blocks_second_first_workspace_for_pi_user_with_membership(tenant_records):
+    admin_engine = create_engine(ADMIN_URL)
+    with Session(admin_engine) as admin_db:
+        admin_db.add(Membership(
+            user_id=tenant_records["pi_user_a"],
+            company_id=tenant_records["company_a"],
+            role="employee",
+            is_active=True,
+        ))
+        admin_db.commit()
+    admin_engine.dispose()
+
     engine = create_engine(APP_URL)
     company_id = uuid.uuid4()
     with Session(engine) as db:
