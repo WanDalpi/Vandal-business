@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import pytest
+from uuid import UUID
 from fastapi import HTTPException
 from sqlalchemy import create_engine, select
 from sqlalchemy.orm import Session
@@ -44,7 +45,7 @@ def test_verified_pi_user_can_create_first_workspace_and_owner_membership():
                 db=db,
             )
 
-            company = db.get(Company, result.company_id)
+            company = db.get(Company, UUID(result.company_id))
             membership = db.scalar(
                 select(Membership).where(
                     Membership.user_id == user.id,
