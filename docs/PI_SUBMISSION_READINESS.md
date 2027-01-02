@@ -37,6 +37,7 @@ This checklist separates repository implementation from owner-side provider setu
 - [x] GitHub Actions run `53021282157` for commit `4e7f83fa` completed successfully: **438 passed, 1 skipped**, including malformed invitation validation, disabled Pi identity rejection, and the requirement that non-Pi sessions cannot retrieve Pi UID data.
 - [x] Browser JavaScript validation, migration graph, PostgreSQL migration upgrade/downgrade, and isolated PostgreSQL backup/restore all passed on that run.
 - [x] Pi-only session, first-login provisioning, key mismatch/revocation, and unauthenticated PiNet public-preview assertions were included in the passing test suite.
+- [x] GitHub Actions run `53302018220` (run 1919) for the first-workspace bootstrap completed successfully: **458 passed, 1 skipped**; PostgreSQL migration upgrade/downgrade, browser JavaScript validation, RLS integration tests and isolated backup/restore all passed.
 - [x] GitHub Actions run `53016258141` for the PiNet manual-verification checklist update completed successfully.
 - [x] GitHub Actions run `53016440056` for the listing-assets draft commit `3082979e` completed successfully.
 - [ ] Generate a dedicated RSA key pair and configure `PI_SESSION_PRIVATE_KEY`, `PI_SESSION_PUBLIC_KEY` and `PI_SESSION_KEY_ID` in the isolated test environment; see `PI_SESSION_KEY_SETUP.md`. No keys are committed to the repository.
@@ -48,7 +49,8 @@ This checklist separates repository implementation from owner-side provider setu
 - [x] Migration `0023_pi_first_workspace` narrows the company INSERT RLS policy to an active user whose Pi issuer and subject match the transaction-local authenticated identity and who has no active membership.
 - [x] Added a dedicated distributed Redis limit of 3 requests per minute, unit tests for authorization and duplicate membership, PostgreSQL RLS positive/negative tests, and an explicit first-workspace form in the Pi app. Existing one-time invitation acceptance remains available.
 - [x] Pi sign-in itself remains unchanged: it creates only the VANDAL user row and does not create a company or assign a role.
-- [ ] CI and end-to-end Pi Browser verification are pending. Do not mark this flow as production-ready until the latest full CI run and an owner-side Sandbox test pass.
+- [x] Automated CI for the first-workspace bootstrap passed in run 1919: 458 passed, 1 skipped, including PostgreSQL RLS and backup/restore validation.
+- [ ] End-to-end Pi Browser Sandbox verification remains pending. Do not mark this flow as production-ready until the owner-side Sandbox test passes.
 - Tracking: [issue #185](https://github.com/WanDalpi/Vandal-business/issues/185).
 
 ## Critical Mainnet compliance blockers
