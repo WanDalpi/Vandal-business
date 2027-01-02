@@ -41,10 +41,15 @@ This checklist separates repository implementation from owner-side provider setu
 - [x] GitHub Actions run `53016440056` for the listing-assets draft commit `3082979e` completed successfully.
 - [ ] Generate a dedicated RSA key pair and configure `PI_SESSION_PRIVATE_KEY`, `PI_SESSION_PUBLIC_KEY` and `PI_SESSION_KEY_ID` in the isolated test environment; see `PI_SESSION_KEY_SETUP.md`. No keys are committed to the repository.
 
-## Newly identified onboarding blocker
+## First-workspace owner onboarding
 
-- [ ] **First-company owner onboarding.** A new Pi identity is correctly provisioned without company membership, but the current app has no self-service first-workspace creation path. Existing company access depends on an invitation from an already provisioned owner/admin. Implement a narrowly scoped Pi-session-only bootstrap that atomically creates the company, initial owner membership and audit event, with strict RLS, rate limiting, concurrency protection and tests. Track: [issue #185](https://github.com/WanDalpi/Vandal-business/issues/185).
-- [ ] Do not weaken the no-membership-on-sign-in rule to work around this gap. Pi authentication alone must never silently create a company or grant a role; workspace creation must be a separate explicit user action.
+- [x] Added the explicit Pi-session-only endpoint `POST /api/pi/workspace/first`. The request accepts company name, industry and description only; user ID, Pi UID, role and tenant context are derived server-side.
+- [x] The handler locks the authenticated user row, rejects an existing active membership, and commits the company, initial owner membership and `company.created` audit event atomically.
+- [x] Migration `0023_pi_first_workspace` narrows the company INSERT RLS policy to an active user whose Pi issuer and subject match the transaction-local authenticated identity and who has no active membership.
+- [x] Added a dedicated distributed Redis limit of 3 requests per minute, unit tests for authorization and duplicate membership, PostgreSQL RLS positive/negative tests, and an explicit first-workspace form in the Pi app. Existing one-time invitation acceptance remains available.
+- [x] Pi sign-in itself remains unchanged: it creates only the VANDAL user row and does not create a company or assign a role.
+- [ ] CI and end-to-end Pi Browser verification are pending. Do not mark this flow as production-ready until the latest full CI run and an owner-side Sandbox test pass.
+- Tracking: [issue #185](https://github.com/WanDalpi/Vandal-business/issues/185).
 
 ## Critical Mainnet compliance blockers
 
