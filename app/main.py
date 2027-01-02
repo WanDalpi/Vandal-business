@@ -52,6 +52,7 @@ from app.routers.integrations import router as integrations_router
 from app.routers.agent import router as agent_router
 from app.routers.profile import router as profile_router
 from app.routers.pi_auth import router as pi_auth_router
+from app.routers.pi_workspace import router as pi_workspace_router
 from app.services.conversation_history import conversation_retention_days
 from app.schemas.knowledge import KnowledgeSearchHit
 from app.schemas.decision import DecisionKnowledgeSource, DecisionMemoryFact, DecisionQualityReview
@@ -94,6 +95,7 @@ app.include_router(integrations_router)
 app.include_router(agent_router)
 app.include_router(profile_router)
 app.include_router(pi_auth_router)
+app.include_router(pi_workspace_router)
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
