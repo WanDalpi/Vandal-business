@@ -16,6 +16,10 @@ PI_SESSION_ISSUER = "https://vandal-business.com/identity/pi"
 
 
 def upgrade() -> None:
+    # The runtime role receives only INSERT; the RLS policy below remains the
+    # authority that limits this privilege to a verified Pi first-workspace flow.
+    op.execute("GRANT INSERT ON companies TO vandal_app")
+
     # A company INSERT is allowed only for a verified Pi-session identity that
     # currently has no active membership. The API also locks the user row and
     # creates the company, owner membership and audit event in one transaction.
@@ -48,6 +52,7 @@ def upgrade() -> None:
 
 def downgrade() -> None:
     op.execute("DROP POLICY IF EXISTS companies_insert_tenant ON companies")
+    op.execute("REVOKE INSERT ON companies FROM vandal_app")
     op.execute(
         """
         CREATE POLICY companies_insert_tenant ON companies
