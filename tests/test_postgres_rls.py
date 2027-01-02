@@ -1,13 +1,16 @@
 import os
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 
 import pytest
+from fastapi import HTTPException
 from sqlalchemy import create_engine, func, select, text, update, delete
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 
 from app.security.pi_session import PI_SESSION_ISSUER
+from app.routers.pi_workspace import FirstWorkspaceRequest, create_first_workspace
 
 from app.db.models import IntegrationConnection, IntegrationCredential, IntegrationOAuthTransaction, AuditEvent, BusinessMemoryFact, Company, ConversationMessage, ConversationSummary, ConversationThread, DecisionRun, Invitation, PiInvitation, KnowledgeChunk, KnowledgeDocument, KnowledgeDocumentFile, KnowledgeDocumentVersion, Membership, OperatorAuditEvent, User
 
@@ -347,6 +350,48 @@ def test_rls_blocks_second_first_workspace_for_pi_user_with_membership(tenant_re
         with pytest.raises(DBAPIError):
             db.flush()
         db.rollback()
+    engine.dispose()
+
+
+def test_concurrent_first_workspace_requests_create_only_one_company(tenant_records):
+    engine = create_engine(APP_URL, pool_size=4, max_overflow=0)
+    pi_user_id = tenant_records["pi_user_a"]
+    pi_uid = tenant_records["pi_uid_a"]
+
+    def attempt_create():
+        with Session(engine, expire_on_commit=False) as db:
+            db.execute(select(func.set_config("app.user_id", str(pi_user_id), True)))
+            db.execute(select(func.set_config("app.oidc_issuer", PI_SESSION_ISSUER, True)))
+            db.execute(select(func.set_config("app.oidc_subject", pi_uid, True)))
+            user = db.scalar(select(User).where(User.id == pi_user_id))
+            assert user is not None
+            try:
+                result = create_first_workspace(
+                    FirstWorkspaceRequest(
+                        company_name="Concurrent Pi workspace",
+                        industry="Testing",
+                    ),
+                    current_user=user,
+                    db=db,
+                )
+                return ("created", result.company_id)
+            except HTTPException as exc:
+                return ("rejected", exc.status_code)
+
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        results = list(executor.map(lambda _index: attempt_create(), range(2)))
+
+    assert sorted(result[0] for result in results) == ["created", "rejected"]
+    created_ids = [uuid.UUID(result[1]) for result in results if result[0] == "created"]
+    assert len(created_ids) == 1
+
+    cleanup_engine = create_engine(ADMIN_URL)
+    with Session(cleanup_engine) as cleanup:
+        cleanup.execute(AuditEvent.__table__.delete().where(AuditEvent.company_id == created_ids[0]))
+        cleanup.execute(Membership.__table__.delete().where(Membership.company_id == created_ids[0]))
+        cleanup.execute(Company.__table__.delete().where(Company.id == created_ids[0]))
+        cleanup.commit()
+    cleanup_engine.dispose()
     engine.dispose()
 
 
