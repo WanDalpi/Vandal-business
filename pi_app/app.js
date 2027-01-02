@@ -35,6 +35,10 @@
   const piInviteSubmit = $("#pi-invite-submit");
   const piInviteToken = $("#pi-invite-token");
   const piAcceptSubmit = $("#pi-accept-submit");
+  const firstWorkspaceCard = $("#first-workspace-card");
+  const firstWorkspaceForm = $("#first-workspace-form");
+  const firstWorkspaceSubmit = $("#first-workspace-submit");
+  const firstWorkspaceStatus = $("#first-workspace-status");
 
   function setStatus(message) {
     authStatus.textContent = message;
@@ -156,15 +160,18 @@
       if (hasTeamAccess) await loadPiInvitations();
       companySelect.replaceChildren();
       if (!state.companies.length) {
+        firstWorkspaceCard.hidden = false;
         const empty = document.createElement("option");
         empty.value = "";
         empty.textContent = "No active company membership";
         companySelect.append(empty);
-        liveDraftStatus.textContent = "This Pi account has no active company membership. Ask a company owner to provision access before generating a business draft.";
-        $("#verification-banner").textContent = "Pi identity verified. No company workspace is assigned to this account yet.";
-        setStatus("Pi sign-in successful. No company membership is assigned yet; ask a company owner to invite this account.");
+        liveDraftStatus.textContent = "Create your first workspace or accept an invitation before generating a company-grounded draft.";
+        $("#verification-banner").textContent = "Pi identity verified. No company workspace is assigned yet. You can create your first workspace or accept an invitation.";
+        firstWorkspaceStatus.textContent = "Your verified Pi account can create one first workspace and become its initial owner.";
+        setStatus("Pi sign-in successful. Create your first company workspace or accept an invitation.");
         return;
       }
+      firstWorkspaceCard.hidden = true;
       for (const company of state.companies) {
         const option = document.createElement("option");
         option.value = company.id;
@@ -176,6 +183,7 @@
       $("#verification-banner").textContent = "Pi identity verified. Company access is provided only through the memberships and roles assigned to this account.";
       setStatus("Pi sign-in successful. Your company membership has been verified.");
     } catch (_error) {
+      firstWorkspaceCard.hidden = true;
       companySelect.replaceChildren();
       const failed = document.createElement("option");
       failed.value = "";
@@ -225,6 +233,10 @@
     state.sessionToken = null;
     state.piUsername = null;
     state.companies = [];
+    firstWorkspaceCard.hidden = true;
+    firstWorkspaceForm.reset();
+    firstWorkspaceSubmit.disabled = false;
+    firstWorkspaceStatus.textContent = "Only your verified Pi session can create the first workspace.";
     state.currentDecisionRunId = null;
     state.currentDecisionCompanyId = null;
     teamNav.hidden = true;
@@ -442,6 +454,39 @@
   teamCompanySelect.addEventListener("change", () => {
     syncTeamAccess();
     void loadPiInvitations();
+  });
+
+  firstWorkspaceForm.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    if (!state.sessionToken || state.companies.length) {
+      firstWorkspaceStatus.textContent = "A verified Pi session without an active company membership is required.";
+      return;
+    }
+    const companyName = $("#first-company-name").value.trim();
+    const industry = $("#first-company-industry").value.trim();
+    const description = $("#first-company-description").value.trim();
+    if (!companyName || !industry) {
+      firstWorkspaceStatus.textContent = "Enter the company name and industry.";
+      return;
+    }
+    firstWorkspaceSubmit.disabled = true;
+    firstWorkspaceStatus.textContent = "Creating your first workspace and owner membership securely…";
+    try {
+      const token = await getVandalAccessToken();
+      const result = await vandalApi("/api/pi/workspace/first", token, {
+        method: "POST",
+        body: JSON.stringify({ company_name: companyName, industry, description }),
+      });
+      if (!result || typeof result.company_id !== "string"
+        || result.role !== "owner" || typeof result.company_name !== "string") {
+        throw new Error("The workspace creation response could not be verified.");
+      }
+      firstWorkspaceStatus.textContent = "Workspace created. Your owner membership is active.";
+      await loadCompanies();
+    } catch (error) {
+      firstWorkspaceStatus.textContent = error?.message || "The first workspace could not be created.";
+      firstWorkspaceSubmit.disabled = false;
+    }
   });
 
   $("#pi-accept-form").addEventListener("submit", async (event) => {
