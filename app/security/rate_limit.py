@@ -23,6 +23,7 @@ _LIMITS = {
     "pi_verify": 10,
     "pi_link_intent": 5,
     "pi_link": 10,
+    "pi_first_workspace": 3,
     "api": 120,
 }
 _INCREMENT_SCRIPT = """
@@ -64,6 +65,8 @@ def _scope_for(path: str) -> str:
         return "pi_link_intent"
     if path == "/api/pi/auth/link":
         return "pi_link"
+    if path == "/api/pi/workspace/first":
+        return "pi_first_workspace"
     return "api"
 
 
