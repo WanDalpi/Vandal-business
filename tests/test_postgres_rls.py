@@ -269,6 +269,67 @@ def test_rls_company_context_limits_roster_and_blocks_cross_tenant_writes(tenant
     engine.dispose()
 
 
+def test_rls_allows_verified_pi_user_without_membership_to_create_first_workspace(tenant_records):
+    engine = create_engine(APP_URL)
+    company_id = uuid.uuid4()
+    with Session(engine) as db:
+        pi_user_id = tenant_records["pi_user_a"]
+        db.execute(select(func.set_config("app.user_id", str(pi_user_id), True)))
+        db.execute(select(func.set_config("app.oidc_issuer", PI_SESSION_ISSUER, True)))
+        db.execute(select(func.set_config("app.oidc_subject", tenant_records["pi_uid_a"], True)))
+        db.execute(select(func.set_config("app.company_id", str(company_id), True)))
+        db.add(Company(
+            id=company_id,
+            company_name="Pi first workspace",
+            industry="Testing",
+            description="Synthetic RLS integration fixture",
+            services=[],
+            policies=[],
+            confirmed_facts={},
+        ))
+        db.flush()
+        db.add(Membership(
+            user_id=pi_user_id,
+            company_id=company_id,
+            role="owner",
+            is_active=True,
+        ))
+        db.flush()
+        db.add(AuditEvent(
+            company_id=company_id,
+            actor_user_id=pi_user_id,
+            event_type="company.created",
+            target_type="company",
+            target_id=str(company_id),
+            details={"source": "pi_first_workspace_bootstrap"},
+        ))
+        db.commit()
+    engine.dispose()
+
+
+def test_rls_blocks_second_first_workspace_for_pi_user_with_membership(tenant_records):
+    engine = create_engine(APP_URL)
+    company_id = uuid.uuid4()
+    with Session(engine) as db:
+        pi_user_id = tenant_records["pi_user_a"]
+        db.execute(select(func.set_config("app.user_id", str(pi_user_id), True)))
+        db.execute(select(func.set_config("app.oidc_issuer", PI_SESSION_ISSUER, True)))
+        db.execute(select(func.set_config("app.oidc_subject", tenant_records["pi_uid_a"], True)))
+        db.execute(select(func.set_config("app.company_id", str(company_id), True)))
+        db.add(Company(
+            id=company_id,
+            company_name="Unauthorized second workspace",
+            industry="Testing",
+            services=[],
+            policies=[],
+            confirmed_facts={},
+        ))
+        with pytest.raises(DBAPIError):
+            db.flush()
+        db.rollback()
+    engine.dispose()
+
+
 def test_rls_rejects_insert_outside_selected_tenant(tenant_records):
     engine = create_engine(APP_URL)
     with Session(engine) as db:
