@@ -41,6 +41,7 @@ def test_scopes_apply_stricter_limits_to_sensitive_endpoints():
     assert rate_limit._scope_for("/api/pi/auth/verify") == "pi_verify"
     assert rate_limit._scope_for("/api/pi/auth/link-intent") == "pi_link_intent"
     assert rate_limit._scope_for("/api/pi/auth/link") == "pi_link"
+    assert rate_limit._scope_for("/api/pi/workspace/first") == "pi_first_workspace"
     assert rate_limit._scope_for("/api/companies/123") == "api"
 
 
@@ -218,6 +219,7 @@ def test_redis_failure_logs_exception_type_without_sensitive_details(monkeypatch
     ("/api/pi/auth/verify", 10),
     ("/api/pi/auth/link-intent", 5),
     ("/api/pi/auth/link", 10),
+    ("/api/pi/workspace/first", 3),
 ])
 def test_pi_identity_endpoints_have_dedicated_distributed_limits(monkeypatch, path, limit):
     fake = FakeRedis()
