@@ -14,7 +14,7 @@ A multilingual business workspace for customer requests, company knowledge and h
 
 VANDAL Business Workspace is designed as a multilingual AI business employee for small teams. It brings customer-request triage, company knowledge and internal decision workflows into one controlled workspace.
 
-Pioneers can explore a public preview before signing in. Pi Authentication is the only sign-in method in the Pioneer-facing app. After authentication, VANDAL resolves a stable user identity from the server-verified Pi account; company data remains protected by explicit company membership, role checks and tenant isolation.
+Pioneers can explore a public preview before signing in. Pi Authentication is the only sign-in method in the Pioneer-facing app. After authentication, VANDAL resolves a stable user identity from the server-verified Pi account. A Pioneer with no existing company membership can explicitly create one first workspace and become its initial owner; signing in alone never creates a company or grants a role. Existing teams can still onboard Pioneers through UID-bound invitations. Company data remains protected by explicit membership, role checks and tenant isolation.
 
 The current prototype includes a local, deterministic complaint-triage demonstration and an optional live AI draft workflow that is disabled by default. Local demo output is a simulation, not a connection to real orders or company records. Live customer replies are not sent automatically; consequential communication remains subject to human review.
 
@@ -35,9 +35,10 @@ Capture genuine screenshots from the actual Pi Browser/Sandbox or registered PiN
 1. Public workspace preview in a standard browser / PiNet-compatible browser.
 2. Pi-only sign-in screen inside Pi Browser.
 3. Successful Pi Sandbox sign-in with the company-access boundary visible.
-4. Local complaint-triage demo with the simulation label visible.
-5. Company workspace after an explicitly provisioned synthetic membership, if that flow is available and verified.
-6. Live AI draft and operator-review panel only if the owner has separately approved provider spend and the flow has passed end-to-end testing.
+4. First-workspace creation form for a Pioneer with no active company membership.
+5. Company workspace after the first owner workspace is created, or after accepting a UID-bound invitation.
+6. Local complaint-triage demo with the simulation label visible.
+7. Live AI draft and operator-review panel only if the owner has separately approved provider spend and the flow has passed end-to-end testing.
 
 ## Privacy policy — owner completion required
 
