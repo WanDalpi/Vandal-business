@@ -65,6 +65,18 @@
               <button class="button secondary" id="show-pi-uid" type="button">Show my Pi UID</button>
               <p id="my-pi-uid" class="status-note" role="status">Sign in with Pi to reveal your verified UID.</p>
             </article>
+            <article class="card" id="first-workspace-card" hidden>
+              <div class="eyebrow">FIRST WORKSPACE</div>
+              <h3>Create your company workspace</h3>
+              <p>Your verified Pi account has no active company membership. You can create one first workspace and become its initial owner, or accept an invitation from another company below.</p>
+              <form id="first-workspace-form">
+                <label for="first-company-name">Company name<input id="first-company-name" type="text" minlength="1" maxlength="160" autocomplete="organization" required placeholder="Example GmbH"></label>
+                <label for="first-company-industry">Industry<input id="first-company-industry" type="text" minlength="1" maxlength="120" required placeholder="Crafts, retail, services…"></label>
+                <label for="first-company-description">Short description<textarea id="first-company-description" rows="3" maxlength="2000" placeholder="What does your company do?"></textarea></label>
+                <button class="button primary" id="first-workspace-submit" type="submit">Create workspace as owner</button>
+              </form>
+              <p id="first-workspace-status" class="status-note" role="status">Only your verified Pi session can create the first workspace. Company and owner membership are recorded together.</p>
+            </article>
             <article class="card">
               <h3>Accept a company invitation</h3>
               <p>Enter the one-time token shared by a company owner or admin. It works only for the Pi UID the invitation was issued to.</p>
