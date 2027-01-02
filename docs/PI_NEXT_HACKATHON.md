@@ -38,13 +38,17 @@ The Pi app is a separate entry point and identity boundary. It must not reuse th
 - [x] Build the standalone responsive Pi workspace UI prototype (no live business data).
 - [x] Add server-side Pi access-token verification against the fixed Pi Platform `/v2/me` endpoint; reject invalid tokens and fail closed on upstream errors.
 - [x] Connect the Pi app login to the verification endpoint; client-supplied UID/username is not trusted and the access token is not persisted.
-- [ ] Add a secure app-session exchange and explicit account/company linking. Verified Pi identity alone grants no workspace or tenant access.
+- [x] Add a secure app-session exchange that maps only the server-verified Pi UID to a dedicated short-lived VANDAL RS256 session. Verified Pi identity alone grants no workspace or tenant access.
+- [x] Add a separate, explicit first-workspace bootstrap for a Pi-only user with no active membership; company, initial owner membership and audit event are created atomically under a dedicated RLS policy.
+- [x] Keep UID-bound invitations as the alternate way to join an existing company; invitation acceptance remains bound to the exact verified Pi UID.
 - [x] Wire the Pi UI to the existing company-scoped `/api/draft-reply` workflow, including authenticated company selection, behind the default-off `PI_APP_LIVE_AI_ENABLED` operator flag.
 - [x] Display returned approved knowledge-source excerpts and answer-quality review status, issues and warnings in the live draft preview.
 - [ ] Owner approves provider spend, enables the flag only in isolated non-production, and completes a live end-to-end draft verification using synthetic company data.
 - [ ] Add server-authoritative Pi payment lifecycle (create, approve, complete, cancel, incomplete-payment recovery).
 - [x] Add unit tests for valid, invalid, oversized, malformed and upstream-failure Pi tokens, plus route checks proving identity verification does not grant workspace access.
-- [ ] Add tests for account linking, tenant isolation, payment idempotency and human approval.
+- [x] Add PostgreSQL RLS and unit coverage for first-workspace authorization, duplicate membership rejection, tenant isolation and atomic audit creation.
+- [ ] Complete owner-operated Pi Browser Sandbox end-to-end verification for the first-workspace and invitation paths.
+- [ ] Add tests for payment idempotency if a Pi payment lifecycle is included in scope.
 - [x] Add an initial prototype privacy notice; [ ] validate PiNet, complete legal privacy policy, listing requirements, demo video and submission assets.
 - [ ] Owner registration in Pi Developer Web Console (must be done by the account owner).
 
